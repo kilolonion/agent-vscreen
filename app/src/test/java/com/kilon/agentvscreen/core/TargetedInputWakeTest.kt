@@ -53,8 +53,14 @@ class TargetedInputWakeTest {
         var blocked = true
         var polls = 0
         InputReach.dumpsysRunner = {
-            if (++polls == 3) blocked = false
-            dispatcher(blocked)
+            when (++polls) {
+                2 -> dispatcher(blocked = false, window = "NOT_VISIBLE | NOT_TOUCHABLE", region = "<empty>")
+                3 -> {
+                    blocked = false
+                    dispatcher(blocked = false, window = "0", region = "[0,0][1240,2772]")
+                }
+                else -> dispatcher(blocked)
+            }
         }
         val start = now
         val result = VScreenAwake.wakeForInput(displayId)
@@ -97,7 +103,9 @@ class TargetedInputWakeTest {
         assertEquals(listOf(start + VScreenAwake.TARGET_WAKE_TIMEOUT_MS), mainWakeTimes)
     }
 
-    private fun dispatcher(blocked: Boolean) = ShizukuManager.ProcessResult(
-        0, "Display not interactive: {0${if (blocked) ", $displayId" else ""}}", "",
-    )
+    private fun dispatcher(blocked: Boolean, window: String? = null, region: String = "<empty>"): ShizukuManager.ProcessResult {
+        val input = "Display not interactive: {0${if (blocked) ", $displayId" else ""}}"
+        val windows = window?.let { "\n  0: name=Settings, id=4, displayId=$displayId, inputConfig=$it, touchableRegion=$region," }.orEmpty()
+        return ShizukuManager.ProcessResult(0, input + windows, "")
+    }
 }

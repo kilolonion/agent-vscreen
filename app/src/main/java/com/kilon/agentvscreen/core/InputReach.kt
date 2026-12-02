@@ -141,7 +141,8 @@ internal object InputReach {
         if (dump != null && dump.exitCode == 0) {
             val nonInteractive = parseNonInteractive(dump.stdout)
             if (nonInteractive != null) {
-                return ProbeResult(if (displayId in nonInteractive) Reach.BLOCKED else Reach.OK, "dumpsys")
+                val blocked = displayId in nonInteractive || hasTouchableWindow(dump.stdout, displayId) == false
+                return ProbeResult(if (blocked) Reach.BLOCKED else Reach.OK, "dumpsys")
             }
         }
         if (dispatcherTimeoutMs != null) return ProbeResult(Reach.UNKNOWN, "dumpsys")
@@ -151,6 +152,24 @@ internal object InputReach {
         observedFor(displayId)?.let { o -> return ProbeResult(if (o.reached) Reach.OK else Reach.BLOCKED, o.via) }
         return ProbeResult(Reach.UNKNOWN, if (interactive == true) "isInteractive" else if (dump != null && dump.exitCode == 0) "dumpsys" else "n/a")
     }
+
+    /** A display may become interactive before WindowManager restores its touchable windows. */
+    private fun hasTouchableWindow(dump: String, displayId: Int): Boolean? {
+        val displayField = ", displayId=$displayId, inputConfig="
+        val regionField = ", touchableRegion="
+        var sawWindow = false
+        for (line in dump.lineSequence()) {
+            val configStart = line.indexOf(displayField)
+            if (configStart < 0 || regionField !in line) continue
+            sawWindow = true
+            if (line.substringAfter(regionField).startsWith("<empty>")) continue
+            val config = line.substring(configStart + displayField.length).substringBefore(',')
+            if (config.split('|').none { it.trim() in nonTouchableFlags }) return true
+        }
+        return if (sawWindow) false else null // Older or vendor-specific dumps may omit these fields.
+    }
+
+    private val nonTouchableFlags = setOf("NOT_VISIBLE", "NOT_TOUCHABLE", "NO_INPUT_CHANNEL", "DROP_INPUT")
 
     private fun observedFor(displayId: Int): Observed? = synchronized(cache) {
         val o = observed[displayId] ?: return null
