@@ -336,7 +336,7 @@ object VScreenAwake {
         val ctx = appContext ?: return InputWake(error = tr(S.vscreen_awake_service_not_initialized_cannot_wake))
         val start = monoClockMs()
         if (wakeDisplayFn(displayId)) {
-            val deadline = start + TARGET_WAKE_TIMEOUT_MS
+            val deadline = monoClockMs() + TARGET_WAKE_TIMEOUT_MS
             while (true) {
                 val remaining = deadline - monoClockMs()
                 if (remaining <= 0) break
@@ -372,7 +372,11 @@ object VScreenAwake {
             val t0 = monoClockMs()
             while (true) {
                 val mainOn = isMainInteractive(ctx)
-                if (mainOn && screenOff) { screenOff = false; InputReach.forgetObserved() }
+                if (mainOn && screenOff) {
+                    screenOff = false
+                    InputReach.forgetObserved()
+                    releaseLock()
+                }
                 InputReach.invalidate(displayId)
                 // Always probe the target virtual display directly (never shortcut on !screenOff). With the main screen
                 // lit, "unknown" is enough (2.0.2-beta3, #48): only a positive "blocked" from the system keeps waiting.
@@ -397,7 +401,7 @@ object VScreenAwake {
             }
         }
         if (ready) return InputWake(via = "wake")
-        return InputWake(error = tr(S.vscreen_awake_attempted_to_wake_the_main, WAKE_TIMEOUT_MS / 1_000))
+        return InputWake(error = tr(S.vscreen_awake_attempted_to_wake_the_main, wakeTimeoutMs / 1_000))
     }
 
     private const val SCREEN_LOCK_MS = 2 * 60_000L

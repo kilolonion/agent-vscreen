@@ -164,7 +164,7 @@ internal object InputReach {
             sawWindow = true
             if (line.substringAfter(regionField).startsWith("<empty>")) continue
             val config = line.substring(configStart + displayField.length).substringBefore(',')
-            if (config.split('|').none { it.trim() in nonTouchableFlags }) return true
+            if (config.split('|').none { it.substringBefore('(').trim() in nonTouchableFlags }) return true
         }
         return if (sawWindow) false else null // Older or vendor-specific dumps may omit these fields.
     }
