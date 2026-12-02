@@ -79,6 +79,7 @@ class VScreenDisplayServiceSecurityTest {
             VScreenDisplayService.GATE,
             VScreenDisplayService.HIDE_IME,
             VScreenDisplayService.RESTORE_MAIN_FOCUS,
+            VScreenDisplayService.WAKE_DISPLAY,
             VScreenDisplayService.DESTROY_CODE,
         )) {
             assertTransactSecurityDenied(svc, tx)
@@ -112,6 +113,25 @@ class VScreenDisplayServiceSecurityTest {
             fail("unresolvable own uid must fail closed")
         } catch (_: SecurityException) {
             // expected
+        }
+    }
+
+    @Test
+    fun wakeDisplayRejectsMainAndUnownedDisplayIdsEvenForTheApp() {
+        val svc = VScreenDisplayService().apply {
+            ownAppUidFn = { 10123 }
+            callingUidFn = { 10123 }
+        }
+        for (id in listOf(-1, 0, 99)) {
+            val data = Parcel.obtain(); val reply = Parcel.obtain()
+            try {
+                data.writeInterfaceToken(VScreenDisplayService.DESCRIPTOR)
+                data.writeInt(id)
+                assertTrue(svc.transact(VScreenDisplayService.WAKE_DISPLAY, data, reply, 0))
+                reply.setDataPosition(0)
+                assertEquals(0, reply.readInt())
+                assertEquals("must refuse display $id", 0, reply.readInt())
+            } finally { data.recycle(); reply.recycle() }
         }
     }
 

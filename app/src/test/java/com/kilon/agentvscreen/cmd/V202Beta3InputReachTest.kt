@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class, sdk = [34])
 class V202Beta3InputReachTest {
 
-    private val noLine = { ShizukuManager.ProcessResult(0, "INPUT MANAGER (dumpsys input)\n", "") }
+    private val noLine: (Long) -> ShizukuManager.ProcessResult = { ShizukuManager.ProcessResult(0, "INPUT MANAGER (dumpsys input)\n", "") }
 
     private fun screenOffNoDumpLine() {
         InputReach.resetForTest()
@@ -152,7 +152,7 @@ class V202Beta3InputReachTest {
             VScreenAwake.isInteractiveFn = { lit = true; true }
             val t0 = now
             InputReach.interactiveProbe = { now - t0 >= 3_000L }
-            val err = VScreenAwake.wakePhoneForInputDisplay(40)
+            val err = VScreenAwake.wakeForInput(40).error
             assertNull("must wait past 2 s for the display, then go: $err", err)
             assertTrue(lit)
             assertTrue("waited for the power group", now - t0 >= 3_000L)

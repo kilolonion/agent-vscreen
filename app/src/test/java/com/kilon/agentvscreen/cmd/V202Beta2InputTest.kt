@@ -31,8 +31,8 @@ class V202Beta2InputTest {
     }
 
     @Test fun theServiceServesTheClipboardAsItsLastCall() {
-        assertEquals(22, VScreenDisplayService.PROTOCOL)
-        assertEquals(VScreenDisplayService.CLIP, VScreenDisplayService.LAST_CALL)
+        assertEquals(23, VScreenDisplayService.PROTOCOL)
+        assertEquals(VScreenDisplayService.WAKE_DISPLAY, VScreenDisplayService.LAST_CALL)
     }
 
     @Test fun agentsAreToldHowTypingWorks() {

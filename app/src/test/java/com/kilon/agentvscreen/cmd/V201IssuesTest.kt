@@ -354,7 +354,7 @@ class V201IssuesTest {
                 probes >= 3
             }
 
-            val errDelayed = VScreenAwake.wakePhoneForInputDisplay(37)
+            val errDelayed = VScreenAwake.wakeForInput(37).error
             assertNull("Delayed display recovery must succeed once display 37 probes interactive: $errDelayed", errDelayed)
             assertEquals("Must bypass !screenOff shortcut and probe display 37 until poll 3", 3, probes)
             val wakeLockEntry = createdLocks.first { it.second == "agentvscreen:wake-for-input" }
@@ -379,7 +379,7 @@ class V201IssuesTest {
                 persistentProbes++
                 false
             }
-            val errBlocked = VScreenAwake.wakePhoneForInputDisplay(37)
+            val errBlocked = VScreenAwake.wakeForInput(37).error
             assertNotNull("Persistently blocked virtual display MUST fail rather than letting input proceed", errBlocked)
             assertTrue("Should probe multiple times before timing out", persistentProbes >= 4)
 
@@ -396,7 +396,7 @@ class V201IssuesTest {
             VScreenAwake.wakePollStepMs = 100L
             VScreenAwake.isInteractiveFn = { false }
             InputReach.interactiveProbe = { false }
-            val errMainTimeout = VScreenAwake.wakePhoneForInputDisplay(37)
+            val errMainTimeout = VScreenAwake.wakeForInput(37).error
             assertNotNull("Timeout when main screen never wakes must return error", errMainTimeout)
         } finally {
             VScreenAwake.resetWakeForTest()
@@ -431,7 +431,7 @@ class V201IssuesTest {
             }
 
             // 1. Active wake under WAKE_WHEN_NEEDED uses dedicated wakeInputLock with ACQUIRE_CAUSES_WAKEUP.
-            assertNull(VScreenAwake.wakePhoneForInputDisplay(37))
+            assertNull(VScreenAwake.wakeForInput(37).error)
             val wakeEntry = created.single { it.second == "agentvscreen:wake-for-input" }
             assertTrue((wakeEntry.first and android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP) != 0)
             assertFalse("wakeInputLock must be released on handoff", wakeEntry.third.isHeld)

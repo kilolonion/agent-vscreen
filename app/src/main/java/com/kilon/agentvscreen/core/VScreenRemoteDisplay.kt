@@ -399,6 +399,10 @@ internal object VScreenRemoteDisplay {
         }
     }
 
+    /** False when the target is ineligible or the installed Android/service has no targeted wake API. */
+    fun wakeDisplay(displayId: Int): Boolean = binder?.isBinderAlive == true &&
+        call(VScreenDisplayService.WAKE_DISPLAY, { it.writeInt(displayId) }) { it.readInt() == 1 }.getOrDefault(false)
+
     fun touch(displayId: Int) {
         if (binder?.isBinderAlive != true) return
         call(VScreenDisplayService.TOUCH, { it.writeInt(displayId) }) { }

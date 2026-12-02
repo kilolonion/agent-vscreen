@@ -2160,18 +2160,19 @@ internal fun inputBlockedMessage(extra: String? = null): String {
 internal fun executeWakeOrRefuse(d: VScreenDisplay, route: InputRoute.Route): String? = when (route) {
     InputRoute.Route.TOUCH -> null
     InputRoute.Route.WAKE_THEN_TOUCH -> {
-        val err = VScreenAwake.wakePhoneForInput(d)
+        val (via, err) = VScreenAwake.wakeForInput(d.displayId)
         if (err != null) throw StepRefused("INPUT_BLOCKED_SCREEN_OFF", inputBlockedMessage(err))
-        "wake"
+        via
     }
     InputRoute.Route.REFUSE -> throw StepRefused("INPUT_BLOCKED_SCREEN_OFF", inputBlockedMessage())
     InputRoute.Route.A11Y -> "a11y"
 }
 
-/** Append an informational routing note (`via=a11y` / `via=wake`) when a non-default channel was used. */
+/** Append an informational routing note when a non-default channel was used. */
 internal fun noteViaChannel(notes: Notes, via: String?) {
     when (via) {
         "a11y" -> notes += tr(S.vscreen_act_via_a11y_action_performed_via)
+        "wake_display" -> notes += tr(S.vscreen_act_via_wake_display)
         "wake" -> notes += tr(S.vscreen_act_via_wake_main_screen_temporarily)
     }
 }

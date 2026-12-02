@@ -31,6 +31,9 @@ internal object InputReach {
     data class ProbeResult(val reach: Reach, val via: String)
 
     private data class CacheKey(val displayId: Int, val screenOff: Boolean)
+    private data class CachedProbe(val result: ProbeResult, val atMs: Long)
+    private const val DISPATCHER_CACHE_MS = 1_000L
+    private const val DUMPSYS_TIMEOUT_MS = 4_000L
 
     /** What our own input showed on a display while the phone screen was off. */
     private data class Observed(val reached: Boolean, val atMs: Long, val via: String)
@@ -45,7 +48,7 @@ internal object InputReach {
     private val observed = HashMap<Int, Observed>()
     @Volatile internal var clock: () -> Long = { android.os.SystemClock.elapsedRealtime() }
 
-    private val cache = HashMap<CacheKey, ProbeResult>()
+    private val cache = HashMap<CacheKey, CachedProbe>()
     @Volatile private var last: ProbeResult = ProbeResult(Reach.OK, "n/a")
 
     // ICU-safe regex (no bare `{` or `}`): matches lines reporting non-interactive display sets in `dumpsys input`.
@@ -89,8 +92,8 @@ internal object InputReach {
     @Volatile internal var interactiveProbe: (Int) -> Boolean? = { id ->
         VScreenRemoteDisplay.isDisplayInteractive(id)
     }
-    @Volatile internal var dumpsysRunner: () -> com.kilon.agentvscreen.host.ShizukuManager.ProcessResult? = {
-        VScreenShell.run(arrayOf("dumpsys", "input"), 4_000L)
+    @Volatile internal var dumpsysRunner: (Long) -> com.kilon.agentvscreen.host.ShizukuManager.ProcessResult? = { timeoutMs ->
+        VScreenShell.run(arrayOf("dumpsys", "input"), timeoutMs)
     }
 
     /** Probe input reachability for [displayId] (returns [Reach.OK] immediately when the main screen is on). */
@@ -103,21 +106,23 @@ internal object InputReach {
         }
         val key = CacheKey(displayId, true)
         if (!force) {
-            synchronized(cache) { cache[key] }?.let { return it }
+            synchronized(cache) { cache[key] }?.let {
+                // A virtual power group can fall asleep again with no main-screen broadcast.
+                if (it.result.via != "dumpsys" || clock() - it.atMs < DISPATCHER_CACHE_MS) return it.result
+            }
         }
         return probeDirect(displayId)
     }
 
     /**
      * Directly probe whether [displayId] is interactive right now, bypassing the main-screen-on shortcut.
-     * Used after waking the main screen so input is only sent once the target virtual display itself
-     * reports interactive (issue #60).
+     * During a targeted wake, [dispatcherTimeoutMs] budgets the dump and requires fresh InputDispatcher evidence.
      */
-    fun probeDirect(displayId: Int): ProbeResult {
-        val computed = probeScreenOff(displayId)
+    fun probeDirect(displayId: Int, dispatcherTimeoutMs: Long? = null): ProbeResult {
+        val computed = probeScreenOff(displayId, dispatcherTimeoutMs)
         val key = CacheKey(displayId, VScreenAwake.screenOff)
         synchronized(cache) {
-            cache[key] = computed
+            cache[key] = CachedProbe(computed, clock())
             last = computed
         }
         AppLogger.info(TAG, "display=$displayId reach=${computed.reach.key} via=${computed.via}")
@@ -131,14 +136,15 @@ internal object InputReach {
      * OWN_DISPLAY_GROUP display awake while InputDispatcher still drops its input (issue #60), so that call is only a
      * fallback when the dump has no readable line.
      */
-    private fun probeScreenOff(displayId: Int): ProbeResult {
-        val dump = runCatching { dumpsysRunner() }.getOrNull()
+    private fun probeScreenOff(displayId: Int, dispatcherTimeoutMs: Long?): ProbeResult {
+        val dump = runCatching { dumpsysRunner(dispatcherTimeoutMs ?: DUMPSYS_TIMEOUT_MS) }.getOrNull()
         if (dump != null && dump.exitCode == 0) {
             val nonInteractive = parseNonInteractive(dump.stdout)
             if (nonInteractive != null) {
                 return ProbeResult(if (displayId in nonInteractive) Reach.BLOCKED else Reach.OK, "dumpsys")
             }
         }
+        if (dispatcherTimeoutMs != null) return ProbeResult(Reach.UNKNOWN, "dumpsys")
         // 2.0.2-beta3 (#48): the power group asleep means input cannot get through; awake proves nothing.
         val interactive = runCatching { interactiveProbe(displayId) }.getOrNull()
         if (interactive == false) return ProbeResult(Reach.BLOCKED, "isInteractive")
@@ -188,14 +194,14 @@ internal object InputReach {
     /** Concise diagnostic line for `vscreen diag`. */
     fun diagSummary(displayId: Int?): String {
         val r = if (!VScreenAwake.screenOff) ProbeResult(Reach.OK, "n/a")
-        else if (displayId != null) synchronized(cache) { cache[CacheKey(displayId, true)] } ?: last
+        else if (displayId != null) synchronized(cache) { cache[CacheKey(displayId, true)]?.result } ?: last
         else last
         return "${r.reach.key} (via ${r.via})"
     }
 
     /** Test-only injection hook to set a cached screen-off result without running shell/Binder. */
     internal fun seedForTest(displayId: Int, screenOff: Boolean, result: ProbeResult) = synchronized(cache) {
-        cache[CacheKey(displayId, screenOff)] = result
+        cache[CacheKey(displayId, screenOff)] = CachedProbe(result, clock())
         last = result
     }
 
@@ -205,6 +211,6 @@ internal object InputReach {
         clock = { android.os.SystemClock.elapsedRealtime() }
         last = ProbeResult(Reach.OK, "n/a")
         interactiveProbe = { id -> VScreenRemoteDisplay.isDisplayInteractive(id) }
-        dumpsysRunner = { VScreenShell.run(arrayOf("dumpsys", "input"), 4_000L) }
+        dumpsysRunner = { timeoutMs -> VScreenShell.run(arrayOf("dumpsys", "input"), timeoutMs) }
     }
 }
