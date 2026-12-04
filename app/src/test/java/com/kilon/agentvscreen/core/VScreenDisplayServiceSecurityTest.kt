@@ -80,6 +80,7 @@ class VScreenDisplayServiceSecurityTest {
             VScreenDisplayService.HIDE_IME,
             VScreenDisplayService.RESTORE_MAIN_FOCUS,
             VScreenDisplayService.WAKE_DISPLAY,
+            VScreenDisplayService.KEEP_DISPLAY_AWAKE,
             VScreenDisplayService.DESTROY_CODE,
         )) {
             assertTransactSecurityDenied(svc, tx)
@@ -122,16 +123,18 @@ class VScreenDisplayServiceSecurityTest {
             ownAppUidFn = { 10123 }
             callingUidFn = { 10123 }
         }
-        for (id in listOf(-1, 0, 99)) {
-            val data = Parcel.obtain(); val reply = Parcel.obtain()
-            try {
-                data.writeInterfaceToken(VScreenDisplayService.DESCRIPTOR)
-                data.writeInt(id)
-                assertTrue(svc.transact(VScreenDisplayService.WAKE_DISPLAY, data, reply, 0))
-                reply.setDataPosition(0)
-                assertEquals(0, reply.readInt())
-                assertEquals("must refuse display $id", 0, reply.readInt())
-            } finally { data.recycle(); reply.recycle() }
+        for (tx in listOf(VScreenDisplayService.WAKE_DISPLAY, VScreenDisplayService.KEEP_DISPLAY_AWAKE)) {
+            for (id in listOf(-1, 0, 99)) {
+                val data = Parcel.obtain(); val reply = Parcel.obtain()
+                try {
+                    data.writeInterfaceToken(VScreenDisplayService.DESCRIPTOR)
+                    data.writeInt(id)
+                    assertTrue(svc.transact(tx, data, reply, 0))
+                    reply.setDataPosition(0)
+                    assertEquals(0, reply.readInt())
+                    assertEquals("tx=$tx must refuse display $id", 0, reply.readInt())
+                } finally { data.recycle(); reply.recycle() }
+            }
         }
     }
 

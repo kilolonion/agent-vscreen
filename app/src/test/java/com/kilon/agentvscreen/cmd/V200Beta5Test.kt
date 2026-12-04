@@ -512,7 +512,7 @@ class V200Beta5Test {
         assertEquals(listOf("do_freezer_trap" to "com.example.a", "ep_poll" to "com.example.b"), parsedWchan)
 
         // VScreenDisplayService GATE binder op 4 (HOLD) and op 5 (UNHOLD) and service protocol.
-        assertEquals(23, VScreenDisplayService.PROTOCOL)
+        assertEquals(24, VScreenDisplayService.PROTOCOL)
         val svc = VScreenDisplayService().apply { ownAppUidFn = { android.os.Binder.getCallingUid() } }
         fun transactGate(write: (Parcel) -> Unit, read: (Parcel) -> Unit) {
             val data = Parcel.obtain()
