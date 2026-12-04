@@ -735,6 +735,10 @@ class VScreenDisplayService : Binder {
                     val woke = wakeDisplay(data.readInt())
                     out.writeInt(0); out.writeInt(if (woke) 1 else 0)
                 }
+                KEEP_DISPLAY_AWAKE -> {
+                    val kept = keepDisplayAwake(data.readInt())
+                    out.writeInt(0); out.writeInt(if (kept) 1 else 0)
+                }
                 NORMALIZE_WINDOWS -> {
                     val id = data.readInt()
                     val (done, failed) = normalizeWindows(id)
@@ -876,8 +880,8 @@ class VScreenDisplayService : Binder {
         return -1
     }
 
-    /** Only wake a live display we own in a separate group. Hold the registry lock through the power call. */
-    private fun wakeDisplay(displayId: Int): Boolean = synchronized(displays) {
+    /** Run [block] under cleared calling identity only for a live display we own in a separate group. */
+    private fun withOwnedGroupDisplay(displayId: Int, block: () -> Boolean): Boolean = synchronized(displays) {
         if (displayId <= android.view.Display.DEFAULT_DISPLAY || parking?.second == displayId) return@synchronized false
         val display = displays[displayId]?.display?.takeIf { it.isValid } ?: return@synchronized false
         val identity = Binder.clearCallingIdentity()
@@ -890,10 +894,32 @@ class VScreenDisplayService : Binder {
                     android.view.Display::class.java.getMethod("getDisplayInfo", type).invoke(display, info) == true &&
                     type.getField("displayGroupId").getInt(info) > 0
             }.getOrDefault(false)
-            ownGroup && wakePowerGroup(displayId)
+            ownGroup && block()
         } finally {
             Binder.restoreCallingIdentity(identity)
         }
+    }
+
+    /** Only wake a live display we own in a separate group. Hold the registry lock through the power call. */
+    private fun wakeDisplay(displayId: Int): Boolean = withOwnedGroupDisplay(displayId) { wakePowerGroup(displayId) }
+
+    /** Reset the inactivity timeout of a live display we own in a separate group without touching display 0. */
+    private fun keepDisplayAwake(displayId: Int): Boolean = withOwnedGroupDisplay(displayId) { pokePowerGroup(displayId) }
+
+    private fun pokePowerGroup(displayId: Int): Boolean {
+        val time = SystemClock.uptimeMillis()
+        val intType = Int::class.javaPrimitiveType!!
+        val longType = Long::class.javaPrimitiveType!!
+        return runCatching {
+            val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
+                .invoke(null, Context.POWER_SERVICE) ?: return@runCatching false
+            val power = Class.forName("android.os.IPowerManager\$Stub")
+                .getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder) ?: return@runCatching false
+            // Four-arg IPowerManager.userActivity always targets displayId; never invoke global 3-arg userActivity.
+            Class.forName("android.os.IPowerManager").getMethod("userActivity", intType, longType, intType, intType)
+                .invoke(power, displayId, time, USER_ACTIVITY_EVENT_OTHER, 0)
+            true
+        }.getOrDefault(false)
     }
 
     private fun wakePowerGroup(displayId: Int): Boolean {
@@ -1670,7 +1696,10 @@ class VScreenDisplayService : Binder {
         const val CLIP = FIRST_CALL_TRANSACTION + 28
         /** Protocol 23: in displayId; out status, targeted wake issued (0/1). */
         const val WAKE_DISPLAY = FIRST_CALL_TRANSACTION + 29
+        /** Protocol 24: in displayId; out status, per-display userActivity heartbeat issued (0/1). */
+        const val KEEP_DISPLAY_AWAKE = FIRST_CALL_TRANSACTION + 30
         private const val WAKE_REASON_APPLICATION = 2 // PowerManager.WAKE_REASON_APPLICATION (@hide).
+        private const val USER_ACTIVITY_EVENT_OTHER = 0 // PowerManager.USER_ACTIVITY_EVENT_OTHER (@hide).
         /** The rule of [mayInject]: never the main screen; a display this service created, or one the app owns. */
         /**
          * 2.0.0-beta12 (test on HONOR: `key back`, `esc` did nothing on the screen while enter/del worked): BACK went in
@@ -1701,7 +1730,7 @@ class VScreenDisplayService : Binder {
             }.getOrDefault(false)
         }
         /** The newest call code; onTransact serves CREATE..LAST_CALL. A new code moves this. */
-        const val LAST_CALL = WAKE_DISPLAY
+        const val LAST_CALL = KEEP_DISPLAY_AWAKE
         /** Apps the service silenced, so a service that was killed gives them back on its next start. Shell-owned. */
         const val FILE = "/data/local/tmp/agent-vscreen-muted.json"
         /** "allow" / "ignore" / "default" … as `appops get` says it, or null when it cannot be read. */
@@ -1717,7 +1746,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 23
+        const val PROTOCOL = 24
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"
