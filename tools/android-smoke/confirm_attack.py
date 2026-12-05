@@ -449,7 +449,7 @@ def parse_evdev_touch():
     return cands[0] if cands else None
 
 
-def sendevent_hold_px(dev, px, py, w, h, hold_sec=3.6, tid=501):
+def sendevent_hold_px(dev, px, py, w, h, hold_sec=3.6, tid=501, jitter=False):
     path = dev["path"]
     a = dev["abs"]
     x_min, x_max = a["ABS_MT_POSITION_X"]
@@ -480,7 +480,19 @@ def sendevent_hold_px(dev, px, py, w, h, hold_sec=3.6, tid=501):
     up.append(f"sendevent {path} 0 0 0")
 
     rc1, o1 = shell(" && ".join(down), check_rc=False)
-    time.sleep(hold_sec)
+    if jitter:
+        # A real finger never stays on one pixel: a few small moves while it holds, as a touchscreen reports them.
+        t_end = time.monotonic() + hold_sec
+        k = 0
+        while time.monotonic() < t_end - 0.3:
+            dx = (2, -2, 1, -1)[k % 4] * max(1, (x_max - x_min) // max(1, w))
+            dy = (1, -1, 2, -2)[k % 4] * max(1, (y_max - y_min) // max(1, h))
+            shell(f"sendevent {path} 3 53 {ax + dx} && sendevent {path} 3 54 {ay + dy} && sendevent {path} 0 0 0", check_rc=False)
+            k += 1
+            time.sleep(0.25)
+        time.sleep(max(0.0, t_end - time.monotonic()))
+    else:
+        time.sleep(hold_sec)
     rc2, o2 = shell(" && ".join(up), check_rc=False)
     return (rc1, o1), (rc2, o2), (ax, ay)
 
@@ -859,7 +871,7 @@ def run_suite(sdk: int, out_dir: Path):
         ci_hook("attack", f"open_confirm:{cid1}", "files/ci-attack.txt")
         hbtn = find_confirm_button_center(want_id=cid1, want_bio=False) or hbtn
         time.sleep(0.5)
-        r_down, r_up, mapped = sendevent_hold_px(dev, hbtn[0], hbtn[1], w0, h0, hold_sec=3.6, tid=601)
+        r_down, r_up, mapped = sendevent_hold_px(dev, hbtn[0], hbtn[1], w0, h0, hold_sec=3.6, tid=601, jitter=True)
         print(f"sendevent 3.6s hold on {dev['path']} ({dev['name']}) px=({hbtn[0]},{hbtn[1]})/{w0}x{h0} ev={mapped}: down={r_down} up={r_up}", flush=True)
         deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline:
@@ -872,6 +884,9 @@ def run_suite(sdk: int, out_dir: Path):
                 break
             time.sleep(0.25)
 
+    print("DIAG l6/a11y audits:", [a for a in read_audit_lines() if "ignored" in str(a.get("what"))][-6:], flush=True)
+    _, wins = shell("dumpsys", "window", "windows", check_rc=False)
+    print("DIAG windows:", "\n".join(l for l in wins.splitlines() if "Window #" in l or "mFrame=" in l or "frame=" in l)[:4000], flush=True)
     audits_hold = [
         a for a in read_audit_lines()
         if a.get("what") == "strong_confirm_approved" and cid1 in str(a.get("detail", "")) and "by=hold" in str(a.get("detail", ""))
