@@ -129,6 +129,17 @@ class ApiServer(private val ctx: Context) {
         if (onMain) Thread(task, "vscreen-api-start").apply { isDaemon = true }.start() else task()
     }
 
+    /**
+     * 2.0.4: the user picked another port in the app. A server meant to listen (bound, starting or retrying) moves to
+     * it now: Gate and the local socket rebind on the new span, and the built-in Tailscale node restarts to listen on it.
+     * A server that is off just keeps the new port for its next start.
+     */
+    fun changePort(port: Int) {
+        if (wantedPort > 0 && wantedPort != port) start(port)
+        com.kilon.agentvscreen.host.Tailnet.portChanged(ctx)
+        onChange?.invoke()
+    }
+
     /** 2.0.0-beta2: re-run Gate setup when privileged service connects, reconnects (Shizuku restart) or switches (Root). */
     fun onPrivilegeChanged() {
         val port = wantedPort

@@ -133,13 +133,18 @@ fun ConnectPage(tab: Boolean = false, bottom: androidx.compose.ui.unit.Dp = 0.dp
                 ServiceControl.State.HIDDEN -> tr(S.connect_on_demand)
                 ServiceControl.State.BLOCKED -> tr(S.automation_off)
             }
-            BasicComponent(
+            // 2.0.4 (rainbow: 直接支持 app 内自定义端口): the row opens the port editor.
+            var editPort by remember { mutableStateOf(false) }
+            var portShown by remember { mutableIntStateOf(ApiConfig.port) }
+            ArrowPreference(
                 title = tr(S.connect_on_this_phone),
-                summary = "127.0.0.1:${ApiConfig.port}",
+                summary = "127.0.0.1:$portShown",
                 endActions = {
                     Value(localStatus, if (svcState == ServiceControl.State.BLOCKED) Palette.stopped else Palette.takeover)
                 },
+                onClick = { editPort = true },
             )
+            if (editPort) PortDialog(onDone = { editPort = false; portShown = ApiConfig.port })
             ArrowPreference(
                 title = tr(S.connect_other_devices_tailscale),
                 summary = remember(ts) { Tailnet.line(ctx) },
@@ -1120,3 +1125,52 @@ private fun BuiltinState(ts: Tailnet.Status, host: AppHost, open: (String) -> Un
 
 /** Index of the "one-time code" entry in the new-agent lifetime picker (after the [com.kilon.agentvscreen.api.Tokens.LIFETIMES_MS] entries). */
 private const val ONE_TIME_CHOICE = 4
+
+
+/**
+ * 2.0.4: the port agents on this phone use. The service listens on the first free port of the span starting there, the
+ * built-in Tailscale node listens on it too, and agents already connected keep the old address until they copy the
+ * connect message again.
+ */
+@Composable
+private fun PortDialog(onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    var text by remember { mutableStateOf(ApiConfig.port.toString()) }
+    val wanted = text.toIntOrNull()
+    val problem = when {
+        text.isEmpty() -> null
+        wanted == null -> tr(S.api_config_port_out_of_range, 1024, ApiConfig.MAX_PORT)
+        else -> ApiConfig.portProblem(wanted)
+    }
+    val canSave = wanted != null && problem == null
+    GlassDialog(
+        onDismissRequest = onDone,
+        title = { DialogTitle(tr(S.connect_port_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    text, { v -> text = v.filter { it.isDigit() }.take(5) }, Modifier.fillMaxWidth(), singleLine = true,
+                    placeholder = { Text(ApiConfig.DEFAULT_PORT.toString()) },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    isError = problem != null, shape = RoundedCornerShape(18.dp),
+                )
+                Text(problem ?: tr(S.connect_port_note, ApiConfig.PORT_SPAN), fontSize = 13.sp, lineHeight = 18.sp,
+                    color = if (problem != null) Palette.stopped else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                if (wanted != ApiConfig.DEFAULT_PORT) LinkButton(onClick = { text = ApiConfig.DEFAULT_PORT.toString() }) {
+                    Text(tr(S.connect_port_default, ApiConfig.DEFAULT_PORT))
+                }
+            }
+        },
+        confirmButton = {
+            LinkButton(enabled = canSave, onClick = {
+                val p = wanted ?: return@LinkButton
+                if (p != ApiConfig.port) {
+                    ApiConfig.setPort(p)
+                    HostService.server?.changePort(p) ?: Tailnet.portChanged(ctx.applicationContext)
+                }
+                onDone()
+            }) { Text(tr(S.connect_port_save)) }
+        },
+        dismissButton = { LinkButton(onClick = onDone) { Text(tr(S.app_picker_cancel)) } },
+    )
+}
