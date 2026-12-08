@@ -4,6 +4,7 @@ Full release history follows newest first. See also [GitHub Releases](https://gi
 
 ## 2.0.4-beta1 (versionCode 87)
 
+- **Change the agent port in the app** (#102): Connect › On this phone edits the port (1024–65526, fallback span may not touch the internal 18775–18789 ranges); a running server and built-in Tailscale move to it at once. Agents already connected need the connect message copied again.
 - **Feedback that helps find the problem** (#100): "Report on GitHub" first asks what kind of problem it is (battery or heat, an action did nothing, cannot connect, crash or freeze, something else) and one line on what happened; the line becomes the issue title, and the summary holds only the diagnostics for that kind, with only what is unusual (a healthy watchdog list and the raw liveness JSON are gone).
 - **Diagnostics name busy processes**: which processes use the CPU (ours, anything shell or root started, anything hot), their average load, age and parent chain, marked ours / not ours; plus the battery, failed commands counted by verb and warnings and errors merged with counts.
 - **More privacy in reports**: commands are listed by verb and outcome only, never their arguments; words in the log in non-Latin scripts and other apps' package and process names are masked; "Copy diagnostics" is redacted like the GitHub report.
