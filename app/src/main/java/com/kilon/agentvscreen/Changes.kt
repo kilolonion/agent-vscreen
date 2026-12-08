@@ -41,6 +41,11 @@ object Changes {
             versionCode = 87,
             versionName = "2.0.4-beta1",
             items = listOf(
+                Item(Kind.NEW, Audience.USER, "在 App 里改接入端口",
+                    "接入 › 本机可以改 agent 连接的端口（1024–65526，不能和内部端口重叠）；保存后立即换到新端口，内置 Tailscale 也随之更新。已接入的 agent 需要重新复制接入信息。",
+                    "Change the agent port in the app",
+                    "Connect › On this phone can change the port agents connect to (1024–65526, not overlapping the internal ports); saving moves to it at once, built-in Tailscale included. Agents already connected need the connect message copied again.",
+                    null),
                 Item(Kind.IMPROVED, Audience.USER, "反馈时先选问题类型",
                     "“去 GitHub 反馈”先选问题类型并写一句话，附上的诊断只包含这类问题相关、且不正常的部分；耗电问题会列出占用 CPU 的进程及其来源。命令参数、屏幕文字和其他应用的名字不会出现在报告里。",
                     "Pick the kind of problem when reporting",
