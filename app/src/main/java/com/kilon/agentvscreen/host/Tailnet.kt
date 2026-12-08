@@ -347,6 +347,9 @@ object Tailnet {
     /** 1.1.7: ask the control server for a fresh login link (the bridge also does this by itself every 20 s). */
     fun login() { runCatching { stdin?.apply { write("login\n"); flush() } } }
 
+    /** 2.0.4: the agent port changed: a running node restarts so it listens on the new port (TSB_PORT is read at start). */
+    fun portChanged(ctx: Context) { if (wanted) restart(ctx.applicationContext) }
+
     /** Restart now, e.g. with a new auth key or control server. */
     fun restart(ctx: Context) { stop("restart"); sync(ctx) }
 

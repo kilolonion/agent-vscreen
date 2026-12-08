@@ -94,10 +94,12 @@ agents_this_agent_was_forgotten	agent	这个 agent 已被忘掉	this agent was f
 agents_you	ui	你	You	自分
 api_config_it_must_start_with_https	agent	只能是 https:// 或 http:// 开头	It must start with https:// or http://
 api_config_not_an_address_it_should	agent	看不懂这个地址，应该像 https://hs.example.com	Not an address; it should look like https://hs.example.com
+api_config_port_out_of_range	ui	端口须在 {0} 到 {1} 之间	The port must be between {0} and {1}	ポートは {0}〜{1} の範囲で指定してください
+api_config_port_reserved	ui	与本应用内部使用的端口 {0}–{1} 重叠	Overlaps ports {0}–{1}, which this app uses internally	このアプリが内部で使用するポート {0}–{1} と重なっています
 api_server_access_from_other_devices_is	agent	其它设备访问没有打开	Access from other devices is off
 api_server_agent_vscreen_quick_usage_vscreen	agent	（Agent-VScreen：用法速查 `vscreen guide`；完整说明 `vscreen help all`。）	(Agent-VScreen: quick usage `vscreen guide`; full reference `vscreen help all`.)
 api_server_another_agent_vscreen_process_still	agent	另一个 Agent-VScreen 进程{0}还占着它，旧进程退出后就会接上	Another Agent-VScreen process{1} still holds it; we take over once it exits
-api_server_another_program_is_using_this	agent	别的程序在用这个端口：可以在“接入 agent”里换一个端口，再重新复制接入命令	Another program is using this port: change the port under "Connect an agent" and copy the connect message again
+api_server_another_program_is_using_this	agent	别的程序在用这个端口：在“接入 › 本机”里换一个端口，再重新复制接入配置	Another program is using this port: pick another port under Connect › On this phone, then copy the connect message again	別のプログラムがこのポートを使用しています：「接続 › この端末」で別のポートを選び、接続メッセージをもう一度コピーしてください
 api_server_built_in_tailscale_is_not	agent	内置 Tailscale 没有登录	Built-in Tailscale is not logged in
 api_server_missing_code_field	agent	缺少 code 字段	Missing code field
 api_server_no_such_picture_only_the	agent	没有这张图（只保留最近 300 张，副屏释放后会清掉）：{0}	No such picture (only the last 300 are kept, and they are cleared when the screen is released): {0}
@@ -106,7 +108,7 @@ api_server_onboarding_code_is_invalid_expired	agent	一次性接入码无效、�
 api_server_only_127_0_0_1	agent	只接受 127.0.0.1 / localhost	Only 127.0.0.1 / localhost are accepted
 api_server_port_is_held_by_so	agent	端口 {0} 被{1}占着，已改用 {2}；agent 会自己找到，不用重新接入	Port {0} is held by {3}, so {2} is used; agents find it by themselves, nothing to set up again
 api_server_port_is_held_so_is	agent	端口 {0} 被占着，已改用 {1}；agent 会自己找到，不用重新接入	Port {0} is held, so {1} is used; agents find it by themselves, nothing to set up again
-api_server_ports_to_are_all_taken	agent	端口 {0} 到 {1} 都被占着（{2}）：在“接入”里换一组端口，或关掉占着它们的应用；每 30 秒会自己再试	Ports {0} to {1} are all taken ({3}): pick other ports under Connect, or close the apps holding them; tried again every 30 s
+api_server_ports_to_are_all_taken	agent	端口 {0} 到 {1} 都被占着（{2}）：在“接入 › 本机”里换一个端口，或关掉占着它们的应用；每 30 秒会自己再试	Ports {0} to {1} are all taken ({3}): pick another port under Connect › On this phone, or close the apps holding them; tried again every 30 s	ポート {0}〜{1} はすべて使用中です（{3}）：「接続 › この端末」で別のポートを選ぶか、使用中のアプリを閉じてください。30 秒ごとに再試行します
 api_server_public	agent	公网	Public
 api_server_recorded_you_saved_the_agent	agent	已记录（版本 {0}）：你说把 Agent-VScreen 的说明存在了「{1}」。App 首页会显示给用户。以后的新对话里，要操作手机应用时用 vscreen（不知道怎么用就先 vscreen guide）。⏎	Recorded: you saved the Agent-VScreen note in "{1}". The app shows this to the user. In future conversations, use vscreen to operate apps on the phone (run vscreen guide first if unsure how).⏎
 api_server_request_body_must_be_valid	agent	请求体必须是合法 JSON	Request body must be valid JSON
@@ -495,6 +497,10 @@ connect_pending_approval	ui	待批准 · {0}	Pending approval · {0}	承認待�
 connect_per_action_permissions	ui	分项权限	Per-action permissions	操作ごとの権限
 connect_permanent	ui	长期	Permanent	無期限
 connect_permission_level	ui	权限档位	Permission level	権限レベル
+connect_port_default	ui	恢复默认（{0}）	Restore default ({0})	デフォルトに戻す（{0}）
+connect_port_note	ui	从此端口起的 {0} 个端口中，服务使用第一个空闲的。修改后，已接入的 agent 需要重新复制接入配置。	The service uses the first free port of the {0} starting here. After a change, connected agents need the connect message copied again.	ここから始まる {0} 個のポートのうち、空いている最初のポートを使用します。変更後、接続済みの agent には接続メッセージを再度コピーする必要があります。
+connect_port_save	ui	保存	Save	保存
+connect_port_title	ui	本机端口	Port on this phone	この端末のポート
 connect_preview	ui	预览	Preview	プレビュー
 connect_preview_pieces	ui	预览与分段复制	Preview & pieces	プレビューと部品
 connect_public_mcp_url	ui	公网 MCP 地址	Public MCP URL	公開 MCP URL

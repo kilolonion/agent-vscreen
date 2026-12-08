@@ -292,6 +292,6 @@ class PublicServer(
 
     companion object {
         const val DEFAULT_PORT = 18785
-        private const val PORT_SPAN = 5
+        const val PORT_SPAN = 5
     }
 }
