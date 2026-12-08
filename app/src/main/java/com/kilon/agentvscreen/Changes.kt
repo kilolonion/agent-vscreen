@@ -38,6 +38,17 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 87,
+            versionName = "2.0.4-beta1",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.USER, "反馈时先选问题类型",
+                    "“去 GitHub 反馈”先选问题类型并写一句话，附上的诊断只包含这类问题相关、且不正常的部分；耗电问题会列出占用 CPU 的进程及其来源。命令参数、屏幕文字和其他应用的名字不会出现在报告里。",
+                    "Pick the kind of problem when reporting",
+                    "Report on GitHub first asks what kind of problem it is and one line on what happened; the diagnostics attached are only the unusual parts that matter for that kind. Battery reports list which processes use the CPU and where they came from. Command arguments, words on the screen and other apps' names stay out of the report.",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 86,
             versionName = "2.0.3",
             items = listOf(

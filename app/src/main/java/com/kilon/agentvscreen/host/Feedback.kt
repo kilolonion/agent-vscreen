@@ -52,15 +52,16 @@ object Feedback {
     fun userHosts(): List<String> = listOfNotNull(Cloudflared.config.value.hostname, Ngrok.config.value.domain)
         .map { it.trim().removePrefix("https://").removePrefix("http://").trimEnd('/') }.filter { it.contains('.') }
 
-    /** The first lines of a redacted report (versions, device, state), cut to fit in an issue URL. */
-    fun summary(redacted: String): String {
-        val head = redacted.lineSequence().takeWhile { it.isNotBlank() }.joinToString("\n")
-        return (head.ifEmpty { redacted }).take(URL_BODY_MAX)
-    }
+    /** [summary] cut to fit in an issue URL. 2.0.4: the summary is chosen by topic ([DiagReport.summary]), not "the first lines". */
+    fun fit(summary: String): String = summary.take(URL_BODY_MAX)
 
-    /** A new-issue link with [title] and a body holding the summary in a code block. */
-    fun issueUrl(title: String, intro: String, redacted: String): String {
-        val body = "$intro\n\n```\n${summary(redacted)}\n```\n"
+    /** "[2.0.4-beta1] Battery drain or heat: two screencap processes…" */
+    fun issueTitle(version: String, topic: String, oneLine: String): String =
+        "[$version] $topic: " + oneLine.replace(Regex("\\s+"), " ").trim().take(80)
+
+    /** A new-issue link with [title] and a body holding [intro] and the (already redacted) [summary] in a code block. */
+    fun issueUrl(title: String, intro: String, summary: String): String {
+        val body = "$intro\n\n```\n${fit(summary)}\n```\n"
         return Uri.parse(ISSUES_NEW).buildUpon().appendQueryParameter("title", title).appendQueryParameter("body", body).build().toString()
     }
 }

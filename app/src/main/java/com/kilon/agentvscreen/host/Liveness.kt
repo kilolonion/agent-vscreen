@@ -154,6 +154,27 @@ object Liveness {
         return runCatching { JSONObject(raw).takeIf { it.optInt("port", 0) > 0 } }.getOrNull()
     }
 
+    /**
+     * 2.0.4 (issue #100): [json] in words, only what is unusual, for the feedback summary. The JSON listed every
+     * healthy watchdog with a raw timestamp, which told the reader nothing.
+     */
+    fun brief(): String {
+        val now = SystemClock.elapsedRealtime()
+        val parts = ArrayList<String>()
+        parts += if (foreground) "foreground service ok" else "NOT a foreground service (${foregroundError ?: "unknown"})"
+        if (freezes > 0) parts += "frozen by the system $freezes× (last ${lastFreezeMs / 1000} s, ${(now - lastFreezeAt) / 60_000} min ago; longest ${longestFreezeMs / 1000} s" +
+            (if (screenOnFreezes > 0) "; $screenOnFreezes with the screen on" else "") + (if (frozenUnresolved()) "; background setting not fixed" else "") + ")"
+        if (netBlocks > 0) parts += "network blocked $netBlocks× ($netBlocksAway in background)" + if (netBlocked) ", blocked now" else ""
+        ExitInfo.last?.let { parts += "previous exit: $it" }
+        val deaths = com.kilon.agentvscreen.core.ThreadGuard.deaths
+        if (deaths > 0) parts += "background thread deaths $deaths (last: ${com.kilon.agentvscreen.core.ThreadGuard.last})"
+        val bad = com.kilon.agentvscreen.core.LoopWatchdog.process.unhealthyCriticalNames()
+        if (bad.isNotEmpty()) parts += "unhealthy loops: " + bad.joinToString(", ")
+        com.kilon.agentvscreen.core.VScreenOcr.selfTestStatusJson(app)
+            .takeIf { it.optString("state") !in setOf("done", "idle", "running", "pending", "") }?.let { parts += "ocr self-test: $it" }
+        return parts.joinToString("\n")
+    }
+
     fun json(): JSONObject = JSONObject()
         .put("foreground_service", foreground)
         .put("foreground_error", foregroundError ?: JSONObject.NULL)

@@ -1255,13 +1255,22 @@ records_diagnostics_and_feedback	ui	诊断与反馈	Diagnostics and feedback	診
 records_ended	ui	已结束	ended	終了
 records_every_agent	ui	所有 agent	Every agent	すべてのエージェント
 records_feedback	ui	反馈	feedback	フィードバック
+records_feedback_continue	ui	继续	Continue	続ける
+records_feedback_issue_body	ui	**问题（{1}）：** {0}⏎⏎**怎么出现的（做了什么、出现多久了、能不能重现）：**⏎⏎**诊断摘要（已脱敏，只含与这类问题相关的部分；完整诊断已复制到剪贴板，可粘贴在下面）：**	**Problem ({1}):** {0}⏎⏎**How it happened (what you did, since when, can you repeat it):**⏎⏎**Diagnostics summary (redacted, only the parts for this kind of problem; the full report is on the clipboard, paste it below):**	**問題（{1}）：** {0}⏎⏎**どうやって起きたか（何をしたか、いつからか、再現できるか）：**⏎⏎**診断の概要（伏せ字済み、この種類の問題に関係する部分のみ。完全なレポートはクリップボードにあり、下に貼り付けられます）：**
+records_feedback_one_line	ui	一句话说明发生了什么	In one line, what happened	何が起きたかを一行で
+records_feedback_privacy	ui	摘要只放与这类问题有关的诊断；地址、令牌、屏幕上的文字和其他应用的名字已去掉。提交前可以在 GitHub 页面上检查和修改。	The summary holds only the diagnostics for this kind of problem; addresses, tokens, words on the screen and other apps' names are removed. You can check and edit it on GitHub before submitting.	概要にはこの種類の問題に関係する診断だけを入れ、アドレス・トークン・画面上の文字・他のアプリ名は除いています。送信前に GitHub 上で確認・編集できます。
+records_feedback_topic_action	ui	操作没生效或识别不对	An action did nothing or the screen was misread	操作が効かない・画面の読み取りが違う
+records_feedback_topic_connect	ui	连不上或配对失败	Cannot connect or pair	接続・ペアリングできない
+records_feedback_topic_crash	ui	闪退、卡住或自行停止	Closed, froze or stopped by itself	落ちる・固まる・勝手に止まる
+records_feedback_topic_other	ui	其它	Something else	その他
+records_feedback_topic_power	ui	耗电或发热	Battery drain or heat	電池の消耗・発熱
 records_min_left	ui	 · 还剩 {0} 分钟	 · {0} min left	 · 残り{0}分
 records_no_questions_yet	ui	还没有提问	No questions yet	まだ質問はありません
 records_no_tasks_yet	ui	还没有任务	No tasks yet	まだタスクはありません
 records_not_allowed_by_your_rules	ui	你定的规则不允许	not allowed by your rules	ルールで不許可
 records_not_answered_in_time	ui	没等到回答	not answered in time	時間内に回答なし
 records_nothing_recorded_yet	ui	暂无记录	Nothing recorded yet	まだ何も記録されていません
-records_opens_a_new_issue_with	ui	打开新建 issue，附脱敏后的摘要；完整诊断已复制，可粘贴	Opens a new issue with a redacted summary; the full report is copied for pasting	伏せ字済みの概要で新しい issue を開きます。完全なレポートは貼り付け用にコピーされます
+records_opens_a_new_issue_with	ui	选好问题类型后打开新建 issue，附相关诊断的脱敏摘要；完整诊断已复制，可粘贴	Pick the kind of problem, then a new issue opens with a redacted summary of the matching diagnostics; the full report is copied for pasting	問題の種類を選ぶと、関連する診断の伏せ字済み概要つきで新しい issue を開きます。完全なレポートは貼り付け用にコピーされます
 records_questions	ui	提问	Questions	質問
 records_refresh	ui	刷新	Refresh	更新
 records_report_a_problem	ui	反馈问题	Report a problem	問題を報告
@@ -1281,7 +1290,6 @@ records_under_way	ui	进行中	Under way	進行中
 records_version_setup_state_and_recent	ui	版本、配置状态和最近日志；不含令牌和输入内容	Version, setup state and recent log; no token, nothing you typed	バージョン、設定状態、最近のログ。トークンや入力内容は含みません
 records_watch	ui	监视 · 	Watch · 	監視 · 
 records_what_an_agent_did_on	ui	agent 每次用副屏做了什么，会按时间排在这里	What an agent did on the screen each time appears here, newest first	エージェントが画面で行ったことが新しい順にここに表示されます
-records_what_happened_steps_diagnostics_summary	ui	**问题：**⏎⏎**怎么出现的：**⏎⏎**诊断摘要（已脱敏；完整诊断已复制到剪贴板，可粘贴在下面）：**	**What happened:**⏎⏎**Steps:**⏎⏎**Diagnostics summary (redacted; the full report is on the clipboard, paste it below):**	**何が起きたか：**⏎⏎**手順：**⏎⏎**診断の概要（伏せ字済み。完全なレポートはクリップボードにあるので下に貼り付けてください）：**
 records_when_an_agent_needs_input	ui	agent 需要确认时会在手机上向你提问，你的回答会保存在这里	When an agent needs input it asks you on the phone; your answers are kept here	エージェントは確認が必要なときに端末で質問します。回答はここに保存されます
 records_who_token_device_when_what	ui	谁（哪个令牌、哪台设备）、什么时候、做了什么、结果；输入的文字只记字数。	Who (token, device), when, what and the result; typed text is recorded as a length only.	誰が（トークン、端末）、いつ、何をして、結果はどうだったか。入力した文字は長さだけ記録します。
 records_whose_records	ui	看谁的记录	Whose records	誰の記録か

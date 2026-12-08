@@ -157,17 +157,23 @@ class MainActivity : ComponentActivity(), AppHost {
         }
     }
 
-    override fun diagnostics(items: List<Setup.Item>): String {
+    override fun diagnostics(items: List<Setup.Item>): com.kilon.agentvscreen.host.DiagReport {
         val s = BackgroundOperation.state.value
-        return buildString {
-            appendLine("Agent-VScreen ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
-            appendLine("服务：${if (HostService.isAlive) "运行中" else "已停止"} · 127.0.0.1:${ApiConfig.port} · ${HostService.server?.lastError ?: "无错误"}")
-            appendLine("后台：${com.kilon.agentvscreen.host.Liveness.json()}")
-            appendLine("连接：${s.connection}${s.connectionError?.let { "（$it）" } ?: ""} · 副屏 ${s.displayId ?: "无"} ${s.screenWidth}x${s.screenHeight} · 会话 ${s.ownerSessionId ?: "-"} · ${Palette.word(modeOf(s))}")
-            items.forEach { appendLine("${if (it.ok) "✓" else "✗"} ${it.label}：${it.detail}") }
-            appendLine("无障碍自动恢复：${A11yHeal.lastResult ?: "-"}")
-            appendLine()
-            append(com.kilon.agentvscreen.cmd.Diag.text(this@MainActivity))
-        }
+        val L = com.kilon.agentvscreen.host.Liveness
+        val app = com.kilon.agentvscreen.host.DiagReport(listOf(
+            com.kilon.agentvscreen.host.DiagSection("app", "", buildString {
+                appendLine("Agent-VScreen ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
+                appendLine("service: ${if (HostService.isAlive) "running" else "stopped"} · 127.0.0.1:${ApiConfig.port}" + (HostService.server?.lastError?.let { " · error: $it" } ?: ""))
+                append("state: ${s.connection}${s.connectionError?.let { " ($it)" } ?: ""} · screen ${s.displayId ?: "none"} ${s.screenWidth}x${s.screenHeight} · ${Palette.word(modeOf(s))}")
+            }),
+            // 2.0.4: the setup list in full for the copy; the summary names only what is missing.
+            com.kilon.agentvscreen.host.DiagSection("setup", "setup",
+                full = items.joinToString("\n") { "${if (it.ok) "✓" else "✗"} ${it.key}: ${it.detail}" } + "\naccessibility self-heal: ${A11yHeal.lastResult ?: "-"}",
+                brief = items.filter { !it.ok }.joinToString("\n") { "✗ ${it.key}: ${it.detail}" }.ifEmpty { "all ${items.size} ok" }),
+            // The liveness JSON in full for the copy; the summary says in words what was unusual.
+            com.kilon.agentvscreen.host.DiagSection("liveness", "background", full = L.json().toString(), brief = L.brief(),
+                topics = setOf(com.kilon.agentvscreen.host.FeedbackTopic.POWER, com.kilon.agentvscreen.host.FeedbackTopic.CONNECT, com.kilon.agentvscreen.host.FeedbackTopic.CRASH, com.kilon.agentvscreen.host.FeedbackTopic.OTHER)),
+        ))
+        return app + com.kilon.agentvscreen.cmd.Diag.report(this@MainActivity)
     }
 }

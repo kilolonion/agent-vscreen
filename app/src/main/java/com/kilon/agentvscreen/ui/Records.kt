@@ -342,7 +342,8 @@ fun DiagPage() {
     var open by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var collecting by remember { mutableStateOf(false) }
-    fun collectDiagnostics(deliver: (String) -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    fun collectReport(deliver: (com.kilon.agentvscreen.host.DiagReport) -> Unit) {
         if (collecting) return
         collecting = true
         val items = app.items
@@ -354,10 +355,12 @@ fun DiagPage() {
             }
         }
     }
+    fun collectDiagnostics(deliver: (String) -> Unit) = collectReport { deliver(it.full) }
+    fun redacted(report: String) = com.kilon.agentvscreen.host.Feedback.redact(report, com.kilon.agentvscreen.host.Feedback.userHosts())
     MiuixPage(tr(S.records_diagnostics_and_feedback)) {
         Group {
             ArrowPreference(title = tr(S.records_copy_diagnostics), summary = tr(S.records_version_setup_state_and_recent),
-                onClick = { collectDiagnostics { host.copy(tr(S.records_diagnostics), it) } })
+                onClick = { collectDiagnostics { host.copy(tr(S.records_diagnostics), redacted(it)) } })
             ArrowPreference(title = tr(S.records_share_diagnostics), onClick = { collectDiagnostics { report ->
                 runCatching {
                     ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
@@ -369,18 +372,9 @@ fun DiagPage() {
         }
         // 2.0.1 (rainbow): feedback in one tap, with the report redacted once more (a GitHub issue is public).
         Group(tr(S.records_report_a_problem)) {
-            fun redacted(report: String) = com.kilon.agentvscreen.host.Feedback.redact(report, com.kilon.agentvscreen.host.Feedback.userHosts())
             ArrowPreference(title = tr(S.records_report_on_github),
                 summary = tr(S.records_opens_a_new_issue_with),
-                onClick = { collectDiagnostics { report ->
-                    val r = redacted(report)
-                    host.copy(tr(S.records_diagnostics), r)
-                    val url = com.kilon.agentvscreen.host.Feedback.issueUrl(
-                        title = "[${com.kilon.agentvscreen.BuildConfig.VERSION_NAME}] ",
-                        intro = tr(S.records_what_happened_steps_diagnostics_summary),
-                        redacted = r)
-                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                } })
+                onClick = { asking = true })
             com.kilon.agentvscreen.host.Feedback.EMAIL?.let { mail ->
                 ArrowPreference(title = tr(S.records_report_by_email), summary = tr(S.records_the_body_is_the_full),
                     onClick = { collectDiagnostics { report ->
@@ -394,10 +388,69 @@ fun DiagPage() {
                     } })
             }
         }
+        if (asking) FeedbackDialog(onDismiss = { asking = false }) { topic, topicLabel, oneLine ->
+            asking = false
+            collectReport { report ->
+                // The full report goes to the clipboard; the link carries only what helps with this kind of problem.
+                host.copy(tr(S.records_diagnostics), redacted(report.full))
+                val url = com.kilon.agentvscreen.host.Feedback.issueUrl(
+                    title = com.kilon.agentvscreen.host.Feedback.issueTitle(com.kilon.agentvscreen.BuildConfig.VERSION_NAME, topicLabel, oneLine),
+                    intro = tr(S.records_feedback_issue_body, oneLine.trim(), topicLabel),
+                    summary = redacted(report.summary(topic)))
+                runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        }
         if (open) Group(padded = true) {
             SelectionContainer {
                 Text(com.kilon.agentvscreen.host.AppLogger.tail(80), fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp, modifier = Modifier.fillMaxWidth())
             }
         }
     }
+}
+
+/**
+ * 2.0.4 (issue #100): before a GitHub report, what kind of problem it is and one line on what happened. The kind
+ * picks which diagnostics go in the public summary; the line becomes the issue's title and first sentence (reports
+ * used to arrive with an empty body and a summary unrelated to the problem).
+ */
+@Composable
+private fun FeedbackDialog(onDismiss: () -> Unit, onGo: (com.kilon.agentvscreen.host.FeedbackTopic, String, String) -> Unit) {
+    val topics = listOf(
+        com.kilon.agentvscreen.host.FeedbackTopic.POWER to tr(S.records_feedback_topic_power),
+        com.kilon.agentvscreen.host.FeedbackTopic.ACTION to tr(S.records_feedback_topic_action),
+        com.kilon.agentvscreen.host.FeedbackTopic.CONNECT to tr(S.records_feedback_topic_connect),
+        com.kilon.agentvscreen.host.FeedbackTopic.CRASH to tr(S.records_feedback_topic_crash),
+        com.kilon.agentvscreen.host.FeedbackTopic.OTHER to tr(S.records_feedback_topic_other),
+    )
+    var topic by remember { mutableStateOf<com.kilon.agentvscreen.host.FeedbackTopic?>(null) }
+    var line by remember { mutableStateOf("") }
+    val ready = topic != null && line.isNotBlank()
+    GlassDialog(
+        onDismissRequest = onDismiss,
+        title = { DialogTitle(tr(S.records_report_a_problem)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                topics.forEach { (t, label) ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { topic = t }.padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        top.yukonga.miuix.kmp.basic.Checkbox(state = androidx.compose.ui.state.ToggleableState(topic == t), onClick = { topic = t })
+                        Spacer(Modifier.size(10.dp))
+                        Text(label, fontSize = 15.sp)
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    if (line.isEmpty()) Text(tr(S.records_feedback_one_line), fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    androidx.compose.foundation.text.BasicTextField(line, { line = it.take(200) }, Modifier.fillMaxWidth(),
+                        textStyle = androidx.compose.ui.text.TextStyle(color = MiuixTheme.colorScheme.onSurface, fontSize = 14.sp),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MiuixTheme.colorScheme.primary))
+                }
+                Text(tr(S.records_feedback_privacy), fontSize = 12.sp, lineHeight = 17.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
+        },
+        confirmButton = { LinkButton(onClick = { val t = topic; if (ready && t != null) onGo(t, topics.first { it.first == t }.second, line) }) {
+            Text(tr(S.records_feedback_continue), color = if (ready) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        } },
+        dismissButton = { LinkButton(onClick = onDismiss) { Text(tr(S.app_picker_cancel)) } },
+    )
 }
