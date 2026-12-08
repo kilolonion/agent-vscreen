@@ -94,6 +94,8 @@ object ExecAllowlist {
     private fun checkPs(argv: Array<String>): String? = when {
         argv.contentEquals(arrayOf("ps", "-A", "-o", "NAME")) -> null
         argv.contentEquals(arrayOf("ps", "-A", "-o", "WCHAN:32,NAME")) -> null
+        // 2.0.4: diagnostics, which processes use the CPU and who started them (host/ProcLoad).
+        argv.contentEquals(arrayOf("ps", "-A", "-o", "PID,PPID,USER,ETIME,TIME,NAME")) -> null
         else -> "disallowed ps arguments"
     }
 

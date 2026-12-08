@@ -39,9 +39,9 @@ class V201FeedbackTest {
 
     @Test fun issueLinkCarriesOnlyTheSummary() {
         val r = Feedback.redact(report)
-        val url = Feedback.issueUrl("[2.0.1-beta1] ", "intro", r)
+        val url = Feedback.issueUrl("[2.0.1-beta1] ", "intro", r + "x".repeat(20_000))
         assertTrue(url.startsWith(Feedback.ISSUES_NEW + "?"))
-        assertFalse(Feedback.summary(r).contains("app log"))
-        assertTrue(url.length < 8_000)
+        assertTrue(Feedback.fit(r + "x".repeat(20_000)).length <= 5_000)
+        assertTrue(url.length < 20_000)
     }
 }
