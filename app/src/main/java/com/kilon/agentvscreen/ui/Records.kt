@@ -91,8 +91,21 @@ import java.util.Locale
 private enum class Filter { ALL, TASKS, ASKS, PLANS, LESSONS }
 
 private sealed class Line(val at: Long) {
-    class T(val t: TaskLog.Task) : Line(t.start)
-    class A(val o: JSONObject) : Line(o.optLong("at"))
+    data class T(val t: TaskLog.Card) : Line(t.start)
+    data class A(val time: Long, val what: String, val answer: String, val session: String, val occurrence: Int) : Line(time)
+}
+
+private fun recordAnswers(): List<Line.A> {
+    val occurrences = HashMap<Long, Int>()
+    return Audit.tail(400).mapNotNull { row ->
+        if (row.optString("kind") != "consent") return@mapNotNull null
+        val answer = row.optString("answer")
+        if (answerWord(answer) == null) return@mapNotNull null
+        val key = Line.A(row.optLong("at"), row.optString("what"), answer, row.optString("session"), 0)
+        val occurrence = occurrences[key.at] ?: 0
+        occurrences[key.at] = occurrence + 1
+        key.copy(occurrence = occurrence)
+    }
 }
 
 private val dayFmt = SimpleDateFormat("M月d日", Locale.ROOT)
@@ -115,27 +128,24 @@ object RecordsWho { var value by androidx.compose.runtime.mutableStateOf<String?
 fun RecordsTab(bottom: Dp) {
     val app = LocalApp.current
     val nav = LocalNav.current
-    var beat by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(4_000); beat++ } }
     var filter by remember { mutableStateOf(Filter.ALL) }
     // 1.4.0-beta7: whose records (null = every agent); shown once more than one agent left any.
     var who by RecordsWho::value
     var tasks by remember { mutableStateOf(emptyList<Line.T>()) }
     var asks by remember { mutableStateOf(emptyList<Line.A>()) }
-    LaunchedEffect(beat, app.tick) {
-        tasks = withContext(Dispatchers.IO) { TaskLog.recent(60).map { Line.T(it) } }
+    ObserveUiUpdates(sources = listOf(TaskLog.revision)) {
+        tasks = withContext(Dispatchers.IO) { TaskLog.cards(60).map { Line.T(it) } }
     }
-    LaunchedEffect(Unit) {
-        Audit.revision.collect {
-            asks = withContext(Dispatchers.IO) {
-                Audit.tail(400).filter { it.optString("kind") == "consent" && answerWord(it.optString("answer")) != null }.map { Line.A(it) }
-            }
-            // StateFlow conflates writes during bursts. A quiet log incurs no repeated read.
-            delay(4_000)
-        }
+    ObserveUiUpdates(sources = listOf(Audit.revision), fallbackMs = null) {
+        asks = withContext(Dispatchers.IO) { recordAnswers() }
+        // Conflate bursts of writes, including non-consent commands that can shift the 400-row window.
+        // This is backpressure after a read, not a periodic refresh of a quiet log.
+        delay(4_000)
     }
+    var day by remember { mutableStateOf(java.time.LocalDate.now()) }
+    ObserveUiUpdates { day = java.time.LocalDate.now() }
     val lines = remember(tasks, asks) { (tasks + asks).sortedByDescending { it.at } }
-    fun agentOf(l: Line) = com.kilon.agentvscreen.api.Agents.ofSession(when (l) { is Line.T -> l.t.session; is Line.A -> l.o.optString("session") })
+    fun agentOf(l: Line) = com.kilon.agentvscreen.api.Agents.ofSession(when (l) { is Line.T -> l.t.session; is Line.A -> l.session })
     val whoList = lines.map(::agentOf).distinct()
     var picking by remember { mutableStateOf(false) }
     // 1.4.0-beta9 (rainbow: the page was flat, two rows of chips stacked): one row of kinds; whose records is a
@@ -146,6 +156,12 @@ fun RecordsTab(bottom: Dp) {
     }
     val now = remember(shown) { shown.filter { it is Line.T && it.t.running } }
     val past = remember(shown, now) { (shown - now.toSet()) }
+    val pastRows = remember(past, day) {
+        val rows = ArrayList<Any>(past.size + 8)
+        var label = ""
+        past.forEach { l -> val header = dayOf(l.at); if (header != label) { label = header; rows += header }; rows += l }
+        rows
+    }
     MiuixLazyPage(tr(S.app_records), back = false, bottom = bottom, actions = {
         if (whoList.size > 1) Row(Modifier.padding(end = Edge.text - Edge.slot).clip(RoundedCornerShape(50)).background(if (who != null) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else MiuixTheme.colorScheme.surfaceContainer)
             .clickable { picking = true }.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -164,7 +180,7 @@ fun RecordsTab(bottom: Dp) {
             }
         }
         when (filter) {
-            Filter.PLANS -> item(key = "plans") { Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Plans(beat) } }
+            Filter.PLANS -> item(key = "plans") { Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Plans() } }
             Filter.LESSONS -> item(key = "lessons") { Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { LessonsList(app.tick) } }
             else -> {
                 if (shown.isEmpty()) item(key = "empty") {
@@ -181,16 +197,14 @@ fun RecordsTab(bottom: Dp) {
                         Box(Modifier.padding(horizontal = 12.dp, vertical = 5.dp)) { TaskCard(l.t) { nav.go(Route.Task(l.t.id)) } } }
                 }
                 // Day headers are their own items: computed once per list, not while composing.
-                val rows = ArrayList<Any>(past.size + 8)
-                var day = ""
-                past.forEach { l -> val d = dayOf(l.at); if (d != day) { day = d; rows += d }; rows += l }
+                val rows = pastRows
                 items(rows.size, key = { i -> rows[i].let { r -> if (r is String) "day:$r" else lineKey(r as Line) } }) { i ->
                     when (val r = rows[i]) {
                         is String -> SmallTitle(r)
                         is Line.T -> Box(Modifier.padding(horizontal = 12.dp, vertical = 5.dp)) { TaskCard(r.t) { nav.go(Route.Task(r.t.id)) } }
                         is Line.A -> Box(Modifier.padding(horizontal = 12.dp, vertical = 5.dp)) {
-                            val a = r.o.optString("answer")
-                            TimelineNote(hhmm(r.at) + " · " + r.o.optString("what").substringBefore(" — ").take(40) + " → " + answerWord(a),
+                            val a = r.answer
+                            TimelineNote(hhmm(r.at) + " · " + r.what.substringBefore(" — ").take(40) + " → " + answerWord(a),
                                 if (a == "allowed" || a.startsWith("allowed") || a.startsWith("answered") || a == "covered") Palette.takeover else Palette.stopped)
                         }
                     }
@@ -209,7 +223,7 @@ fun RecordsTab(bottom: Dp) {
     }, confirmButton = {}, dismissButton = {})
 }
 
-private fun lineKey(l: Line): String = when (l) { is Line.T -> "t:" + l.t.id; is Line.A -> "a:" + l.at + ":" + System.identityHashCode(l.o) }
+private fun lineKey(l: Line): String = when (l) { is Line.T -> "t:" + l.t.id; is Line.A -> "a:" + l.at + ":" + l.occurrence }
 
 /** What the user did with a question, in their words; null for answers the app gave itself (pre-authorized, automatic). */
 private fun answerWord(a: String): String? = when {
@@ -251,10 +265,10 @@ internal fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, t
 
 /** Bookings (alarm-like cards) and watches (running first). */
 @Composable
-private fun Plans(beat: Int) {
+private fun Plans() {
     val app = LocalApp.current
     val tokens by com.kilon.agentvscreen.api.Tokens.list.collectAsState()
-    val watches = remember(beat, app.tick) { VScreenRules.list() }
+    val watches by VScreenRules.cards.collectWhileVisible(VScreenRules.cards.value)
     SchedulesCards(app.tick, showEmpty = watches.isEmpty())
     if (watches.isNotEmpty()) Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
         watches.forEach { l ->
@@ -262,15 +276,24 @@ private fun Plans(beat: Int) {
             val who = if (tokens.size > 1) " · " + com.kilon.agentvscreen.api.Agents.name(l.spec.agentId) else ""
             BasicComponent(
                 title = tr(S.records_watch) + l.spec.name + who,
-                summary = l.spec.describe() + " · " + (if (running) l.status + tr(S.records_min_left, l.json().opt("ends_in_min")) else (l.endReason ?: tr(S.records_ended))),
+                summary = l.spec.describe() + " · " + watchSummary(l),
                 endActions = {
-                    LinkButton(onClick = { if (running) VScreenRules.stop(l.spec.agentId, l.spec.name) else VScreenRules.clearEnded(l.spec.agentId, l.spec.name); app.bump() }) {
+                    LinkButton(onClick = { if (running) VScreenRules.stop(l.spec.agentId, l.spec.name) else VScreenRules.clearEnded(l.spec.agentId, l.spec.name) }) {
                         Text(if (running) tr(S.connect_stop) else tr(S.records_clear))
                     }
                 },
             )
         }
     }
+}
+
+@Composable
+private fun watchSummary(watch: VScreenRules.Card): String {
+    if (watch.stopped) return watch.endReason ?: tr(S.records_ended)
+    var minutes by remember(watch.spec) { mutableStateOf(watch.remainingMinutes()) }
+    // Only a displayed countdown needs a clock; unchanged minutes do not invalidate the summary.
+    ObserveUiUpdates(watch.spec, fallbackMs = 4_000L) { minutes = watch.remainingMinutes() }
+    return watch.status + tr(S.records_min_left, minutes)
 }
 
 private val logTime = SimpleDateFormat("MM-dd HH:mm:ss", Locale.ROOT)

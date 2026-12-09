@@ -81,13 +81,19 @@ import androidx.compose.ui.unit.sp
 import com.kilon.agentvscreen.core.BackgroundOperation
 import com.kilon.agentvscreen.core.TaskLog
 import com.kilon.agentvscreen.core.VScreenRules
+import com.kilon.agentvscreen.api.AgentLedger
+import com.kilon.agentvscreen.api.Tokens
 import com.kilon.agentvscreen.host.HostService
+import com.kilon.agentvscreen.host.Liveness
+import com.kilon.agentvscreen.host.Privileged
+import com.kilon.agentvscreen.host.Tailnet
 import com.kilon.agentvscreen.host.Readiness
 import com.kilon.agentvscreen.host.ServiceControl
 import com.kilon.agentvscreen.host.Wake
 import com.kilon.agentvscreen.tr
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -117,23 +123,41 @@ fun OverviewTab(bottom: Dp) {
     val ctx = LocalContext.current
     val app = LocalApp.current
     val nav = LocalNav.current
-    val s by BackgroundOperation.state.collectAsState()
-    var beat by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(2_000); beat++ } }
+    val s by BackgroundOperation.state.collectWhileVisible(BackgroundOperation.state.value)
     var health by remember { mutableStateOf<List<Readiness.Item>>(emptyList()) }
-    var tasks by remember { mutableStateOf<List<TaskLog.Task>>(emptyList()) }
-    var used by remember { mutableStateOf(true) }
-    LaunchedEffect(beat, app.tick) {
-        withContext(Dispatchers.IO) {
-            tasks = TaskLog.recent(3); used = everConnected()
-            health = runCatching { Readiness.now(ctx) }.getOrDefault(emptyList())
-        }
+    var tasks by remember { mutableStateOf<List<TaskLog.Card>>(emptyList()) }
+    var taskSeen by remember { mutableStateOf(true) }
+    val seenLedger by remember {
+        AgentLedger.snap.map { it.rememberedAt > 0 || it.lastLocalAt > 0 || it.lastRemoteAt > 0 }.distinctUntilChanged()
+    }.collectWhileVisible(false)
+    val seenToken by remember {
+        Tokens.list.map { tokens -> tokens.any { it.lastUsedAt > 0 } }.distinctUntilChanged()
+    }.collectWhileVisible(false)
+    val used = taskSeen || seenLedger || seenToken
+    ObserveUiUpdates(sources = listOf(TaskLog.revision)) {
+        val snapshot = withContext(Dispatchers.IO) { TaskLog.cards(3) to TaskLog.everUsed() }
+        tasks = snapshot.first
+        taskSeen = snapshot.second
+    }
+    val apiPrefs = remember(ctx) { ctx.getSharedPreferences("agent_vscreen_api", android.content.Context.MODE_PRIVATE) }
+    val readinessInputs = remember {
+        BackgroundOperation.state.map { Triple(it.privilege, it.connection, it.userStopped) }.distinctUntilChanged()
+    }
+    val tailnetPhase = remember {
+        Tailnet.status.map { listOf(it.state, it.loggedIn, it.connecting, it.linkUp) }.distinctUntilChanged()
+    }
+    ObserveUiUpdates(ctx, sources = listOf(
+        readinessInputs, HostService.alive, Liveness.revision, ServiceControl.state, Privileged.snapshot,
+        tailnetPhase, preferenceChanges(apiPrefs, "tailnet_mode", "tailnet"),
+    )) {
+        val snapshot = withContext(Dispatchers.IO) { runCatching { Readiness.now(ctx) }.getOrNull() }
+        if (snapshot != null) health = snapshot
     }
     var shield by remember { mutableStateOf(false) }
     val mode = modeOf(s)
     // What only the user can fix. A stop the user pressed is not "broken": the stage says it and offers to resume.
     // 1.4.0-beta4: a service the user turned off is their choice, not a fault: the stage says so (no fix card).
-    val svc by ServiceControl.state.collectAsState()
+    val svc by ServiceControl.state.collectWhileVisible(ServiceControl.state.value)
     val off = svc == ServiceControl.State.BLOCKED
     val problems = health.filter { it.code != "user_stopped" && it.code != "service_off" && (it.blocking || it.code in setOf("no_accessibility", "accessibility_cannot_see_display", "frozen_in_background")) }
     val setupLeft = app.items.isNotEmpty() && !app.allOk
@@ -184,7 +208,7 @@ fun OverviewTab(bottom: Dp) {
                 }
             }
             if (home != Home.FIRST) {
-                NextUp(beat, app.tick)
+                NextUp()
                 if (tasks.isNotEmpty()) {
                     SectionHeader(tr(S.overview_just_now), tr(S.overview_all_records)) { nav.tab(TAB_RECORDS) }
                     Card(Modifier.padding(horizontal = 12.dp).fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
@@ -211,7 +235,7 @@ fun OverviewTab(bottom: Dp) {
  * landscape screen gets the card's full width with the words under it instead of a sliver beside them.
  */
 @Composable
-private fun Stage(s: BackgroundOperation.State, mode: Mode, last: TaskLog.Task?, off: Boolean = false, power: () -> Unit = {}) {
+private fun Stage(s: BackgroundOperation.State, mode: Mode, last: TaskLog.Card?, off: Boolean = false, power: () -> Unit = {}) {
     val ctx = LocalContext.current
     val live = s.displayId != null && !s.idle
     val ratio = if (s.screenHeight > 0) s.screenWidth.toFloat() / s.screenHeight else 0.45f
@@ -246,7 +270,7 @@ private fun Stage(s: BackgroundOperation.State, mode: Mode, last: TaskLog.Task?,
 }
 
 @Composable
-private fun StageWords(s: BackgroundOperation.State, mode: Mode, last: TaskLog.Task?, live: Boolean, app: String?, icon: androidx.compose.ui.graphics.ImageBitmap?, off: Boolean) {
+private fun StageWords(s: BackgroundOperation.State, mode: Mode, last: TaskLog.Card?, live: Boolean, app: String?, icon: androidx.compose.ui.graphics.ImageBitmap?, off: Boolean) {
     val c = MiuixTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (live && icon != null) { AppBadge(icon, 22.dp); Spacer(Modifier.width(8.dp)) }
@@ -258,7 +282,7 @@ private fun StageWords(s: BackgroundOperation.State, mode: Mode, last: TaskLog.T
         Text(t, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
     val line = when {
-        live && last?.running == true -> tr(S.overview_step, last.commands, took(last))
+        live && last?.running == true -> tr(S.overview_step, last.commands, taskDuration(last, 2_000L))
         last != null -> tr(S.overview_last) + taskTitle(last, appOf(last.pkg).first) + " · " + taskOutcome(last).first
         else -> ""
     }
@@ -318,11 +342,6 @@ private fun StatusPill(text: String, mode: Mode, home: Home, folded: () -> Float
         Text(text, fontSize = 13.sp, color = c.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
-
-/** Any agent ever reached this app: tasks, a call, a token used, a note remembered (survives updates; beta3 only looked at tasks). */
-private fun everConnected(): Boolean = TaskLog.everUsed() ||
-    com.kilon.agentvscreen.api.AgentLedger.snap.value.let { it.rememberedAt > 0 || it.lastLocalAt > 0 || it.lastRemoteAt > 0 } ||
-    com.kilon.agentvscreen.api.Tokens.list.value.any { it.lastUsedAt > 0 }
 
 /** A round button with its word under it; it shrinks a little under the finger. */
 @Composable
@@ -452,7 +471,7 @@ private fun NeedsGroup() {
     val s by BackgroundOperation.state.collectAsState()
     val refused by com.kilon.agentvscreen.host.Needs.waiting.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(refused.isNotEmpty()) { while (refused.isNotEmpty()) { delay(5_000); tick++ } }
+    ObserveUiUpdates(enabled = refused.isNotEmpty(), fallbackMs = 5_000L) { tick++ }
     val queue = remember(refused, s.ownerSessionId, tick) { com.kilon.agentvscreen.host.Needs.waitingNow(owner = s.ownerSessionId) }
     val n = strongPending.size + asks.size + (if (review != null) 1 else 0) + given.size + queue.size
     AnimatedVisibility(n > 0, enter = slideInVertically(tween(380)) { -it / 3 } + fadeIn(tween(300)) + expandVertically(tween(380)),
@@ -525,18 +544,27 @@ private fun NeedCard(title: String, sub: String, main: String?, onMain: () -> Un
 
 /** Bookings and watches still to come, as a row of small cards; nothing at all when there are none. */
 @Composable
-private fun NextUp(beat: Int, tick: Int) {
+private fun NextUp() {
     val ctx = LocalContext.current
     val nav = LocalNav.current
-    var books by remember { mutableStateOf(emptyList<Wake.Entry>()) }
-    LaunchedEffect(beat / 5, tick) { books = withContext(Dispatchers.IO) { runCatching { val now = System.currentTimeMillis(); Wake.list(ctx).filter { it.on && it.pending(now) != null } }.getOrDefault(emptyList()) } }
-    val watches = remember(beat, tick) { VScreenRules.list().filter { !it.stopped } }
+    var books by remember { mutableStateOf(emptyList<Pair<Wake.Card, Long>>()) }
+    ObserveUiUpdates(ctx, sources = listOf(Wake.revision)) {
+        val snapshot = withContext(Dispatchers.IO) {
+            runCatching {
+                val now = System.currentTimeMillis()
+                Wake.cards(ctx).mapNotNull { card -> card.editorEntry().pending(now)?.let { card to it } }
+            }.getOrNull()
+        }
+        if (snapshot != null) books = snapshot
+    }
+    val watches by remember {
+        VScreenRules.cards.map { cards -> cards.filter { !it.stopped } }.distinctUntilChanged()
+    }.collectWhileVisible(emptyList())
     if (books.isEmpty() && watches.isEmpty()) return
     SmallTitle(tr(S.overview_upcoming))
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        books.forEach { e ->
-            val next = e.pending(System.currentTimeMillis())
-            NextCard(tr(S.overview_scheduled), next?.let { ServiceControl.hhmm(it) } ?: "--:--", e.spec.describe()) { nav.go(Route.Schedules) }
+        books.forEach { (entry, next) ->
+            NextCard(tr(S.overview_scheduled), ServiceControl.hhmm(next), entry.spec.describe()) { nav.go(Route.Schedules) }
         }
         watches.forEach { l -> NextCard(tr(S.overview_watching), l.status, l.spec.name) { nav.tab(TAB_RECORDS) } }
     }
@@ -564,7 +592,7 @@ private fun ShieldSheet(show: Boolean, close: () -> Unit) {
     val app = LocalApp.current
     val host = LocalHost.current
     val st = remember(show, app.tick) { if (show) com.kilon.agentvscreen.host.ThermalGuard.sampleNow(); ServiceControl.now(ctx) }
-    val awake = remember(show, app.tick) { HostService.isAlive }
+    val awake by HostService.alive.collectWhileVisible(HostService.isAlive)
     OverlayBottomSheet(show = show, title = tr(S.overview_service), onDismissRequest = close) {
         Column(Modifier.padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(ServiceControl.title(ctx) + (ServiceControl.sub(ctx)?.let { " · $it" } ?: ""), fontSize = 13.sp,

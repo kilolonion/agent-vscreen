@@ -62,11 +62,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kilon.agentvscreen.core.BackgroundOperation
+import com.kilon.agentvscreen.core.StateRevision
+import com.kilon.agentvscreen.core.refreshPulses
+import com.kilon.agentvscreen.host.HostService
+import com.kilon.agentvscreen.host.Liveness
 import com.kilon.agentvscreen.host.Prefs
+import com.kilon.agentvscreen.host.Privileged
+import com.kilon.agentvscreen.host.ServiceControl
+import com.kilon.agentvscreen.host.ShizukuManager
+import com.kilon.agentvscreen.host.VScreenAccessibilityService
 import com.kilon.agentvscreen.host.Setup
 import com.kilon.agentvscreen.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -171,11 +181,11 @@ class Nav(val stack: NavBackStack, private val selectTab: (Int) -> Unit) {
     fun tab(i: Int) { while (stack.size > 1) stack.removeAt(stack.lastIndex); selectTab(i) }
 }
 
-/** What several pages read: the setup check, the switch, background trouble; refreshed every 2 s while shown. */
-@Stable
 /** Setup items that never count as "left to do": accessibility (only the user can turn it on) and the detector (optional, AGPL notice). */
 private val NOT_COUNTED = setOf("accessibility", "detector")
 
+/** The shared setup check, service switch and background problem used by the pages. */
+@Stable
 class AppState {
     var items by mutableStateOf(emptyList<Setup.Item>())
     var serviceOn by mutableStateOf(false)
@@ -184,7 +194,9 @@ class AppState {
     var tick by mutableIntStateOf(0)
     val allOk get() = items.isNotEmpty() && items.filter { it.key !in NOT_COUNTED }.all { it.ok }
     val left get() = items.count { !it.ok && it.key !in NOT_COUNTED }
-    fun bump() { tick++ }
+    private val manualChanges = StateRevision()
+    internal val revision = manualChanges.changes
+    fun bump() { tick++; manualChanges.changed() }
 }
 
 const val TAB_CONNECT = 1
@@ -199,16 +211,33 @@ val LocalApp = staticCompositionLocalOf<AppState> { error("no state") }
 fun AppRoot(host: AppHost, firstPage: Route?, snack: SnackbarHostState, firstTab: Int = 0) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val app = remember { AppState() }
-    LaunchedEffect(Unit) {
-        while (true) {
-            app.items = withContext(Dispatchers.IO) { runCatching { BackgroundOperation.refreshStatus(); Setup.check(ctx) }.getOrDefault(app.items) }
-            app.liveProblem = com.kilon.agentvscreen.host.Liveness.problem()
-            app.serviceOn = Prefs.serviceOn(ctx)
-            delay(2_000)
+    val scope = rememberCoroutineScope()
+    val fallback = remember(scope) {
+        // Some OEM settings changes have no reliable callbacks. One foreground pulse only
+        // resamples each visible source; unchanged snapshots do not invalidate any page.
+        refreshPulses(OEM_REFRESH_MS).shareIn(scope, SharingStarted.WhileSubscribed())
+    }
+    CompositionLocalProvider(LocalOemRefresh provides fallback) {
+    val appPrefs = remember(ctx) { ctx.getSharedPreferences("agent_vscreen", android.content.Context.MODE_PRIVATE) }
+    val detectorPrefs = remember(ctx) { ctx.getSharedPreferences("vscreen_detector", android.content.Context.MODE_PRIVATE) }
+    ObserveUiUpdates(ctx, sources = listOf(
+        Privileged.snapshot, ShizukuManager.snapshot, VScreenAccessibilityService.connected,
+        Liveness.revision, app.revision,
+        preferenceChanges(detectorPrefs, "license_ok", "license_skipped"),
+    )) {
+        val items = withContext(Dispatchers.IO) {
+            runCatching { BackgroundOperation.refreshStatus(); Setup.check(ctx) }.getOrNull()
         }
+        if (items != null) app.items = items
+    }
+    ObserveUiUpdates(ctx, sources = listOf(preferenceChanges(appPrefs, "service_on", "agents_blocked"))) {
+        app.serviceOn = Prefs.serviceOn(ctx)
+        ServiceControl.now(ctx)
+    }
+    ObserveUiUpdates(sources = listOf(HostService.alive, Liveness.revision)) {
+        app.liveProblem = Liveness.problem()
     }
     val pager = rememberPagerState(initialPage = firstTab, pageCount = { 4 })
-    val scope = rememberCoroutineScope()
     val stack = rememberNavBackStack<Route>(Route.Main)
     // 1.4.0-beta11 (rainbow: from the first tab straight to the third or fourth stuttered): animating across several
     // pages composed and drew every page in between. Jump next to the target at once, then slide the last page only.
@@ -240,7 +269,7 @@ fun AppRoot(host: AppHost, firstPage: Route?, snack: SnackbarHostState, firstTab
         Box(Modifier.fillMaxSize()) {
             NavDisplay(backStack = stack, onBack = { nav.back() }) {
                 val swipe = NavSwipeDirection.LeftToRight
-                entry<Route.Main> { MainTabs(pager) }
+                entry<Route.Main> { MainTabs(pager, stack.lastOrNull() == Route.Main) }
                 entry<Route.Setup>(swipeDismiss = swipe) { SetupFlowPage() }
                 entry<Route.Connect>(swipeDismiss = swipe) { ConnectPage() }
                 entry<Route.Remote>(swipeDismiss = swipe) { RemotePage() }
@@ -293,6 +322,7 @@ fun AppRoot(host: AppHost, firstPage: Route?, snack: SnackbarHostState, firstTab
             },
         )
         }
+    }
     }
 }
 
@@ -407,7 +437,7 @@ private fun ChangeItemRow(
 
 /** The four tabs, swiped or picked in the floating bar; the bar blurs the tab behind it. */
 @Composable
-private fun MainTabs(pager: androidx.compose.foundation.pager.PagerState) {
+private fun MainTabs(pager: androidx.compose.foundation.pager.PagerState, top: Boolean) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val surface = MiuixTheme.colorScheme.surface
@@ -457,11 +487,13 @@ private fun MainTabs(pager: androidx.compose.foundation.pager.PagerState) {
                 state = pager, beyondViewportPageCount = keep, verticalAlignment = Alignment.Top,
                 flingBehavior = PagerDefaults.flingBehavior(state = pager),
             ) { page ->
-                when (page) {
-                    0 -> OverviewTab(bottom)
-                    TAB_CONNECT -> ConnectPage(tab = true, bottom = bottom)
-                    TAB_RECORDS -> RecordsTab(bottom)
-                    else -> SettingsTab(bottom)
+                CompositionLocalProvider(LocalUiVisible provides (top && pager.settledPage == page)) {
+                    when (page) {
+                        0 -> OverviewTab(bottom)
+                        TAB_CONNECT -> ConnectPage(tab = true, bottom = bottom)
+                        TAB_RECORDS -> RecordsTab(bottom)
+                        else -> SettingsTab(bottom)
+                    }
                 }
             }
             }

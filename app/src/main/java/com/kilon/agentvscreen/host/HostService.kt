@@ -20,6 +20,8 @@ import com.kilon.agentvscreen.api.ApiServer
 import com.kilon.agentvscreen.core.BackgroundOperation
 import com.kilon.agentvscreen.ui.MainActivity
 import com.kilon.agentvscreen.ui.Overlay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -38,7 +40,10 @@ object Fg {
  */
 class HostService : Service() {
     companion object {
-        @Volatile var isAlive = false; private set
+        private val running = MutableStateFlow(false)
+        internal val alive = running.asStateFlow()
+        val isAlive get() = running.value
+        internal fun setAliveForTest(v: Boolean) { running.value = v }
         @Volatile var server: ApiServer? = null; private set
         private const val CHANNEL = "agent_vscreen_host"
         private const val NOTE_ID = 7001
@@ -155,7 +160,7 @@ class HostService : Service() {
             stopSelf()
             return
         }
-        isAlive = true
+        running.value = true
         Privileged.wakeRootIfNeeded(applicationContext, "service start")
         Liveness.init(applicationContext)
         Liveness.start()
@@ -369,7 +374,7 @@ class HostService : Service() {
             super.onDestroy()
             return
         }
-        isAlive = false
+        running.value = false
         beatHandle?.stop(); beatHandle = null
         watch?.cancel(); sleeper?.cancel()
         watchWatchdog?.markStopped(); watchWatchdog = null

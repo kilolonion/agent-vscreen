@@ -18,6 +18,8 @@ import androidx.core.app.NotificationCompat
 import com.kilon.agentvscreen.host.AppLogger
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Keeps — an act's stop condition that goes on watching after the turn (`act --stop C --keep wake|notify`).
@@ -104,11 +106,29 @@ internal object VScreenRules {
     private val live = LinkedHashMap<Key, Live>()
     private val ended = ArrayDeque<Live>()
 
+    internal data class Card(val spec: Spec, val status: String, val endReason: String?, val stopped: Boolean, val startedElapsed: Long) {
+        fun remainingMinutes() = ((spec.forMs - (SystemClock.elapsedRealtime() - startedElapsed)) / 60_000L).coerceAtLeast(0L)
+    }
+
+    private val _cards = MutableStateFlow<List<Card>>(emptyList())
+    internal val cards = _cards.asStateFlow()
+
+    /** Caller holds [live]; watch check counts and result details are not displayed in these cards. */
+    private fun publishCards() {
+        _cards.value = list().map { l -> Card(l.spec, l.status, l.endReason, l.stopped, l.startedElapsed) }
+    }
+
+    internal fun updateStatus(l: Live, status: String) = synchronized(live) {
+        if (l.stopped || l.status == status) return@synchronized
+        l.status = status
+        if (live[l.spec.key] === l) publishCards()
+    }
+
     fun init(context: Context) { appContext = context.applicationContext }
 
     internal fun resetForTest() {
         stopAll("test")
-        synchronized(live) { ended.clear(); seq = 0; agentSeq.clear() }
+        synchronized(live) { ended.clear(); seq = 0; agentSeq.clear(); publishCards() }
         file()?.delete()
     }
 
@@ -118,8 +138,12 @@ internal object VScreenRules {
     fun start(spec: Spec, host: Host): Live {
         val ctx = appContext ?: throw IllegalStateException(tr(S.vscreen_rules_background_operation_is_not_initialized))
         val l = synchronized(live) {
-            live[spec.key]?.let { stopInner(it, tr(S.vscreen_rules_replaced_by_a_new_watch), save = false) }
-            register(spec).also { persist() }
+            try {
+                live[spec.key]?.let { stopInner(it, tr(S.vscreen_rules_replaced_by_a_new_watch), save = false) }
+                register(spec).also { persist() }
+            } finally {
+                publishCards()
+            }
         }
         activate(ctx, l, host)
         return l
@@ -203,6 +227,7 @@ internal object VScreenRules {
             }
             // The old complete file stays intact until every surviving watch is registered.
             persist()
+            if (restored.isNotEmpty()) publishCards()
         }
         restored.forEach { (watch, host) -> activate(ctx, watch, host) }
         if (restored.isNotEmpty()) AppLogger.info(TAG, "restored ${restored.size} kept watches after a restart")
@@ -219,7 +244,7 @@ internal object VScreenRules {
     fun clearEnded(agentId: String, name: String? = null): Int = synchronized(live) {
         val before = ended.size
         ended.removeAll { it.spec.agentId == agentId && (name == null || it.spec.name == name) }
-        before - ended.size
+        (before - ended.size).also { if (it != 0) publishCards() }
     }
 
     internal fun discardForHeat(reason: String) { stopAll(reason); persist() }
@@ -237,6 +262,7 @@ internal object VScreenRules {
             val r = live.remove(l.spec.key) != null
             ended.removeAll { it.spec.key == l.spec.key }
             ended.addLast(l); while (ended.size > 10) ended.removeFirst()
+            if (save) publishCards() // A replacement publishes its old/new pair only after registration.
             r
         }
         l.thread?.interrupt()
@@ -261,21 +287,21 @@ internal object VScreenRules {
                 val st = BackgroundOperation.state.value
                 val d = BackgroundOperation.previewDisplayFor(s.sid)
                 when {
-                    d == null -> l.status = if (st.ownerSessionId != null && st.ownerSessionId != s.sid)
+                    d == null -> updateStatus(l, if (st.ownerSessionId != null && st.ownerSessionId != s.sid)
                         tr(S.vscreen_rules_the_screen_is_used_by)
-                    else tr(S.vscreen_rules_the_screen_was_released_checks)
-                    st.takeoverSessionId != null -> l.status = tr(S.vscreen_rules_the_user_is_controlling_the)
+                    else tr(S.vscreen_rules_the_screen_was_released_checks))
+                    st.takeoverSessionId != null -> updateStatus(l, tr(S.vscreen_rules_the_user_is_controlling_the))
                     else -> {
                         if (d.parked) runCatching { BackgroundOperation.unpark(d) }
                         if (s.app != null && (n % maxOf(1, (3_000 / s.everyMs).toInt()) == 0)) appOk = VScreenShell.topPackage(d.displayId) == s.app
                         n++
-                        if (!appOk) l.status = tr(S.vscreen_rules_the_top_of_the_screen, s.app)
+                        if (!appOk) updateStatus(l, tr(S.vscreen_rules_the_top_of_the_screen, s.app))
                         else {
                             var failed: String? = null
                             val hit = try { host.check(l, d) } catch (e: InterruptedException) { throw e } catch (t: Throwable) {
                                 failed = tr(S.vscreen_rules_check_error, t.javaClass.simpleName, t.message?.take(80)); null }
                             l.checks++
-                            l.status = failed ?: tr(S.vscreen_rules_watching)
+                            updateStatus(l, failed ?: tr(S.vscreen_rules_watching))
                             if (hit != null) fire(ctx, l, host, hit)
                         }
                     }

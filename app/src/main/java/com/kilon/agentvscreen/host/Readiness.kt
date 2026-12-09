@@ -21,7 +21,7 @@ import org.json.JSONObject
  * (the system may freeze the app, remote callers cannot reach it) but do not stop a command by themselves.
  */
 object Readiness {
-    class Item(val code: String, val blocking: Boolean, val text: String) {
+    data class Item(val code: String, val blocking: Boolean, val text: String) {
         fun json(): JSONObject = JSONObject().put("code", code).put("blocking", blocking).put("text", text)
     }
 
