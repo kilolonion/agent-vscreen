@@ -27,8 +27,8 @@ class V200Beta15Test {
 
     @Test fun countdownFollowsTheClockItIsGiven() {
         val a = UserAsk.Ask(1, UserAsk.Kind.CHOOSE, "k", "t", "t", "s", "q", "", at = 1_000_000L, reusable = false, validMs = 600_000L)
-        assertEquals("10:00", AskWords.left(a, 1_000_000L))
-        assertEquals("9:29", AskWords.left(a, 1_031_000L))
-        assertEquals("0:00", AskWords.left(a, 9_000_000L))
+        assertEquals("10:00", AskWords.left(a, a.openedMonoAt))
+        assertEquals("9:29", AskWords.left(a, a.openedMonoAt + 31_000L))
+        assertEquals("0:00", AskWords.left(a, a.openedMonoAt + 8_000_000L))
     }
 }

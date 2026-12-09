@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.host
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import android.content.Context
 import com.kilon.agentvscreen.tr
@@ -97,7 +98,7 @@ internal class TunnelProcess(private val tag: String, private val thread: String
     private fun supervise(g: Int, launch: (Int) -> ProcessBuilder?, onLine: (String) -> Unit, onStarted: (Int) -> Unit, onEnded: (Int) -> Boolean) {
         var restarts = 0
         while (live(g)) {
-            val t0 = System.currentTimeMillis()
+            val t0 = Clock.monoMs()
             var fatal = false
             runCatching {
                 val pb = launch(g) ?: return
@@ -112,7 +113,7 @@ internal class TunnelProcess(private val tag: String, private val thread: String
             }.onFailure { e -> AppLogger.warning(tag, "client: ${e.javaClass.simpleName}: ${e.message}") }
             if (!live(g)) break
             fatal = onEnded(g)
-            if (System.currentTimeMillis() - t0 > 60_000) restarts = 0
+            if (Clock.monoMs() - t0 > 60_000) restarts = 0
             val wait = if (fatal) 60_000L else (2_000L shl restarts.coerceAtMost(4)).coerceAtMost(30_000L)
             restarts++
             AppLogger.info(tag, "client ended, restarting in ${wait / 1000}s")

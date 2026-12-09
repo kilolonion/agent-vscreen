@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.ui
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import android.graphics.BitmapFactory
 import android.os.Bundle
@@ -119,8 +120,8 @@ class AskActivity : PageActivity() {
         var view by remember { mutableStateOf(IntSize.Zero) }
         var text by remember { mutableStateOf("") }
         var picked by remember { mutableIntStateOf(-1) }
-        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(a.id) { while (true) { delay(1000); now = System.currentTimeMillis(); if (!a.live) { back(); break } } }
+        var now by remember { mutableLongStateOf(Clock.monoMs()) }
+        LaunchedEffect(a.id) { while (true) { delay(1000); now = Clock.monoMs(); if (!a.live) { back(); break } } }
         // From the picture as drawn (fills the width, keeps the aspect) to the screen's own coordinates.
         fun toScreen(o: Offset): Pair<Int, Int> {
             val w = view.width.coerceAtLeast(1); val h = view.height.coerceAtLeast(1)

@@ -36,10 +36,12 @@ object VScreenRecorder {
     private const val MAX_BYTES = 60L * 1024 * 1024
     private const val STRICT_START_GRACE_MS = 1_500L
 
-    class Frame(val atMs: Long, val file: File, val bytes: Long, val clearChange: Boolean = true)
+    class Frame(val atMs: Long, val file: File, val bytes: Long, val clearChange: Boolean = true,
+                internal val capturedMonoAt: Long = Clock.monoMs())
 
     /** Something drawn on the track: an action (with its points) or an event. */
-    class Mark(val n: Int, val atMs: Long, val kind: String, val label: String, val pts: List<IntArray>) {
+    class Mark(val n: Int, val atMs: Long, val kind: String, val label: String, val pts: List<IntArray>,
+               internal val capturedMonoAt: Long = Clock.monoMs()) {
         fun json(t0: Long? = null): JSONObject = JSONObject().put("n", n).put("kind", kind).put("label", label)
             .also { o -> if (t0 != null) o.put("t_s", ((atMs - t0) / 100) / 10.0) else o.put("at_ms", atMs) }
             .also { o -> if (pts.isNotEmpty()) o.put("points", JSONArray(pts.map { JSONArray(listOf(it[0], it[1])) })) }
@@ -50,7 +52,7 @@ object VScreenRecorder {
         val marks = ArrayDeque<Mark>()
         var bytes = 0L
         var lastVersion = -1L
-        var lastAt = 0L
+        var lastMonoAt: Long? = null
         var markSeq = 0
         var closed = false // under the track lock
         /** 2.0.0-beta16 (Item 6): 160px thumbnail of the last frame tagged clearChange=true, for the same filter as Meanwhile. */
@@ -99,11 +101,12 @@ object VScreenRecorder {
     private fun offerInternal(d: VScreenDisplay, frame: Bitmap, version: Long, pkg: String?, respectGap: Boolean) {
         runCatching {
             val t = track(d) ?: return
-            val now = System.currentTimeMillis()
+            val now = Clock.wallMs() // original frame naming/rewind epoch
+            val tick = Clock.monoMs()
             val on = enabledFor(pkg)
             val gap = minGapMs(on, BackgroundOperation.commandsInFlight > 0)
             val skip = synchronized(t) {
-                t.closed || (version == t.lastVersion && t.frames.isNotEmpty()) || (respectGap && now - t.lastAt < gap)
+                t.closed || (version == t.lastVersion && t.frames.isNotEmpty()) || (respectGap && t.lastMonoAt?.let { tick - it < gap } == true)
             }
             if (skip) return
             t.on = on
@@ -130,9 +133,9 @@ object VScreenRecorder {
                 } else {
                     tiny.recycle()
                 }
-                t.lastVersion = version; t.lastAt = now
-                t.frames.addLast(Frame(now, f, f.length(), clearChange = clear)); t.bytes += f.length()
-                prune(t, now)
+                t.lastVersion = version; t.lastMonoAt = tick
+                t.frames.addLast(Frame(now, f, f.length(), clearChange = clear, capturedMonoAt = tick)); t.bytes += f.length()
+                prune(t, tick)
             }
         }.onFailure { AppLogger.warning(TAG, "offer: ${it.message}") }
     }
@@ -141,7 +144,7 @@ object VScreenRecorder {
     private fun prune(t: Track, now: Long) {
         val keep = if (t.on) KEEP_MS else OFF_KEEP_MS
         fun del(fr: Frame) { fr.file.delete(); t.bytes -= fr.bytes }
-        while (t.frames.isNotEmpty() && (now - t.frames.first().atMs > keep || t.bytes > MAX_BYTES)) del(t.frames.removeFirst())
+        while (t.frames.isNotEmpty() && (now - t.frames.first().capturedMonoAt > keep || t.bytes > MAX_BYTES)) del(t.frames.removeFirst())
         if (t.on) {
             // Thin frames older than FULL_MS to one per second (only look at the part that just crossed the line).
             var lastKept = -1L
@@ -149,12 +152,12 @@ object VScreenRecorder {
             val thinned = ArrayList<Frame>()
             while (it.hasNext()) {
                 val fr = it.next()
-                if (now - fr.atMs <= FULL_MS) break
-                if (lastKept >= 0 && fr.atMs - lastKept < 1_000L) { thinned += fr } else lastKept = fr.atMs
+                if (now - fr.capturedMonoAt <= FULL_MS) break
+                if (lastKept >= 0 && fr.capturedMonoAt - lastKept < 1_000L) { thinned += fr } else lastKept = fr.capturedMonoAt
             }
             if (thinned.isNotEmpty()) { t.frames.removeAll(thinned.toSet()); thinned.forEach { del(it) } }
         }
-        while (t.marks.isNotEmpty() && now - t.marks.first().atMs > keep) t.marks.removeFirst()
+        while (t.marks.isNotEmpty() && now - t.marks.first().capturedMonoAt > keep) t.marks.removeFirst()
     }
 
     /** Put an action / event on the track. Returns its number (action:N / event:N for rewind --around). */
@@ -189,7 +192,7 @@ object VScreenRecorder {
         if (atMs <= 0L) return null
         val now = System.currentTimeMillis()
         val keep = if (t.on && BackgroundOperation.state.value.recording) KEEP_MS else OFF_KEEP_MS
-        if (now - atMs > keep) return null
+        if (!Clock.recentWallStamp(atMs, now, keep)) return null
         synchronized(t) {
             if (t.frames.isEmpty()) return null
             t.frames.lastOrNull { it.atMs <= atMs }
@@ -210,7 +213,7 @@ object VScreenRecorder {
     ): Boolean {
         if (fromMs <= 0L || oldestFrameMs == null) return false
         val keep = if (recordingOn) KEEP_MS else OFF_KEEP_MS
-        if (nowMs - fromMs > keep) return false
+        if (!Clock.recentWallStamp(fromMs, nowMs, keep)) return false
         return oldestFrameMs <= fromMs + STRICT_START_GRACE_MS
     }
 

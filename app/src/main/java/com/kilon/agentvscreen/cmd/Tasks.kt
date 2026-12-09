@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.cmd
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.I18n
 import com.kilon.agentvscreen.core.BackgroundOperation.ActionError
@@ -16,9 +17,15 @@ import java.util.concurrent.Executors
  */
 internal object Tasks {
     class Task(val id: String, val session: String, val owner: String, val line: String, val call: Call, override val run: RunBook.Run) : RunBook.Handle {
-        val startedAt = System.currentTimeMillis()
+        val startedAt = Clock.wallMs() // MCP descriptor
+        private val startedMonoAt = Clock.monoMs()
         @Volatile var result: NativeOffloadResult? = null
-        @Volatile var endedAt = 0L
+        @Volatile var endedAt = 0L // MCP descriptor
+            private set
+        @Volatile private var endedMonoAt: Long? = null
+        internal fun markEnded() { endedAt = Clock.wallMs(); endedMonoAt = Clock.monoMs() }
+        internal fun expired(now: Long): Boolean = result != null && endedMonoAt?.let { now - it > KEEP_MS } == true
+        internal fun elapsedMs(): Long = (endedMonoAt ?: Clock.monoMs()) - startedMonoAt
         val lock = Object()
         val state: String get() = when { result == null -> if (call.cancelled) "cancelling" else "running"; call.cancelled && result?.code == "CANCELLED" -> "cancelled"; else -> "done" }
     }
@@ -30,8 +37,8 @@ internal object Tasks {
     private var seq = 0
 
     private fun prune() {
-        val now = System.currentTimeMillis()
-        tasks.removeIf { it.result != null && now - it.endedAt > KEEP_MS }
+        val now = Clock.monoMs()
+        tasks.removeIf { it.expired(now) }
     }
 
     fun start(h: VScreenOffloadHandler, sid: String, sub: String, argv: List<String>): NativeOffloadResult {
@@ -47,7 +54,7 @@ internal object Tasks {
             val receipt = parent?.runReceipt ?: RunBook.Run(c.tokenId, c.runOwner, sid, sub, false)
             c.runReceipt = receipt
             // 1.4.2-beta6: a task plans with what its caller saw, so it keeps the epoch the request arrived in.
-            parent?.let { c.epoch = it.epoch }
+            parent?.let { c.epoch = it.epoch; c.trustMonoUntil = it.trustMonoUntil }
             Task(id, sid, c.tokenId, com.kilon.agentvscreen.host.Audit.redact(argv).take(120), c, receipt).also { tasks[id] = it }
         }
         // 1.3: a task is part of its session's turn for as long as it runs. Before, only the request that started it
@@ -61,7 +68,7 @@ internal object Tasks {
             t.run.begin()
             val r = try { run() } catch (e: Throwable) { h.err("INTERNAL_ERROR", "${e.javaClass.simpleName}: ${e.message}") }
             // prune() treats a published result as finished and reads its timestamp.
-            t.endedAt = System.currentTimeMillis()
+            t.markEnded()
             t.run.finish(r.codeOrDefault, r.exitCode == 0, r.data)
             t.result = r
             synchronized(t.lock) { t.lock.notifyAll() }
@@ -101,8 +108,7 @@ internal object Tasks {
         if (p.isEmpty()) {
             val list = synchronized(tasks) { prune(); tasks.values.filter { mine(it, sid) }.toList() }
             if (list.isEmpty()) return NativeOffloadResult(0, tr(S.tasks_no_tasks_launch_act_collect) + "\n", "OK", JSONObject().put("tasks", JSONArray()))
-            val now = System.currentTimeMillis()
-            return NativeOffloadResult(0, list.joinToString("\n") { "${it.id}  ${it.state}  ${(((if (it.result == null) now else it.endedAt) - it.startedAt) / 1000)}s  [${it.session}] ${it.line}" } + "\n", "OK",
+            return NativeOffloadResult(0, list.joinToString("\n") { "${it.id}  ${it.state}  ${(it.elapsedMs() / 1000)}s  [${it.session}] ${it.line}" } + "\n", "OK",
                 JSONObject().put("tasks", JSONArray(list.map { JSONObject().put("task", it.id).put("state", it.state).put("session", it.session).put("command", it.line) })))
         }
         if (p[0].equals("recap", ignoreCase = true)) return recap(sid)
@@ -114,11 +120,15 @@ internal object Tasks {
             return NativeOffloadResult(0, (if (t.result == null) tr(S.tasks_task_was_asked_to_stop, id) else tr(S.tasks_task_has_already_ended_not, id)) + "\n", "OK", JSONObject().put("task", id).put("state", t.state))
         }
         val wait = boundedMs("wait", args.getLong("wait") ?: 0L, 0L, WAIT_MAX_MS)
-        val until = System.currentTimeMillis() + wait
+        val budget = Clock.Wait(wait)
         synchronized(t.lock) {
-            while (t.result == null && System.currentTimeMillis() < until && Call.current()?.cancelled != true) t.lock.wait(250)
+            while (t.result == null && Call.current()?.cancelled != true) {
+                val left = budget.remainingMs(250)
+                if (left == 0L) break
+                t.lock.wait(left)
+            }
         }
-        val r = t.result ?: return NativeOffloadResult(0, tr(S.tasks_task_is_still_running_s, id, (System.currentTimeMillis() - t.startedAt) / 1000) +
+        val r = t.result ?: return NativeOffloadResult(0, tr(S.tasks_task_is_still_running_s, id, t.elapsedMs() / 1000) +
             (t.call.lastProgress?.let { tr(S.tasks_last_finished_step, it) } ?: "") + tr(S.tasks_task_wait_2m_waits_again, id) + "\n", "TASK_RUNNING",
             JSONObject().put("task", id).put("state", t.state).put("last_step", t.call.lastProgress ?: JSONObject.NULL))
         // The task's own result, as if the command had been called directly.

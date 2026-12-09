@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.api
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import android.content.Context
 import android.content.Intent
@@ -8,7 +9,6 @@ import com.kilon.agentvscreen.tr
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -56,11 +56,11 @@ object EventHub {
                 // repeat (same seq), so the caller can tell it already had it. Before, it came back looking new.
                 val h = o.optJSONObject("handed") ?: JSONObject()
                 val hAt = o.optJSONObject("handed_at") ?: JSONObject()
-                val now = System.currentTimeMillis()
+                val now = Clock.wallMs()
                 for (k in h.keys()) {
                     val a = h.optJSONArray(k) ?: continue
                     val at = hAt.optLong(k, 0L).takeIf { it > 0 } ?: (0 until a.length()).maxOfOrNull { a.optJSONObject(it)?.optLong("at") ?: 0L } ?: 0L
-                    if (now - at > REDELIVER_MS) continue
+                    if (!Clock.recentWallStamp(at, now, REDELIVER_MS)) continue
                     val back = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { !it.optBoolean("repeat") }.onEach { it.put("repeat", true) }
                     val qq = queues.getOrPut(k) { ArrayDeque() }
                     back.asReversed().forEach { qq.addFirst(it) }
@@ -73,14 +73,14 @@ object EventHub {
         val q = JSONObject(); val h = JSONObject(); val hAt = JSONObject()
         // The handed-out batch is not confirmed yet: after a restart it is given again, as a repeat.
         queues.keys.forEach { k -> q.put(k, JSONArray(queues[k].orEmpty())) }
-        handed.forEach { (k, v) -> h.put(k, JSONArray(v)); hAt.put(k, handedAt[k] ?: System.currentTimeMillis()) }
+        handed.forEach { (k, v) -> h.put(k, JSONArray(v)); hAt.put(k, handedAt[k] ?: Clock.wallMs()) }
         file?.writeText(JSONObject().put("seq", seq).put("queues", q).put("handed", h).put("handed_at", hAt).toString())
     }
 
     /** Returns a short note of where it went. */
     fun post(ctx: Context, session: String, kind: String, name: String, text: String): String {
         val ev = lock.withLock {
-            val e = JSONObject().put("seq", ++seq).put("session", session).put("kind", kind).put("name", name).put("text", text).put("at", System.currentTimeMillis())
+            val e = JSONObject().put("seq", ++seq).put("session", session).put("kind", kind).put("name", name).put("text", text).put("at", Clock.wallMs())
             val q = queues.getOrPut(session) { ArrayDeque() }
             q.addLast(e); while (q.size > MAX) q.removeFirst()
             persist()
@@ -105,16 +105,16 @@ object EventHub {
         // 1.2.0-beta2: wait in short slices and look whether the caller is still there. A waiter whose connection was
         // gone used to stay until its time ran out and then took the batch that arrived, to nowhere.
         val call = com.kilon.agentvscreen.cmd.Call.current()
-        var left = TimeUnit.MILLISECONDS.toNanos(waitMs.coerceIn(0, 120_000))
-        while ((queues[session]?.isEmpty() != false) && left > 0 && call?.cancelled != true) {
-            val slice = minOf(left, TimeUnit.MILLISECONDS.toNanos(500))
-            val rest = arrived.awaitNanos(slice)
-            left -= slice - rest.coerceAtLeast(0)
+        val wait = Clock.Wait(waitMs.coerceIn(0, 120_000))
+        while (queues[session]?.isEmpty() != false && call?.cancelled != true) {
+            val slice = wait.remainingMs(500L)
+            if (slice == 0L) break
+            arrived.await(slice, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
         if (call?.cancelled == true) return@withLock emptyList()
         val q = queues[session] ?: return@withLock emptyList()
         val out = q.toList(); q.clear()
-        if (out.isNotEmpty()) { handed[session] = out; handedAt[session] = System.currentTimeMillis(); persist() }
+        if (out.isNotEmpty()) { handed[session] = out; handedAt[session] = Clock.wallMs(); persist() }
         out
     }
 

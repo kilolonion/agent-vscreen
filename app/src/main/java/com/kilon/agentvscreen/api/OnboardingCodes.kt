@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.api
 
+import com.kilon.agentvscreen.core.Clock
 import java.security.SecureRandom
 
 /**
@@ -24,14 +25,14 @@ object OnboardingCodes {
 
     private data class Entry(
         val tokenId: String,
-        val createdAt: Long,
+        val expiresMonoAt: Long,
         val expiresAt: Long,
     )
 
     private val rng = SecureRandom()
     private val active = LinkedHashMap<String, Entry>()
 
-    @Volatile internal var clock: () -> Long = { System.currentTimeMillis() }
+    @Volatile internal var clock: () -> Long = Clock::monoMs
 
     /** True when [raw] matches the `avc_<alphanumeric>` onboarding code shape. */
     fun looksLikeCode(raw: String?): Boolean {
@@ -53,7 +54,7 @@ object OnboardingCodes {
         }
         val raw = PREFIX + randomBody()
         val hash = Tokens.sha256(raw)
-        active[hash] = Entry(tokenId = tokenId, createdAt = now, expiresAt = now + TTL_MS)
+        active[hash] = Entry(tokenId = tokenId, expiresMonoAt = now + TTL_MS, expiresAt = Clock.wallMs() + TTL_MS)
         return raw
     }
 
@@ -76,7 +77,7 @@ object OnboardingCodes {
         }
         val key = matchedKey ?: return null
         val entry = active.remove(key) ?: return null
-        if (entry.expiresAt <= now) return null
+        if (entry.expiresMonoAt <= now) return null
         return entry.tokenId
     }
 
@@ -109,11 +110,11 @@ object OnboardingCodes {
     @Synchronized
     internal fun resetForTests() {
         active.clear()
-        clock = { System.currentTimeMillis() }
+        clock = Clock::monoMs
     }
 
     private fun pruneExpiredLocked(now: Long) {
-        active.entries.removeAll { it.value.expiresAt <= now }
+        active.entries.removeAll { it.value.expiresMonoAt <= now }
     }
 
     private fun randomBody(): String =

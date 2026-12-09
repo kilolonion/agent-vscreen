@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.host
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,7 +8,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.kilon.agentvscreen.cmd.Call
 import com.kilon.agentvscreen.tr
@@ -46,6 +46,10 @@ object UserAsk {
               /** POINT / AREA: the picture the user answers on, and the screen size its pixels stand for. */
               val picture: File? = null, val screenW: Int = 0, val screenH: Int = 0,
               val validMs: Long = VALID_MS) {
+        internal val openedMonoAt = Clock.monoMs()
+        @Volatile internal var answeredMonoAt = 0L
+        internal fun remainingMs() = validMs - (Clock.monoMs() - openedMonoAt)
+        internal fun stampAnswer() { answeredAt = Clock.wallMs(); answeredMonoAt = Clock.monoMs() }
         /** CONFIRM: null = not answered; true = allowed; false = denied. Other kinds: true = answered ([reply]), false = declined. */
         @Volatile internal var decisionDelivered = false
         @Volatile var answer: Boolean? = null
@@ -56,7 +60,7 @@ object UserAsk {
         val said = java.util.concurrent.CopyOnWriteArrayList<String>()
         @Volatile var saidSeen = 0
         /** Open: not answered, and within its time, or taken by a lesson under way (which has no time limit). */
-        val live: Boolean get() = answer == null && (System.currentTimeMillis() - at < validMs || id == heldId)
+        val live: Boolean get() = answer == null && (remainingMs() > 0L || id == heldId)
     }
 
     internal val lock = Object()
@@ -84,7 +88,7 @@ object UserAsk {
     fun taken(a: Ask) = bound(a)
 
     /** Republishes [open] when the earliest unanswered question runs out of time (see [ExpiryWake]). */
-    private val expiry = ExpiryWake("ask") { synchronized(lock) { prune(System.currentTimeMillis()); publish(); lock.notifyAll() } }
+    private val expiry = ExpiryWake("ask") { synchronized(lock) { prune(Clock.monoMs()); publish(); lock.notifyAll() } }
     /** When the next shown question runs out of time, or null when none is shown (tests). */
     internal val nextExpiryAt: Long? get() = expiry.dueAt
 
@@ -92,18 +96,18 @@ object UserAsk {
     private fun publish() {
         val shown = asks.filter { it.live && it.id != heldId }
         _open.value = shown
-        expiry.at(shown.minOfOrNull { it.at + it.validMs }, System.currentTimeMillis())
+        expiry.at(shown.minOfOrNull { it.openedMonoAt + it.validMs }, Clock.monoMs())
     }
 
     private fun prune(now: Long) {
-        val gone = asks.filter { !bound(it) && now - it.at > it.validMs && (it.answer == null || now - it.answeredAt > it.validMs) }
+        val gone = asks.filter { !bound(it) && now - it.openedMonoAt > it.validMs && (it.answer == null || now - it.answeredMonoAt > it.validMs) }
         gone.forEach { a -> a.picture?.delete() }
         asks.removeAll(gone.toSet())
     }
 
     /** The question with [key] of [token] that is still open or answered within its validity. */
     fun find(key: String, token: String): Ask? = synchronized(lock) {
-        prune(System.currentTimeMillis())
+        prune(Clock.monoMs())
         asks.lastOrNull { it.key == key && it.token == token && !(it.used && !it.reusable) }
     }
 
@@ -117,7 +121,7 @@ object UserAsk {
                options: List<String> = emptyList(), picture: File? = null, screenW: Int = 0, screenH: Int = 0, validMs: Long = VALID_MS): Ask {
         val call = Call.current()
         val a = synchronized(lock) {
-            prune(System.currentTimeMillis())
+            prune(Clock.monoMs())
             Ask(++seq, kind, key, call?.tokenId ?: "main", call?.tokenName ?: "main", call?.session ?: "default",
                 title, detail, System.currentTimeMillis(), reusable, options, picture, screenW, screenH, validMs).also { asks += it; publish() }
         }
@@ -128,9 +132,13 @@ object UserAsk {
     /** Wait up to [waitMs] for [a] to be answered; returns early when the caller went away. True = it was answered. */
     fun await(a: Ask, waitMs: Long): Boolean {
         val call = Call.current()
-        val t0 = SystemClock.elapsedRealtime()
+        val wait = Clock.Wait(waitMs)
         synchronized(lock) {
-            while (a.answer == null && SystemClock.elapsedRealtime() - t0 < waitMs && call?.cancelled != true) lock.wait(500)
+            while (a.answer == null && call?.cancelled != true) {
+                val left = wait.remainingMs(500)
+                if (left == 0L) break
+                lock.wait(left)
+            }
         }
         return a.answer != null
     }
@@ -154,7 +162,7 @@ object UserAsk {
     fun answer(ctx: Context, id: Int, allow: Boolean, reply: JSONObject? = null) {
         val a = synchronized(lock) {
             val a = asks.firstOrNull { it.id == id && it.live } ?: return
-            a.reply = reply; a.answer = allow; a.answeredAt = System.currentTimeMillis()
+            a.reply = reply; a.stampAnswer(); a.answer = allow
             publish(); lock.notifyAll(); a
         }
         com.kilon.agentvscreen.cmd.Teach.askEnded(id, if (reply?.optString("kind") == "feedback") tr(S.user_ask_you_answered_in_words) else null)
@@ -178,11 +186,10 @@ object UserAsk {
      */
     fun screenGone(ctx: Context?, reason: String) {
         val ended = synchronized(lock) {
-            val now = System.currentTimeMillis()
             // The lesson's own question is left to the lesson (Teach.screenClosed: recording becomes a lesson to save,
             // getting ready ends as not shown): what was recorded does not need the screen to be saved.
             asks.filter { it.answer == null && it.kind in setOf(Kind.POINT, Kind.AREA, Kind.TEACH) && !bound(it) }.onEach {
-                it.reply = JSONObject().put("ended", reason); it.answer = false; it.answeredAt = now
+                it.reply = JSONObject().put("ended", reason); it.stampAnswer(); it.answer = false
             }.also { if (it.isNotEmpty()) { publish(); lock.notifyAll() } }
         }
         ended.forEach { a ->
@@ -289,7 +296,7 @@ object UserAsk {
         if (key == null || token == null) return
         val a = synchronized(lock) {
             Ask(++seq, Kind.TEACH, key, token, tokenName ?: token, session ?: "default", title, "", System.currentTimeMillis(), true, validMs = 15 * 60_000L).also {
-                it.reply = reply; it.answer = true; it.answeredAt = System.currentTimeMillis(); asks += it; publish(); lock.notifyAll()
+                it.reply = reply; it.stampAnswer(); it.answer = true; asks += it; publish(); lock.notifyAll()
             }
         }
         Audit.consent(a.tokenName, a.session, a.title, "answered teach")

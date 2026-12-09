@@ -1,5 +1,7 @@
 package com.kilon.agentvscreen.ui
 
+import com.kilon.agentvscreen.core.Clock
+
 import com.kilon.agentvscreen.S
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text
@@ -111,9 +113,9 @@ fun Modifier.glassSheet(shape: Shape = RoundedCornerShape(28.dp)): Modifier {
  * drawn once and freezes (the beta13 test saw "还剩 9:59" for half a minute): read this instead.
  */
 @Composable
-fun rememberNow(everyMs: Long = 1000L): Long {
-    var now by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
-    androidx.compose.runtime.LaunchedEffect(everyMs) { while (true) { kotlinx.coroutines.delay(everyMs); now = System.currentTimeMillis() } }
+fun rememberNow(everyMs: Long = 1000L, time: () -> Long = Clock::wallMs): Long {
+    var now by remember { androidx.compose.runtime.mutableLongStateOf(time()) }
+    androidx.compose.runtime.LaunchedEffect(everyMs) { while (true) { kotlinx.coroutines.delay(everyMs); now = time() } }
     return now
 }
 

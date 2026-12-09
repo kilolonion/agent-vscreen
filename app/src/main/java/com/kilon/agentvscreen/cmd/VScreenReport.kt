@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.cmd
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.I18n
 import com.kilon.agentvscreen.tr
@@ -128,7 +129,7 @@ internal class ActLoudCtx(
     val startPkg: String?,
     val firstActionMask: com.kilon.agentvscreen.core.Mask?,
     val beforeChanged: Boolean,
-    val afterStartMs: Long,
+    val afterStartMs: Long, // wall time: bounds the frame-history search
     val forced: Boolean,
     val replayWindow: LongArray? = null,
     val prevReturnAt: Long? = null,
@@ -136,6 +137,7 @@ internal class ActLoudCtx(
     val rulesFired: List<RuleFired> = emptyList(),
     val hasRules: Boolean = false,
     val usedHold: Boolean = false,
+    val afterStartMonoAt: Long = Clock.monoMs(),
 )
 
 internal object Report {
@@ -1384,6 +1386,7 @@ internal fun VScreenOffloadHandler.fourBlocks(
     outcome: String = "done",
     stoppedAt: String? = null,
     actLoud: ActLoudCtx? = null,
+    segmentStartMonoAt: Long = Clock.monoMs(),
 ): NativeOffloadResult {
     // Whoever is handed 【现在】 has seen the current page: that is the re-read a takeover or restart asks for.
     BackgroundOperation.acknowledgeReread(sid)
@@ -1393,6 +1396,7 @@ internal fun VScreenOffloadHandler.fourBlocks(
     val from = actLoud?.replayWindow?.get(0)
         ?: if (last != null && now0 - last <= VScreenRecorder.KEEP_MS && last <= segmentStart) last else segmentStart
     val received = Call.current()?.receivedAt ?: segmentStart
+    val receivedMonoAt = Call.current()?.receivedMonoAt ?: segmentStartMonoAt
     val sinceLastMs = last?.let { received - it }?.takeIf { it in 0L..Report.TIME_HINT_MAX_MS }
     val timeHint = timeHintPart(sinceLastMs)
     var totalActionMs = actionMs
@@ -1409,7 +1413,7 @@ internal fun VScreenOffloadHandler.fourBlocks(
     // The screen is gone (privileged connection lost): say so instead of describing an empty screen.
     connectionLost(d)?.let { lost ->
         notes.add("CONNECTION_LOST", lost)
-        val total = System.currentTimeMillis() - received
+        val total = Clock.monoMs() - receivedMonoAt
         val timing = Timing(received, totalActionMs)
         val sb = StringBuilder()
         sb.append(tr(S.vscreen_report_turn, turn, timeHint)).append('\n')
@@ -1488,11 +1492,12 @@ internal fun VScreenOffloadHandler.fourBlocks(
         if (pre.isEmpty()) {
             // 3.2 & 3.13: observe until AFTER_MS = 800ms after last expectation met, only when all other reasons are false.
             val tAfter = SystemClock.elapsedRealtime()
-            val remainMs = (actLoud.afterStartMs + Loud.AFTER_MS - System.currentTimeMillis()).coerceAtLeast(0L)
-            val deadline = tAfter + remainMs
-            while (SystemClock.elapsedRealtime() < deadline) {
+            val wait = Clock.Wait((actLoud.afterStartMonoAt + Loud.AFTER_MS - Clock.monoMs()).coerceAtLeast(0L))
+            while (true) {
+                val left = wait.remainingMs(100)
+                if (left == 0L) break
                 if (Call.current()?.cancelled == true || connectionLost(d) != null) break
-                Thread.sleep(minOf(100L, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L)))
+                Thread.sleep(left)
             }
             totalActionMs += SystemClock.elapsedRealtime() - tAfter
             d.awaitFrameAfter(SystemClock.elapsedRealtime() - 50L, 100L)
@@ -1570,7 +1575,7 @@ internal fun VScreenOffloadHandler.fourBlocks(
 
     // ── Quiet short reply path (act only, loudReasons empty) ──
     if (actLoud != null && reasons.isEmpty()) {
-        val total = System.currentTimeMillis() - received
+        val total = Clock.monoMs() - receivedMonoAt
         val shortReply = formatShortReplyWithShown(
             turn, card, steps, total, els, notes,
             sinceLastMs = sinceLastMs,
@@ -1739,7 +1744,7 @@ internal fun VScreenOffloadHandler.fourBlocks(
     val elemLimit = if (fullList) Report.MAX_ELEMENTS else Report.ACT_ELEMENTS
     val (nowHeader, elemLines, shown) = buildNowSection(d, snap, card, els, fullList, elemLimit, pic, sheet, usedRegionPic)
 
-    val total = System.currentTimeMillis() - received
+    val total = Clock.monoMs() - receivedMonoAt
     val safePageTitle = ScreenText.clean(card.title, maxLen = 24)
     val pageTag = "P${card.id} $safePageTitle".trim()
     val baseFull = applyReplyBudget(

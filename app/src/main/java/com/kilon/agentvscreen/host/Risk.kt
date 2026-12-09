@@ -1,5 +1,7 @@
 package com.kilon.agentvscreen.host
 
+import com.kilon.agentvscreen.core.Clock
+
 import com.kilon.agentvscreen.trPair
 import android.content.Context
 import com.kilon.agentvscreen.api.Tokens
@@ -65,7 +67,7 @@ enum class Risk(
         fun init(@Suppress("UNUSED_PARAMETER") ctx: Context) {}
 
         /** Test seam for deterministic time in unit tests. */
-        @Volatile internal var clock: () -> Long = { System.currentTimeMillis() }
+        @Volatile internal var clock: () -> Long = Clock::monoMs
 
         /** Per-token in-memory 60 s sliding window of input actions (tap/press/swipe/drag/scroll/type/key/rule trigger). */
         private val rateLock = Any()
@@ -188,7 +190,7 @@ enum class Risk(
         /** Test helper: reset in-memory rate counters and clock. */
         internal fun resetForTests() {
             synchronized(rateLock) { rateBuckets.clear(); rateNoted.clear() }
-            clock = { System.currentTimeMillis() }
+            clock = Clock::monoMs
         }
     }
 }

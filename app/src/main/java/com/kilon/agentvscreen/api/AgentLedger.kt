@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.api
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.tr
 
@@ -132,12 +133,14 @@ object AgentLedger {
     fun installed(id: String = Tokens.MAIN) {
         // A fresh install starts a fresh record for that agent: an old "remembered" was about an earlier install.
         val now = System.currentTimeMillis()
+        lastCallMono[id] = Clock.monoMs()
         save(id, Snapshot(installAt = now, lastCallAt = now))
     }
 
     /** Forget agent [id]'s record (its token was revoked). */
     fun forget(id: String) {
         _agents.value = _agents.value - id
+        lastCallMono.remove(id)
         replyModes.remove(id)
         holdDefaults.remove(id)
         _snap.value = combined(_agents.value.values)
@@ -148,7 +151,7 @@ object AgentLedger {
     fun forgetMany(ids: Set<String>) {
         if (ids.isEmpty()) return
         _agents.value = _agents.value - ids
-        ids.forEach { replyModes.remove(it); holdDefaults.remove(it) }
+        ids.forEach { lastCallMono.remove(it); replyModes.remove(it); holdDefaults.remove(it) }
         _snap.value = combined(_agents.value.values)
         if (::prefs.isInitialized) prefs.edit().apply {
             prefs.all.keys.filter { k -> k.substringBefore('.') in ids || k.removePrefix("ack_at_") in ids || k.removePrefix("ack_") in ids }.forEach { remove(it) }
@@ -168,11 +171,15 @@ object AgentLedger {
         _snap.value = _snap.value.copy()
     }
 
+    private val lastCallMono = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    internal fun lastCallMonoAt(id: String): Long? = lastCallMono[id]
+    internal fun lastCallMonoAt(): Long? = lastCallMono.values.maxOrNull()
+
     /** The update notice goes out on the first command after an update, then at most every 20 minutes or at a new stretch of use. */
     fun nudgeDue(tokenId: String, freshStretch: Boolean): Boolean {
-        val now = System.currentTimeMillis()
-        val last = nudged[tokenId] ?: 0L
-        if (!freshStretch && now - last < NUDGE_EVERY_MS) return false
+        val now = Clock.monoMs()
+        val last = nudged[tokenId]
+        if (!freshStretch && last != null && now - last < NUDGE_EVERY_MS) return false
         nudged[tokenId] = now
         return true
     }
@@ -196,7 +203,10 @@ object AgentLedger {
         val s0 = of(id)
         // An agent seen for the first time without the install script (MCP, HTTP) is "installed" by its first call.
         val s = if (s0.installAt == 0L) s0.copy(installAt = now) else s0
-        val fresh = s0.lastCallAt == 0L || now - s0.lastCallAt >= GAP_MS
+        val tick = Clock.monoMs()
+        val previousTick = lastCallMono.put(id, tick)
+        val fresh = if (previousTick != null) tick - previousTick >= GAP_MS
+            else !Clock.recentWallStamp(s0.lastCallAt, now, GAP_MS - 1)
         val comeback = fresh && s0.installed && s0.lastCallAt > 0
         val remote = c.peer != null
         save(id, s.copy(lastCallAt = now, lastLocalAt = if (remote) s.lastLocalAt else now, lastRemoteAt = if (remote) now else s.lastRemoteAt, comebacks = s.comebacks + if (comeback) 1 else 0, lastComebackAt = if (comeback) now else s.lastComebackAt))

@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.api
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.cmd.RunBook
 import com.kilon.agentvscreen.cmd.collectedAsk
 import com.kilon.agentvscreen.S
@@ -618,7 +619,7 @@ class ApiServer(private val ctx: Context) {
                 sock.soTimeout = 5_000
                 val inp = BufferedInputStream(sock.getInputStream())
                 val out = sock.getOutputStream()
-                synchronized(reading) { reading[sock] = System.currentTimeMillis() }
+                synchronized(reading) { reading[sock] = Clock.monoMs() }
                 val req = try { HttpCore.readRequest(inp, sock) } catch (e: HttpError) { write(out, Resp.err(e.status, e.code, e.message ?: e.code)); return }
                     catch (e: java.net.SocketTimeoutException) { quiet("http-408") { write(out, Resp.err(408, "REQUEST_TIMEOUT", "the request did not arrive in time")) }; return }
                     finally { synchronized(reading) { reading.remove(sock) } } ?: return
@@ -843,9 +844,10 @@ class ApiServer(private val ctx: Context) {
             if (kotlin.math.abs(now - ts) > SKEW_S) return failed(r, "TIME_SKEW", tr(S.api_server_the_request_s_time_is, if (ts > now) "快" else "慢", kotlin.math.abs(now - ts), SKEW_S, now, if (ts > now) "ahead of" else "behind"))
             if (!constTimeEq(sign, signature(t.key, ts.toString(), nonce, r.method, r.target, r.body))) return failed(r, "BAD_SIGNATURE", tr(S.api_server_wrong_signature_the_token_does))
             synchronized(nonces) {
-                val cut = System.currentTimeMillis() - 2 * SKEW_S * 1000
+                val monoNow = Clock.monoMs()
+                val cut = monoNow - 2 * SKEW_S * 1000
                 nonces.entries.removeAll { it.value < cut }
-                if (nonces.put("$kid:$nonce", System.currentTimeMillis()) != null) return failed(r, "REPLAYED", tr(S.api_server_this_request_was_already_received))
+                if (nonces.put("$kid:$nonce", monoNow) != null) return failed(r, "REPLAYED", tr(S.api_server_this_request_was_already_received))
             }
             return Auth(t, true, nonce)
         }
@@ -895,7 +897,7 @@ class ApiServer(private val ctx: Context) {
         val waiters = AtomicInteger(0)
     }
     private val flights = RunBook.Space<Flight>()
-    @Volatile internal var idemClockMs: () -> Long = { System.currentTimeMillis() }
+    @Volatile internal var idemClockMs: () -> Long = Clock::monoMs
     @Volatile internal var idemMax: Int = IDEM_MAX
     @Volatile internal var execOverride: ((List<String>, String) -> NativeOffloadResult)? = null
 
@@ -984,7 +986,7 @@ class ApiServer(private val ctx: Context) {
         }
         val scopes = if (r.viaPublic || t.publicOnly) t.scopes.intersect(Tokens.PUBLIC_SCOPES.toSet())
             .let { s -> if (r.viaPublic && r.publicScope != "operate") s.intersect(setOf("look")) else s } else t.scopes
-        val call = Call(session, t.id, t.name, scopes, r.peerName, requestId, com.kilon.agentvscreen.I18n.code, t.trustUntil, via, source,
+        val call = Call(session, t.id, t.name, scopes, r.peerName, requestId, com.kilon.agentvscreen.I18n.code, t.trustUntil.takeIf { t.trusted } ?: 0L, via, source,
             srcAddr = if (r.viaPublic) r.headers["x-avs-public-src"]?.trim()?.take(64)?.takeIf { it.isNotEmpty() } else null)
         call.runOwner = r.publicGrantId ?: t.id
         call.runReceipt = RunBook.Run(t.id, call.runOwner, session, argv.firstOrNull()?.takeIf { com.kilon.agentvscreen.cmd.CommandSpec.of(it) != null || it in com.kilon.agentvscreen.cmd.CommandSpec.TRANSPORT_WORDS } ?: "unknown",

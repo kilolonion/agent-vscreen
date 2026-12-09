@@ -1,5 +1,7 @@
 package com.kilon.agentvscreen.api
 
+import com.kilon.agentvscreen.core.Clock
+
 import com.kilon.agentvscreen.S
 import android.content.Context
 import com.kilon.agentvscreen.host.Audit
@@ -273,7 +275,7 @@ internal object HttpCore {
  */
 internal class AuthFailLimiter(
     private val ctx: Context,
-    @Volatile internal var clock: () -> Long = { System.currentTimeMillis() },
+    @Volatile internal var clock: () -> Long = Clock::monoMs,
     @Volatile internal var sleepFn: (Long) -> Unit = { ms -> if (ms > 0L) Thread.sleep(ms) },
 ) {
     private val fails = LinkedHashMap<String, ArrayDeque<Long>>()
@@ -340,16 +342,16 @@ internal class AuthFailLimiter(
         if (remote && n >= HttpCore.MAX_FAILS) {
             val channel = channelOf(who)
             val first = synchronized(fails) {
-                val was = lockedUntil[who] ?: 0L
+                val was = lockedUntil[who]
                 lockedUntil[who] = now + HttpCore.LOCK_MS
                 pruneLocked(now)
-                was < now
+                was == null || was < now
             }
             // Coalesce alerts per channel ("public" vs "tailnet") at most once per lock period so public scans
             // cannot suppress a Tailnet lockout warning (or vice versa).
             val alert = first && synchronized(fails) {
-                val prev = lastAlertByChannel[channel] ?: 0L
-                (now - prev >= HttpCore.LOCK_MS).also { if (it) lastAlertByChannel[channel] = now }
+                val prev = lastAlertByChannel[channel]
+                (prev == null || now - prev >= HttpCore.LOCK_MS).also { if (it) lastAlertByChannel[channel] = now }
             }
             if (first) Audit.security("locked_out", who)
             if (alert) {

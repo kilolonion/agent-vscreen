@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.cmd
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import android.content.Context
 import com.kilon.agentvscreen.core.BackgroundOperation
@@ -65,6 +66,21 @@ class VScreenOffloadHandler(internal val context: Context) : NativeOffloadHandle
          */
         private val screenQueue = ReentrantLock(true)
         internal const val QUEUE_WAIT_MS = 60_000L
+
+        internal fun awaitScreenLock(queue: ReentrantLock, waitMs: Long, cancelled: () -> Boolean) {
+            val wait = Clock.Wait(waitMs)
+            while (true) {
+                if (cancelled()) throw ActionError("CANCELLED", tr(S.vscreen_offload_handler_the_caller_went_away_while))
+                val remaining = wait.remainingMs(200L)
+                if (remaining == 0L) throw ActionError("QUEUE_TIMEOUT",
+                    tr(S.vscreen_offload_handler_the_screen_is_in_use, queueHolder ?: "?", waitMs / 1000))
+                if (queue.tryLock(remaining, TimeUnit.MILLISECONDS)) {
+                    // The JVM lock timer does not count device suspend. Recheck after waking, before using the screen.
+                    if (wait.remainingMs() > 0L && !cancelled()) return
+                    queue.unlock()
+                }
+            }
+        }
         @Volatile internal var queueHolder: String? = null
 
         /** Drop everything remembered about [displayId] (called when BackgroundOperation releases it). */
@@ -218,11 +234,7 @@ class VScreenOffloadHandler(internal val context: Context) : NativeOffloadHandle
     private fun queued(spec: CommandSpec.Cmd, sid: String, block: () -> NativeOffloadResult): NativeOffloadResult {
         if (!spec.screen || screenQueue.isHeldByCurrentThread) return block()
         val call = Call.current()
-        val deadline = android.os.SystemClock.elapsedRealtime() + QUEUE_WAIT_MS
-        while (!screenQueue.tryLock(200, TimeUnit.MILLISECONDS)) {
-            if (call?.cancelled == true) throw ActionError("CANCELLED", tr(S.vscreen_offload_handler_the_caller_went_away_while))
-            if (android.os.SystemClock.elapsedRealtime() >= deadline) throw ActionError("QUEUE_TIMEOUT", run { val h = queueHolder ?: "?"; tr(S.vscreen_offload_handler_the_screen_is_in_use, h, QUEUE_WAIT_MS / 1000) })
-        }
+        awaitScreenLock(screenQueue, QUEUE_WAIT_MS) { call?.cancelled == true }
         queueHolder = "${call?.tokenName ?: "main"}/$sid ${spec.name}"
         try { return block() } finally { queueHolder = null; screenQueue.unlock() }
     }

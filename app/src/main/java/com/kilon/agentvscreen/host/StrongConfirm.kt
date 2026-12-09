@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.host
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.trPair
 import android.app.NotificationChannel
@@ -106,7 +107,7 @@ object StrongConfirm {
         val until: Long,
         val by: String,
     ) {
-        fun activeAt(nowMs: Long): Boolean = until == 0L || until > nowMs
+        fun activeAt(nowMs: Long): Boolean = until == 0L || (nowMs >= at && until > nowMs)
         fun json(): JSONObject = JSONObject()
             .put("risk", risk)
             .put("token", token)
@@ -172,12 +173,15 @@ object StrongConfirm {
         @Volatile internal var decisionDelivered = false
         @Volatile var answer: Boolean? = null
         @Volatile var answeredBy: String? = null
-        @Volatile var answeredAt: Long = 0L
+        internal val openedMonoAt = monoAt(at)
+        @Volatile internal var answeredMonoAt = 0L
+        @Volatile var answeredAt: Long = 0L // wall time for diagnostics
         @Volatile var used: Boolean = false
         /** The range the user picked when allowing. */
         @Volatile var chosenRange: Range? = null
 
-        fun liveAt(nowMs: Long): Boolean = answer == null && nowMs - at < validMs
+        internal fun remainingMs(nowMs: Long = clock()): Long = validMs - (monoAt(nowMs) - openedMonoAt)
+        fun liveAt(nowMs: Long): Boolean = answer == null && remainingMs(nowMs) > 0L
         val live: Boolean get() = liveAt(clock())
     }
 
@@ -190,7 +194,10 @@ object StrongConfirm {
     private val lastConfirmByToken = HashMap<String, Long>()
 
     @Volatile private var storageFile: File? = null
-    @Volatile internal var clock: () -> Long = { System.currentTimeMillis() }
+    private val wallClock: () -> Long = Clock::wallMs
+    @Volatile internal var clock: () -> Long = wallClock
+    // Keep the pre-existing single fake clock hook for tests of confirmation and persisted grants.
+    private fun monoAt(wall: Long = clock()): Long = if (clock === wallClock) Clock.monoMs() else wall
     @Volatile internal var waitMsOverride: Long? = null
     @Volatile internal var postNotification: Boolean = true
 
@@ -221,7 +228,7 @@ object StrongConfirm {
         val gone: List<Request>
         synchronized(lock) {
             val now = clock()
-            gone = requests.filter { it.answer == null && now - it.at >= it.validMs }
+            gone = requests.filter { it.answer == null && monoAt(now) - it.openedMonoAt >= it.validMs }
             pruneRequestsLocked(now)
             publishPendingLocked(now)
         }
@@ -753,7 +760,7 @@ object StrongConfirm {
             }
             null -> {
                 Audit.security("strong_confirm_timeout", "id=${req.id} risk=$riskTag token=${req.tokenName} client=${req.client}")
-                val leftSec = ((req.at + req.validMs - clock()) / 1000L).coerceAtLeast(1L)
+                val leftSec = (req.remainingMs() / 1000L).coerceAtLeast(1L)
                 val risksArr = JSONArray().apply { list.forEach { put(it.name) } }
                 val data = JSONObject().put(
                     "confirm",
@@ -807,7 +814,7 @@ object StrongConfirm {
         // Check reusable / unused recent approval first.
         synchronized(lock) {
             pruneRequestsLocked(now)
-            val prev = requests.lastOrNull { it.key == key && it.answer == true && now - it.answeredAt <= validMs && !(it.used && !it.reusable) }
+            val prev = requests.lastOrNull { it.key == key && it.answer == true && monoAt(now) - it.answeredMonoAt <= validMs && !(it.used && !it.reusable) }
             if (prev != null) {
                 prev.used = true
                 publishPendingLocked(now)
@@ -848,7 +855,7 @@ object StrongConfirm {
             }
             null -> {
                 Audit.security("strong_confirm_timeout", "id=${req.id} risk=HIGH_RISK token=${req.tokenName} client=${req.client}")
-                val leftSec = ((req.at + req.validMs - clock()) / 1000L).coerceAtLeast(1L)
+                val leftSec = (req.remainingMs() / 1000L).coerceAtLeast(1L)
                 val data = JSONObject().put(
                     "confirm",
                     JSONObject()
@@ -915,14 +922,12 @@ object StrongConfirm {
     }
 
     private fun awaitRequest(req: Request, call: Call?, waitMs: Long) {
-        if (waitMs <= 0L) return
-        val deadlineNs = System.nanoTime() + waitMs * 1_000_000L
+        val wait = Clock.Wait(waitMs)
         synchronized(lock) {
             while (req.answer == null && call?.cancelled != true) {
-                val leftNs = deadlineNs - System.nanoTime()
-                if (leftNs <= 0L) break
-                val leftMs = (leftNs + 999_999L) / 1_000_000L
-                lock.wait(minOf(250L, leftMs))
+                val left = wait.remainingMs(250)
+                if (left == 0L) break
+                lock.wait(left)
             }
         }
     }
@@ -944,6 +949,7 @@ object StrongConfirm {
             r.answer = true
             r.answeredBy = by
             r.answeredAt = now
+            r.answeredMonoAt = monoAt(now)
             if (!r.tokenId.startsWith("pending:")) {
                 bumpLastConfirmLocked(r.tokenId, now)
             }
@@ -1014,6 +1020,7 @@ object StrongConfirm {
             r.answer = false
             r.answeredBy = "denied"
             r.answeredAt = now
+            r.answeredMonoAt = monoAt(now)
             publishPendingLocked(now)
             lock.notifyAll()
             r
@@ -1045,8 +1052,8 @@ object StrongConfirm {
 
     private fun pruneRequestsLocked(nowMs: Long) {
         requests.removeAll { r ->
-            val expiredPending = r.answer == null && nowMs - r.at >= r.validMs
-            val expiredAnswered = r.answer != null && nowMs - r.answeredAt > r.validMs
+            val expiredPending = r.answer == null && monoAt(nowMs) - r.openedMonoAt >= r.validMs
+            val expiredAnswered = r.answer != null && monoAt(nowMs) - r.answeredMonoAt > r.validMs
             expiredPending || expiredAnswered
         }
     }
@@ -1055,7 +1062,7 @@ object StrongConfirm {
     private fun publishPendingLocked(nowMs: Long) {
         val live = requests.filter { it.liveAt(nowMs) }
         _pending.value = live.sortedByDescending { it.at }
-        expiry.at(live.minOfOrNull { it.at + it.validMs }, nowMs)
+        expiry.at(live.minOfOrNull { it.openedMonoAt + it.validMs }, monoAt(nowMs))
     }
 
     private fun newId(): String {
@@ -1240,7 +1247,7 @@ object StrongConfirm {
             approvalList.clear()
             lastConfirmByToken.clear()
             storageFile = file
-            clock = { System.currentTimeMillis() }
+            clock = wallClock
             waitMsOverride = null
             postNotification = true
             _approvals.value = emptyList()

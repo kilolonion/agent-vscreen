@@ -44,13 +44,16 @@ class V140Beta10Test {
     }
 
     @Test fun boundRequestDoesNotExpire() {
-        UserAsk.reset(); UserAsk.bind(null)
-        val a = UserAsk.create(ctx, UserAsk.Kind.TEACH, "teach:x", "教一下", "", validMs = 1)
-        Thread.sleep(5)
-        assertFalse(a.live)
-        UserAsk.bind(a.id)
-        assertTrue(a.live)
-        UserAsk.bind(null)
+        // Expiry is measured on the elapsed clock, which Robolectric freezes: give it a real one.
+        com.kilon.agentvscreen.core.Clock.withSourcesForTest({ System.nanoTime() / 1_000_000L }, System::currentTimeMillis) {
+            UserAsk.reset(); UserAsk.bind(null)
+            val a = UserAsk.create(ctx, UserAsk.Kind.TEACH, "teach:x", "教一下", "", validMs = 1)
+            Thread.sleep(5)
+            assertFalse(a.live)
+            UserAsk.bind(a.id)
+            assertTrue(a.live)
+            UserAsk.bind(null)
+        }
     }
 
     @Test fun saveAnswersTheOpenRequest() {

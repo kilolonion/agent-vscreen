@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.host
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.tr
 
@@ -157,7 +158,7 @@ object Tailnet {
     private fun remember(ctx: Context, st: Status) {
         val ip = st.ip ?: return
         val k = known(ctx)
-        if (k != null && k.ip == ip && k.dnsName == st.dnsName && System.currentTimeMillis() - k.at < 3_600_000L) return
+        if (k != null && k.ip == ip && k.dnsName == st.dnsName && Clock.recentWallStamp(k.at, Clock.wallMs(), 3_600_000L - 1)) return
         prefs(ctx).edit().putString(knownKey(), JSONObject().put("ip", ip).put("dns", st.dnsName ?: "").put("user", st.user ?: "")
             .put("at", System.currentTimeMillis()).toString()).apply()
     }
@@ -399,13 +400,13 @@ object Tailnet {
             if (!bin.canExecute()) {
                 _status.value = Status(state = "Error", error = tr(S.tailnet_built_in_tailscale_component_missing, bin)); return
             }
-            val t0 = System.currentTimeMillis()
+            val t0 = Clock.monoMs()
             runCatching { runOnce(ctx, bin, g) }.onFailure { e ->
                 AppLogger.warning(TAG, "bridge: ${e.javaClass.simpleName}: ${e.message}")
                 _status.value = _status.value.copy(running = false, state = "Error", error = e.message)
             }
             if (!wanted || g != gen) break
-            if (System.currentTimeMillis() - t0 > 60_000) restarts = 0
+            if (Clock.monoMs() - t0 > 60_000) restarts = 0
             val wait = (1_000L shl restarts.coerceAtMost(5)).coerceAtMost(30_000L)
             restarts++
             AppLogger.info(TAG, "bridge ended, restarting in ${wait / 1000}s")

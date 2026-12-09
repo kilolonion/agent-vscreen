@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.host
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.tr
 
@@ -83,8 +84,12 @@ class HostService : Service() {
         private fun startFromShell(app: Context) {
             Privileged.wakeRootIfNeeded(app, "shell start")
             Thread({
-                val until = android.os.SystemClock.elapsedRealtime() + 60_000L
-                while (!Privileged.isReady() && android.os.SystemClock.elapsedRealtime() < until) Thread.sleep(1_000)
+                val wait = Clock.Wait(60_000L)
+                while (!Privileged.isReady()) {
+                    val left = wait.remainingMs(1_000)
+                    if (left == 0L) break
+                    Thread.sleep(left)
+                }
                 if (!Privileged.isReady() || isAlive || ThermalGuard.locked) return@Thread
                 val r = runCatching {
                     com.kilon.agentvscreen.core.VScreenShell.run(arrayOf("am", "start-foreground-service", "-n", "${app.packageName}/${HostService::class.java.name}"), 6_000L)
@@ -183,7 +188,7 @@ class HostService : Service() {
                     kotlinx.coroutines.delay(OnDemand.CHECK_EVERY_MS)
                     try {
                         sleeperDog.beat()
-                        val t = System.currentTimeMillis()
+                        val t = Clock.monoMs()
                         if (t - lastPublicCheck >= 60_000L) {
                             lastPublicCheck = t
                             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

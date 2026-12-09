@@ -32,14 +32,14 @@ object ManualScreen {
         if (s.displayId != null && owner != null && owner != SESSION && BackgroundOperation.isTaskActive(owner))
             error(tr(S.manual_screen_an_agent_is_using_the))
         BackgroundOperation.onTaskStarted(SESSION)
-        val t0 = System.currentTimeMillis()
+        val t0 = Clock.monoMs()
         try {
             // 1.4.2-beta6: the user's own launch: not fenced like an agent's (the user may open an app while the AI is stopped).
             val facts = Control.asUser { with(com.kilon.agentvscreen.cmd.VScreenOffloadHandler(ctx.applicationContext)) { doLaunch(SESSION, pkg, null, false).done.joinToString("; ") } }
             BackgroundOperation.beginTakeover(SESSION)
             BackgroundOperation.setTitle(SESSION, label(ctx, pkg))
             // A task like an agent's: the home page and the task list show this one, not the agent's before it.
-            TaskLog.onCommand(SESSION, TOKEN, listOf("launch", pkg), "OK", 0, System.currentTimeMillis() - t0, facts)
+            TaskLog.onCommand(SESSION, TOKEN, listOf("launch", pkg), "OK", 0, Clock.monoMs() - t0, facts)
             AppLogger.info("ManualScreen", "user opened $pkg: $facts")
             tr(S.manual_screen_opened_on_the_background_screen, label(ctx, pkg))
         } catch (t: Throwable) {

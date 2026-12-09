@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.host
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import android.content.Context
 import com.kilon.agentvscreen.core.VScreenShell
@@ -19,11 +20,12 @@ object Heal {
             .split(':').filter { it.isNotBlank() && it != "null" }
 
     private fun connected(waitMs: Long): Boolean {
-        val t0 = System.currentTimeMillis()
+        val wait = Clock.Wait(waitMs)
         while (true) {
             if (VScreenAccessibilityService.getInstance() != null) return true
-            if (System.currentTimeMillis() - t0 >= waitMs) return false
-            Thread.sleep(200)
+            val left = wait.remainingMs(200)
+            if (left == 0L) return false
+            Thread.sleep(left)
         }
     }
 
@@ -55,8 +57,13 @@ object Heal {
     fun power(ctx: Context): Pair<Boolean, String> = com.kilon.agentvscreen.core.VScreenPower.whitelist(ctx)
 
     private fun waitFor(ms: Long, ok: () -> Boolean): Boolean {
-        val t0 = System.currentTimeMillis()
-        while (true) { if (ok()) return true; if (System.currentTimeMillis() - t0 >= ms) return false; Thread.sleep(250) }
+        val wait = Clock.Wait(ms)
+        while (true) {
+            if (ok()) return true
+            val left = wait.remainingMs(250)
+            if (left == 0L) return false
+            Thread.sleep(left)
+        }
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.host
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import android.content.Context
 import com.kilon.agentvscreen.BuildConfig
@@ -103,7 +104,7 @@ object Updates {
     /** At most once a day, quietly (the app's home calls it when opened). */
     fun checkDaily(ctx: Context) {
         val at = prefs(ctx).getLong("checked_at", 0L)
-        if (System.currentTimeMillis() - at < DAY_MS || checking.value) return
+        if (Clock.recentWallStamp(at, Clock.wallMs(), DAY_MS - 1) || checking.value) return
         Thread({ runCatching { check(ctx.applicationContext) } }, "vscreen-update-check").apply { isDaemon = true }.start()
     }
 }
