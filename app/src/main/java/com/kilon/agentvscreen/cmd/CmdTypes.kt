@@ -46,11 +46,40 @@ class Call(val session: String, val tokenId: String = "main", val tokenName: Str
         TAILNET("tailnet"),
         PUBLIC("public"),
     }
-    /** Set when the caller went away or cancelled the task: the command stops before its next step. */
-    @Volatile var cancelled = false
-    /** For an approved deferred command only: cross the screen queue before rechecking the original page and authority. */
-    internal var runReceipt: RunBook.Run? = null
+    private val ownCancellation = RunBook.Cancellation()
+    /** The alias's execution shares its run's signal; nothing can reset a requested cancellation. */
+    var cancelled: Boolean
+        get() = ownCancellation.isRequested || runReceipt?.cancellation?.isRequested == true
+        set(value) { if (value) { ownCancellation.request(); runReceipt?.cancellation?.request() } }
+    @Volatile internal var runReceipt: RunBook.Run? = null
+        set(value) {
+            field = value
+            if (ownCancellation.isRequested) value?.cancellation?.request()
+        }
     internal var runOwner: String = tokenId
+    /** Only invoked on the dispatch thread. The worker receives a detached recheck, not the request. */
+    internal var captureAsyncAuthority: (() -> (() -> Boolean))? = null
+
+    internal fun taskCaller(sid: String, receipt: RunBook.Run, task: String): Call {
+        val authority = captureAsyncAuthority?.invoke()
+        return Call(sid, tokenId, tokenName, scopes.toSet(), peer, requestId, lang, trustUntil, via, source, srcAddr)
+            .also { child ->
+                child.taskId = task
+                child.runOwner = runOwner
+                child.runReceipt = receipt
+                child.epoch = epoch
+                child.trustMonoUntil = trustMonoUntil
+                if (cancelled) child.cancelled = true
+                child.deferredCheck = {
+                    when {
+                        child.cancelled -> "CANCELLED"
+                        child.epoch != com.kilon.agentvscreen.core.Control.epoch -> "CONTROL_CHANGED"
+                        authority?.invoke() == false -> "BAD_TOKEN"
+                        else -> null
+                    }
+                }
+            }
+    }
     internal var deferredCheck: (() -> String?)? = null
     /**
      * 1.4.2-beta6: the control epoch the call arrived in ([com.kilon.agentvscreen.core.Control]). Once the user takes

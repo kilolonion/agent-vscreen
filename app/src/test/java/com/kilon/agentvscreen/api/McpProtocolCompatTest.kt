@@ -1073,6 +1073,110 @@ class McpProtocolCompatTest {
     }
 
     @Test
+    fun normalOriginCloseDoesNotCancelPendingTaskButEarlyDisconnectDoes() {
+        val token = Tokens.byId(Tokens.MAIN)!!
+        val headers = mapOf("MCP-Protocol-Version" to "2026-07-28", "Mcp-Method" to "tools/call", "Mcp-Name" to "vscreen_act")
+        McpTasks.continuationPageVerifier = { _, _, _ -> null }
+        for (early in listOf(false, true)) {
+            val confirm = StrongConfirm.getOrCreateRequest(
+                risk = Risk.HIGH_RISK, key = "fixture:origin-close:$early", tokenId = token.id, tokenName = token.name,
+                tokenScope = "system", client = Risk.CLIENT_LOCAL, commandName = "act", detail = "fixture",
+                validMs = 60_000L, reusable = false, allowHold = true, nowMs = System.currentTimeMillis(),
+            ).first
+            val eof = CountDownLatch(1)
+            val observed = CountDownLatch(1)
+            val client = object : java.net.Socket() {
+                override fun getInputStream(): java.io.InputStream = object : java.io.InputStream() {
+                    override fun read(): Int {
+                        observed.countDown()
+                        // SocketInputStream.read is not interrupted by Thread.interrupt().
+                        while (eof.count > 0L) try { eof.await(3, TimeUnit.SECONDS) } catch (_: InterruptedException) { }
+                        return -1
+                    }
+                }
+                override fun close() { eof.countDown() }
+            }
+            val prefix = AtomicInteger()
+            val tail = AtomicInteger()
+            server.execOverride = { argv, _ ->
+                if (argv.last() == "tap Second") {
+                    tail.incrementAndGet()
+                    NativeOffloadResult(0, "fixture")
+                } else {
+                    prefix.incrementAndGet()
+                    assertTrue(observed.await(2, TimeUnit.SECONDS))
+                    if (early) {
+                        client.close()
+                        val deadline = System.nanoTime() + 2_000_000_000L
+                        while (Call.current()?.cancelled != true && System.nanoTime() < deadline) Thread.sleep(5L)
+                        assertTrue(Call.current()?.cancelled == true)
+                    }
+                    NativeOffloadResult(1, "pending", "CONFIRM_PENDING", JSONObject()
+                        .put("confirm", JSONObject().put("id", confirm.id))
+                        .put("continuation", JSONObject().put("kind", "act").put("session", "s1")
+                            .put("safe_resume", true).put("prior_steps_done", 1).put("resume_steps", "tap Second")
+                            .put("display_generation", 1L).put("activity", "fixture/.Sample")))
+                }
+            }
+            val msg = JSONObject().put("jsonrpc", "2.0").put("id", 11).put("method", "tools/call")
+                .put("params", JSONObject().put("name", "vscreen_act").put("_meta", tasksMeta())
+                    .put("arguments", JSONObject().put("args", "tap First; tap Second").put("session", "s1")))
+            val resp = client.use { Mcp.handle(server, mcpReq(msg.toString(), headers, tok = token).apply { sock = client }) }
+            val taskId = validateOfficialCreateTaskResult(JSONObject(String(resp.body)).getJSONObject("result"))
+            assertTrue(StrongConfirm.approve(ctx, confirm.id, by = "biometric"))
+            val settled = pollTaskUntilDone(taskId, tok = token)
+            assertEquals(if (early) "cancelled" else "completed", settled.getString("status"))
+            assertEquals(1, prefix.get())
+            assertEquals(if (early) 0 else 1, tail.get())
+        }
+    }
+
+    @Test
+    fun missingPhoneConfirmationCannotRunEvenWithASafeContinuationShape() {
+        val token = Tokens.byId(Tokens.MAIN)!!
+        val requests = AtomicInteger()
+        server.execOverride = { _, _ -> requests.incrementAndGet(); NativeOffloadResult(0, "fixture") }
+        val response = NativeOffloadResult(1, "pending", "CONFIRM_PENDING", JSONObject()
+            .put("confirm", JSONObject().put("id", "missing-stage4-fixture"))
+            .put("continuation", JSONObject().put("kind", "act").put("session", "s1")
+                .put("safe_resume", true).put("prior_steps_done", 1).put("resume_steps", "tap Second")
+                .put("display_generation", 1L).put("activity", "fixture/.Sample")))
+        val task = McpTasks.maybeWrap(server, mcpReq("{}", tok = token), listOf("act", "tap First; tap Second"), "s1", response)!!
+        val settled = pollTaskUntilDone(task.getString("taskId"), tok = token)
+        assertEquals("completed", settled.getString("status"))
+        assertEquals("CONFIRM_PENDING", settled.getJSONObject("result").getJSONObject("structuredContent").getString("code"))
+        assertEquals(0, requests.get())
+    }
+
+    @Test
+    fun fullFlightShelfRefusesNewWorkBeforeDispatch() {
+        server.idemMax = 1
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val count = AtomicInteger()
+        server.execOverride = { _, _ ->
+            count.incrementAndGet()
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+            NativeOffloadResult(0, "fixture")
+        }
+        val worker = Thread {
+            server.runFor(mcpReq("{}"), listOf("act", "fixture"), "s1", "running")
+        }.apply { isDaemon = true; start() }
+        try {
+            assertTrue(entered.await(3, TimeUnit.SECONDS))
+            val (busy, replayed) = server.runFor(mcpReq("{}"), listOf("act", "fixture"), "s1", "new")
+            assertEquals("SERVER_BUSY", busy.code)
+            assertFalse(replayed)
+            assertEquals(1, count.get())
+        } finally {
+            release.countDown()
+            worker.join(5_000L)
+        }
+        assertFalse(worker.isAlive)
+    }
+
+    @Test
     fun chunkedSseResponseWritesValidChunkFramingAndTerminator() {
         val out = ByteArrayOutputStream()
         val resp = ApiServer.Resp.sse { em ->

@@ -17,82 +17,70 @@ import java.util.concurrent.Executors
  */
 internal object Tasks {
     class Task(val id: String, val session: String, val owner: String, val line: String, val call: Call, override val run: RunBook.Run) : RunBook.Handle {
+        override val retention = RunBook.Retention(run, RunBook.Policy.ASYNC)
         val startedAt = Clock.wallMs() // MCP descriptor
         private val startedMonoAt = Clock.monoMs()
         @Volatile var result: NativeOffloadResult? = null
         @Volatile var endedAt = 0L // MCP descriptor
             private set
         @Volatile private var endedMonoAt: Long? = null
-        internal fun markEnded() { endedAt = Clock.wallMs(); endedMonoAt = Clock.monoMs() }
-        internal fun expired(now: Long): Boolean = result != null && endedMonoAt?.let { now - it > KEEP_MS } == true
+        internal fun markEnded(finished: NativeOffloadResult? = null) {
+            endedAt = Clock.wallMs()
+            endedMonoAt = Clock.monoMs()
+            if (finished != null) result = finished
+            retention.complete()
+        }
+        internal fun expired(now: Long): Boolean = result != null && retention.expired(now)
         internal fun elapsedMs(): Long = (endedMonoAt ?: Clock.monoMs()) - startedMonoAt
         val lock = Object()
         val state: String get() = when { result == null -> if (call.cancelled) "cancelling" else "running"; call.cancelled && result?.code == "CANCELLED" -> "cancelled"; else -> "done" }
     }
 
-    private const val KEEP_MS = 30 * 60_000L
-    private const val MAX_RUNNING = 4
-    private val tasks = RunBook.Space<Task>()
+    private val tasks = RunBook.Space<Task>(RunBook.Policy.ASYNC)
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "vscreen-task").apply { isDaemon = true } }
-    private var seq = 0
+    private val seq = java.util.concurrent.atomic.AtomicInteger()
 
-    private fun prune() {
-        val now = Clock.monoMs()
-        tasks.removeIf { it.expired(now) }
-    }
-
-    fun start(h: VScreenOffloadHandler, sid: String, sub: String, argv: List<String>): NativeOffloadResult {
-        val parent = Call.current()
-        val t = synchronized(tasks) {
+    fun start(h: VScreenOffloadHandler, sid: String, sub: String, argv: List<String>, parent: Call? = Call.current()): NativeOffloadResult {
+        if (com.kilon.agentvscreen.host.ThermalGuard.locked) com.kilon.agentvscreen.host.ThermalGuard.throwStopped()
+        val id = "t" + seq.incrementAndGet() + "-" + java.lang.Long.toString((Math.random() * 46656).toLong(), 36)
+        val origin = parent ?: Call(sid)
+        val receipt = origin.runReceipt ?: RunBook.Run(origin.tokenId, origin.runOwner, sid, sub, false)
+        val caller = origin.taskCaller(sid, receipt, id)
+        val line = com.kilon.agentvscreen.host.Audit.redact(argv).take(120)
+        val t = tasks.admit(id) {
+            // Share the registration lock with heat cancellation so no worker starts after the stop sweep.
             if (com.kilon.agentvscreen.host.ThermalGuard.locked) com.kilon.agentvscreen.host.ThermalGuard.throwStopped()
-            prune()
-            if (tasks.values.count { it.result == null } >= MAX_RUNNING) throw ActionError("BUSY", tr(S.tasks_tasks_are_already_running_task, MAX_RUNNING))
-            val id = "t" + (++seq) + "-" + java.lang.Long.toString((Math.random() * 46656).toLong(), 36)
-            val c = Call(sid, parent?.tokenId ?: "main", parent?.tokenName ?: "main", parent?.scopes ?: setOf("look", "operate", "system"), parent?.peer, parent?.requestId, parent?.lang, parent?.trustUntil ?: 0L, parent?.via ?: com.kilon.agentvscreen.api.Abilities.Via.CLI, parent?.source ?: Call.Source.LOCAL)
-            c.taskId = id
-            c.runOwner = parent?.runOwner ?: c.tokenId
-            val receipt = parent?.runReceipt ?: RunBook.Run(c.tokenId, c.runOwner, sid, sub, false)
-            c.runReceipt = receipt
-            // 1.4.2-beta6: a task plans with what its caller saw, so it keeps the epoch the request arrived in.
-            parent?.let { c.epoch = it.epoch; c.trustMonoUntil = it.trustMonoUntil }
-            Task(id, sid, c.tokenId, com.kilon.agentvscreen.host.Audit.redact(argv).take(120), c, receipt).also { tasks[id] = it }
-        }
+            Task(id, sid, caller.tokenId, line, caller, receipt)
+        }.handle
+            ?: throw ActionError("BUSY", tr(S.tasks_tasks_are_already_running_task, RunBook.ASYNC_ACTIVE_LIMIT))
         // 1.3: a task is part of its session's turn for as long as it runs. Before, only the request that started it
         // counted, so after the quiet minutes the turn ended (screen paused, takeover dropped) under a task still working.
         com.kilon.agentvscreen.api.Turns.begin(sid)
         val run = I18n.carry {
-            try { Call.with(t.call) { h.handle(NativeOffloadRequest(listOf("vscreen") + argv, sid)) } }
+            try { h.handleAs(NativeOffloadRequest(listOf("vscreen") + argv, sid), caller) }
             finally { com.kilon.agentvscreen.api.Turns.end(sid) }
         }
         pool.execute {
             t.run.begin()
             val r = try { run() } catch (e: Throwable) { h.err("INTERNAL_ERROR", "${e.javaClass.simpleName}: ${e.message}") }
-            // prune() treats a published result as finished and reads its timestamp.
-            t.markEnded()
             t.run.finish(r.codeOrDefault, r.exitCode == 0, r.data)
-            t.result = r
-            synchronized(t.lock) { t.lock.notifyAll() }
+            synchronized(t.lock) {
+                t.markEnded(r)
+                t.lock.notifyAll()
+            }
         }
         val data = JSONObject().put("task", t.id).put("state", "running")
         return NativeOffloadResult(0, tr(S.tasks_task_started_result_vscreen_task, t.id, sub) + "\n", "TASK_STARTED", data)
     }
 
-    internal fun findForToken(tokenId: String, id: String): Task? = synchronized(tasks) {
-        prune()
-        tasks[id]?.takeIf { it.owner == tokenId }
-    }
+    internal fun findForToken(tokenId: String, id: String, owner: String = tokenId): Task? =
+        tasks[id]?.takeIf { it.owner == tokenId && it.run.owner == owner }
 
-    internal fun listForToken(tokenId: String): List<Task> = synchronized(tasks) {
-        prune()
-        tasks.values.filter { it.owner == tokenId }.toList()
-    }
+    internal fun listForToken(tokenId: String, owner: String = tokenId): List<Task> =
+        tasks.values.filter { it.owner == tokenId && it.run.owner == owner }
 
-    internal fun cancelForToken(tokenId: String, id: String): Task? = synchronized(tasks) {
-        prune()
-        val t = tasks[id]?.takeIf { it.owner == tokenId } ?: return@synchronized null
-        if (t.result == null) t.call.cancelled = true
-        t
-    }
+    internal fun cancelForToken(tokenId: String, id: String, owner: String = tokenId): Task? =
+        findForToken(tokenId, id, owner)?.also { it.retention.cancel() }
 
     private fun mine(t: Task, sid: String): Boolean = t.owner == (Call.current()?.tokenId ?: "main") && t.run.owner == (Call.current()?.runOwner ?: "main") && (t.session == sid || Call.current() == null)
 
@@ -106,7 +94,7 @@ internal object Tasks {
                 "OK", JSONObject().put("runs", arr))
         }
         if (p.isEmpty()) {
-            val list = synchronized(tasks) { prune(); tasks.values.filter { mine(it, sid) }.toList() }
+            val list = tasks.values.filter { mine(it, sid) }
             if (list.isEmpty()) return NativeOffloadResult(0, tr(S.tasks_no_tasks_launch_act_collect) + "\n", "OK", JSONObject().put("tasks", JSONArray()))
             return NativeOffloadResult(0, list.joinToString("\n") { "${it.id}  ${it.state}  ${(it.elapsedMs() / 1000)}s  [${it.session}] ${it.line}" } + "\n", "OK",
                 JSONObject().put("tasks", JSONArray(list.map { JSONObject().put("task", it.id).put("state", it.state).put("session", it.session).put("command", it.line) })))
@@ -114,10 +102,10 @@ internal object Tasks {
         if (p[0].equals("recap", ignoreCase = true)) return recap(sid)
         val cancel = p[0] == "cancel"
         val id = (if (cancel) p.getOrNull(1) else p[0]) ?: throw ActionError("INVALID_ARGS", tr(S.tasks_task_cancel_task_id))
-        val t = synchronized(tasks) { tasks[id] }?.takeIf { mine(it, sid) } ?: throw ActionError("TASK_NOT_FOUND", tr(S.tasks_no_task_results_are_kept, id))
+        val t = tasks[id]?.takeIf { mine(it, sid) } ?: throw ActionError("TASK_NOT_FOUND", tr(S.tasks_no_task_results_are_kept, id))
         if (cancel) {
-            if (t.result == null) t.call.cancelled = true
-            return NativeOffloadResult(0, (if (t.result == null) tr(S.tasks_task_was_asked_to_stop, id) else tr(S.tasks_task_has_already_ended_not, id)) + "\n", "OK", JSONObject().put("task", id).put("state", t.state))
+            val asked = t.retention.cancel()
+            return NativeOffloadResult(0, (if (asked) tr(S.tasks_task_was_asked_to_stop, id) else tr(S.tasks_task_has_already_ended_not, id)) + "\n", "OK", JSONObject().put("task", id).put("state", t.state))
         }
         val wait = boundedMs("wait", args.getLong("wait") ?: 0L, 0L, WAIT_MAX_MS)
         val budget = Clock.Wait(wait)
@@ -287,7 +275,7 @@ internal object Tasks {
     private const val RECAP_MAX_CLICKABLES = 8
 
     /** For status / diag: running tasks, without their arguments. */
-    internal fun cancelForHeat() = synchronized(tasks) { tasks.values.filter { it.result == null }.forEach { it.call.cancelled = true } }
+    internal fun cancelForHeat() = tasks.values.forEach { it.retention.cancel() }
 
-    fun running(): Int = synchronized(tasks) { tasks.values.count { it.result == null } }
+    fun running(): Int = tasks.values.count { it.retention.isLive() }
 }

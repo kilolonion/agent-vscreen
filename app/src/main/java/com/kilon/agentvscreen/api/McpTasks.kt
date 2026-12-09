@@ -41,8 +41,7 @@ internal object McpTasks {
     const val PREFIX_CFM = "cfm_"
     const val PREFIX_KEEP = "keep_"
 
-    private const val MAX_BRIDGED = 64
-    private const val TTL_MS = 30 * 60_000L
+    private const val TTL_MS = RunBook.TASK_TTL_MS
     private const val POLL_FAST_MS = 2_000L
     private const val POLL_KEEP_MS = 5_000L
 
@@ -80,7 +79,7 @@ internal object McpTasks {
         val generation: Int,
         override val run: RunBook.Run,
     ) : RunBook.Handle {
-        private val createdMonoAt = Clock.monoMs()
+        override val retention = RunBook.Retention(run, RunBook.Policy.BRIDGE, waiting = true)
         val lock = Object()
         var phase: Phase = Phase.WAITING_PHONE
             set(value) {
@@ -92,8 +91,7 @@ internal object McpTasks {
                     Phase.COMPLETED, Phase.WAITING_PHONE -> Unit
                 }
             }
-        var cancelRequested: Boolean = false
-        var activeCall: Call? = null
+        val cancelRequested: Boolean get() = run.cancellation.isRequested
         var statusMessage: String = waitStatusMessage
         var lastUpdatedAt: Long = createdAt
         var finalResult: NativeOffloadResult? = null
@@ -104,10 +102,7 @@ internal object McpTasks {
                 field = value
             }
         var protocolError: JSONObject? = null
-        var completedMonoAt: Long? = null
-            private set
-        fun markCompleted(wallAt: Long) { completedMonoAt = Clock.monoMs(); lastUpdatedAt = wallAt }
-        fun expired(monoNow: Long): Boolean = phase != Phase.REPLAYING && monoNow - (completedMonoAt ?: createdMonoAt) > TTL_MS
+        fun markCompleted(wallAt: Long) { lastUpdatedAt = wallAt; retention.complete() }
 
         fun isTerminalLocked(): Boolean =
             phase == Phase.COMPLETED || phase == Phase.FAILED || phase == Phase.CANCELLED
@@ -131,7 +126,7 @@ internal object McpTasks {
     )
 
     private val lock = Object()
-    private val bridged = RunBook.Space<BridgedTask>()
+    private val bridged = RunBook.Space<BridgedTask>(RunBook.Policy.BRIDGE)
     private val cancelledKeeps = HashSet<String>()
 
     /**
@@ -143,7 +138,7 @@ internal object McpTasks {
         ::defaultVerifyContinuationPage
 
     internal fun resetForTest() = synchronized(lock) {
-        bridged.clear()
+        bridged.clearForTests()
         cancelledKeeps.clear()
         continuationPageVerifier = ::defaultVerifyContinuationPage
     }
@@ -170,28 +165,12 @@ internal object McpTasks {
     private fun ownerKeyOf(r: ApiServer.Req): String? =
         r.publicGrantId?.takeIf { it.isNotBlank() } ?: r.auth?.token?.id
 
-    private fun pruneLocked(now: Long) {
-        bridged.removeIf { t ->
-            synchronized(t.lock) { t.expired(now) }
-        }
-    }
-
-    /** No live handle may be silently evicted while able to execute later. If all are live, return the
-     * original synchronous pending result rather than promising a task which cannot be retained. */
-    private fun canRegisterLocked(): Boolean {
-        if (bridged.size < MAX_BRIDGED) return true
-        val done = bridged.firstKey { synchronized(it.lock) { it.isTerminalLocked() } } ?: return false
-        bridged.remove(done)
-        return true
-    }
-
     /** The user stopped this listener. Already admitted work cancels cooperatively; no new tail may start. */
     internal fun serverStopped(server: ApiServer) {
         val entries = synchronized(lock) { bridged.values.filter { it.server === server } }
         for (e in entries) synchronized(e.lock) {
             if (e.isTerminalLocked()) return@synchronized
-            e.cancelRequested = true
-            e.activeCall?.cancelled = true
+            e.retention.cancel()
             if (e.phase == Phase.WAITING_PHONE) {
                 e.phase = Phase.CANCELLED
                 e.markCompleted(Clock.wallMs())
@@ -335,14 +314,13 @@ internal object McpTasks {
             val tid = PREFIX_ASK + askId
             val msg = tellUser ?: tr(S.mcp_tasks_waiting_for_the_user_to)
             val entry = synchronized(lock) {
-                pruneLocked(Clock.monoMs())
                 val existing = bridged[tid]
                 if (existing != null && (existing.ownerKey != ownerKey || existing.tokenId != tokenId)) return null
                 if (existing != null) {
                     existing
                 } else {
-                    if (replayed || generation != server.continuationGeneration || !canRegisterLocked()) return null
-                    BridgedTask(
+                    if (replayed || generation != server.continuationGeneration) return null
+                    bridged.admit(tid) { BridgedTask(
                         taskId = tid,
                         kind = "ask",
                         askId = askId,
@@ -357,10 +335,7 @@ internal object McpTasks {
                         server = server, caller = DeferredCaller(r), epoch = epoch, generation = generation,
                         run = res.runReceipt ?: RunBook.Run(tokenId, ownerKey, session, argv.firstOrNull()?.takeIf { CommandSpec.of(it) != null } ?: "unknown", false)
                             .also { it.finish(res.codeOrDefault, false, res.data) },
-                    ).also {
-                        bridged[tid] = it
-                        pruneLocked(Clock.monoMs())
-                    }
+                    ) }.handle ?: return null
                 }
             }
             val snap = refreshDecision(entry, fromDecision = true) // the phone may have answered before registration
@@ -373,15 +348,14 @@ internal object McpTasks {
             val tid = PREFIX_CFM + cfmId
             val msg = tellUser ?: tr(S.mcp_tasks_waiting_for_the_user_to_2)
             val entry = synchronized(lock) {
-                pruneLocked(Clock.monoMs())
                 val existing = bridged[tid]
                 if (existing != null && (existing.ownerKey != ownerKey || existing.tokenId != tokenId)) return null
                 if (existing != null) {
                     existing
                 } else {
                     val plan = parseContinuationPlan(argv, session, res)
-                    if (replayed || generation != server.continuationGeneration || !canRegisterLocked()) return null
-                    BridgedTask(
+                    if (replayed || generation != server.continuationGeneration) return null
+                    bridged.admit(tid) { BridgedTask(
                         taskId = tid,
                         kind = "cfm",
                         askId = -1,
@@ -396,10 +370,7 @@ internal object McpTasks {
                         server = server, caller = DeferredCaller(r), epoch = epoch, generation = generation,
                         run = res.runReceipt ?: RunBook.Run(tokenId, ownerKey, session, argv.firstOrNull()?.takeIf { CommandSpec.of(it) != null } ?: "unknown", false)
                             .also { it.finish(res.codeOrDefault, false, res.data) },
-                    ).also {
-                        bridged[tid] = it
-                        pruneLocked(Clock.monoMs())
-                    }
+                    ) }.handle ?: return null
                 }
             }
             val snap = refreshDecision(entry, fromDecision = true) // the phone may have answered before registration
@@ -460,7 +431,7 @@ internal object McpTasks {
 
         return when {
             taskId.startsWith(PREFIX_BG) -> {
-                val t = Tasks.findForToken(tokenId, taskId.removePrefix(PREFIX_BG))
+                val t = Tasks.findForToken(tokenId, taskId.removePrefix(PREFIX_BG), ownerKey)
                     ?: return McpProtocol.jsonRpcError(id, -32602, "TASK_NOT_FOUND: $taskId")
                 if (t.state == "cancelled") {
                     return McpProtocol.jsonRpcError(id, -32602, "task $taskId was cancelled")
@@ -524,7 +495,7 @@ internal object McpTasks {
      * Cooperative atomic `tasks/cancel`:
      * - Never overwrites an already-terminal task (`completed` / `failed` / `cancelled`).
      * - When `WAITING_PHONE`, atomically transitions to `CANCELLED` (and withdraws `UserAsk` if applicable).
-     * - When `REPLAYING`, marks cooperative cancellation (`cancelRequested = true`, `activeCall.cancelled = true`)
+     * - When `REPLAYING`, signals the run's cooperative cancellation
      *   and accurately reports current status (`working`) until the replay thread settles into a single terminal state.
      */
     fun handleCancel(server: ApiServer, r: ApiServer.Req, id: Any, params: JSONObject): JSONObject {
@@ -536,7 +507,7 @@ internal object McpTasks {
 
         return when {
             taskId.startsWith(PREFIX_BG) -> {
-                val t = Tasks.cancelForToken(tokenId, taskId.removePrefix(PREFIX_BG))
+                val t = Tasks.cancelForToken(tokenId, taskId.removePrefix(PREFIX_BG), ownerKey)
                     ?: return McpProtocol.jsonRpcError(id, -32602, "TASK_NOT_FOUND: $taskId")
                 val status = when {
                     t.state == "cancelled" -> "cancelled"
@@ -558,7 +529,7 @@ internal object McpTasks {
                 val snap = synchronized(entry.lock) {
                     when (entry.phase) {
                         Phase.WAITING_PHONE -> {
-                            entry.cancelRequested = true
+                            entry.retention.cancel()
                             entry.phase = Phase.CANCELLED
                             entry.statusMessage = if (entry.kind == "ask") {
                                 tr(S.mcp_tasks_ask_task_cancelled)
@@ -572,8 +543,7 @@ internal object McpTasks {
                         Phase.REPLAYING -> {
                             // Do NOT lie and mark cancelled while replay is still executing; signal cooperative cancel
                             // so the single replay completion transition picks either CANCELLED or COMPLETED.
-                            entry.cancelRequested = true
-                            entry.activeCall?.cancelled = true
+                            entry.retention.cancel()
                             entry.statusMessage = tr(S.mcp_tasks_cancellation_requested_waiting_for_execu)
                             entry.lastUpdatedAt = now
                         }
@@ -619,11 +589,10 @@ internal object McpTasks {
         val tokenId = r.auth?.token?.id ?: return McpProtocol.jsonRpcError(id, -32602, "missing auth")
         val ownerKey = ownerKeyOf(r) ?: return McpProtocol.jsonRpcError(id, -32602, "missing auth")
         val arr = JSONArray()
-        for (t in Tasks.listForToken(tokenId)) {
+        for (t in Tasks.listForToken(tokenId, ownerKey)) {
             arr.put(describeBg(server, t, includePayload = false, toToolResult = null))
         }
         val entries = synchronized(lock) {
-            pruneLocked(Clock.monoMs())
             bridged.values.filter { it.ownerKey == ownerKey && it.tokenId == tokenId }.toList()
         }
         for (e in entries) {
@@ -642,7 +611,6 @@ internal object McpTasks {
     }
 
     private fun findBridged(ownerKey: String, tokenId: String, taskId: String): BridgedTask? = synchronized(lock) {
-        pruneLocked(Clock.monoMs())
         bridged[taskId]?.takeIf { it.ownerKey == ownerKey && it.tokenId == tokenId }
     }
 
@@ -656,7 +624,7 @@ internal object McpTasks {
         toToolResult: ((ApiServer, NativeOffloadResult, Boolean, String?) -> JSONObject)?,
     ): JSONObject? = when {
         taskId.startsWith(PREFIX_BG) ->
-            Tasks.findForToken(tokenId, taskId.removePrefix(PREFIX_BG))?.let {
+            Tasks.findForToken(tokenId, taskId.removePrefix(PREFIX_BG), ownerKey)?.let {
                 describeBg(server, it, includePayload, toToolResult)
             }
         taskId.startsWith(PREFIX_ASK) || taskId.startsWith(PREFIX_CFM) ->
@@ -792,6 +760,13 @@ internal object McpTasks {
             if (entry.isTerminalLocked() || entry.phase == Phase.REPLAYING) {
                 return@synchronized snapshotBridgedLocked(entry)
             }
+            if (entry.cancelRequested) {
+                entry.phase = Phase.CANCELLED
+                entry.statusMessage = tr(S.mcp_tasks_task_cancelled)
+                entry.markCompleted(now)
+                entry.lock.notifyAll()
+                return@synchronized snapshotBridgedLocked(entry)
+            }
             if (entry.kind == "ask") {
                 val ask = UserAsk.byId(entry.askId)?.takeIf { it.token == entry.tokenId }
                 when {
@@ -810,7 +785,7 @@ internal object McpTasks {
                         entry.markCompleted(now)
                         entry.lock.notifyAll()
                     }
-                    ask.answer == true && ask.decisionDelivered && fromDecision -> {
+                    ask.answer == true && ask.decisionDelivered && fromDecision && entry.retention.beginWaitingWork() -> {
                         // Collect the recorded answer, never re-invoke the original tool (e.g. teach --again).
                         val res = if (ask.session != entry.session || entry.caller.liveToken() == null)
                             NativeOffloadResult(1, "BAD_TOKEN", "BAD_TOKEN")
@@ -850,7 +825,7 @@ internal object McpTasks {
                         entry.statusMessage = tr(S.mcp_tasks_approved_stopped_safely_without_replayin)
                         entry.markCompleted(now)
                         entry.lock.notifyAll()
-                    } else {
+                    } else if (entry.retention.beginWaitingWork()) {
                         entry.phase = Phase.REPLAYING
                         entry.statusMessage = tr(S.mcp_tasks_user_approved_continuing_remaining_steps)
                         entry.lastUpdatedAt = now
@@ -915,7 +890,6 @@ internal object McpTasks {
                             entry.finalResult = driftRes
                             entry.statusMessage = tr(S.mcp_tasks_screen_changed_stopped_safely)
                             entry.markCompleted(t)
-                            entry.activeCall = null
                             entry.lock.notifyAll()
                         }
                     }
@@ -932,22 +906,14 @@ internal object McpTasks {
                     entry.session,
                     requestId = "mcptask:${entry.taskId}",
                     onStep = null,
-                    onCallCreated = { call ->
-                        synchronized(entry.lock) {
-                            call.runReceipt = entry.run
-                            call.epoch = entry.epoch
-                            call.deferredCheck = {
-                                when {
-                                    call.cancelled -> "CANCELLED"
-                                    Control.epoch != entry.epoch || entry.server.continuationGeneration != entry.generation -> "CONTROL_CHANGED"
-                                    entry.caller.liveToken() == null -> "BAD_TOKEN"
-                                    StrongConfirm.byId(entry.confirmId)?.let { it.answer == true && !it.used } != true -> "CONFIRM_PENDING"
-                                    continuationPageVerifier(entry.session, entry.continuation.expectedGeneration, entry.continuation.expectedActivity) != null -> "STALE_ELEMENT"
-                                    else -> null
-                                }
-                            }
-                            entry.activeCall = call
-                            if (entry.cancelRequested) call.cancelled = true
+                    continuation = ApiServer.ContinuationExecution(entry.run, entry.epoch) { call ->
+                        when {
+                            call.cancelled -> "CANCELLED"
+                            Control.epoch != entry.epoch || entry.server.continuationGeneration != entry.generation -> "CONTROL_CHANGED"
+                            entry.caller.liveToken() == null -> "BAD_TOKEN"
+                            StrongConfirm.byId(entry.confirmId)?.let { it.answer == true && !it.used } != true -> "CONFIRM_PENDING"
+                            continuationPageVerifier(entry.session, entry.continuation.expectedGeneration, entry.continuation.expectedActivity) != null -> "STALE_ELEMENT"
+                            else -> null
                         }
                     },
                 )
@@ -958,7 +924,6 @@ internal object McpTasks {
             }
 
             synchronized(entry.lock) {
-                entry.activeCall = null
                 if (entry.phase != Phase.REPLAYING) return@synchronized
                 val doneAt = Clock.wallMs()
                 when {
