@@ -1,5 +1,7 @@
 package com.kilon.agentvscreen.ui
 
+import com.kilon.agentvscreen.core.Clock
+
 import com.kilon.agentvscreen.S
 import android.app.admin.DevicePolicyManager
 import android.content.Intent

@@ -1,5 +1,7 @@
 package com.kilon.agentvscreen.api
 
+import com.kilon.agentvscreen.core.Clock
+
 import com.kilon.agentvscreen.cmd.ScreenText
 import com.kilon.agentvscreen.host.Audit
 import org.json.JSONArray
