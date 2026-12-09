@@ -173,6 +173,9 @@ class MainActivity : ComponentActivity(), AppHost {
             add(com.kilon.agentvscreen.host.DiagSection("setup", "setup",
                 full = items.joinToString("\n") { "${if (it.ok) "✓" else "✗"} ${it.key}: ${it.detail}" } + "\naccessibility self-heal: ${A11yHeal.lastResult ?: "-"}",
                 brief = items.filter { !it.ok }.joinToString("\n") { "✗ ${it.key}: ${it.detail}" }.ifEmpty { "all ${items.size} ok" }))
+            if (request.includes(setOf(com.kilon.agentvscreen.host.FeedbackTopic.CONNECT))) {
+                add(com.kilon.agentvscreen.host.Readiness.connectionDiagnostic(this@MainActivity))
+            }
             // Recognition has a separate passive snapshot. Don't recover or reset OCR via the liveness summary.
             val liveTopics = setOf(
                 com.kilon.agentvscreen.host.FeedbackTopic.POWER, com.kilon.agentvscreen.host.FeedbackTopic.CONNECT,

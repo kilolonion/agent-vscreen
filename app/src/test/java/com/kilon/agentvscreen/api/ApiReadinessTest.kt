@@ -2,6 +2,8 @@ package com.kilon.agentvscreen.api
 
 import android.app.Application
 import com.kilon.agentvscreen.host.HostService
+import com.kilon.agentvscreen.host.Readiness
+import com.kilon.agentvscreen.core.BackgroundOperation
 import com.kilon.agentvscreen.host.ThermalGuard
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -24,6 +26,10 @@ class ApiReadinessTest {
         val nonce = "ReadinessFixture"
         val noBody = ByteArray(0)
         val started = HostService.isAlive
+        val display = BackgroundOperation.currentDisplayId()
+        assertEquals(Readiness.Pairing.ISSUED, Readiness.pairing(Tokens.list.value, Readiness.pairingChanges.value))
+        assertEquals(401, server.route(ApiServer.Req("GET", path, emptyMap(), emptyMap(), noBody)).status)
+        assertEquals(Readiness.Pairing.ISSUED, Readiness.pairing(Tokens.list.value, Readiness.pairingChanges.value))
         val req = ApiServer.Req("GET", path, emptyMap(), mapOf(
             "x-vscreen-key" to token.id,
             "x-vscreen-time" to clock,
@@ -36,6 +42,10 @@ class ApiReadinessTest {
         assertEquals(setOf("ok", "ready", "blocking"), JSONObject(String(res.body)).keys().asSequence().toSet())
         assertEquals(token.lastUsedAt, Tokens.byId(token.id)!!.lastUsedAt)
         assertEquals(started, HostService.isAlive)
+        assertEquals(display, BackgroundOperation.currentDisplayId())
+        assertEquals(Readiness.Pairing.CONFIRMED, Readiness.pairing(Tokens.list.value, Readiness.pairingChanges.value))
         assertEquals(401, server.route(ApiServer.Req("GET", path, emptyMap(), emptyMap(), noBody)).status)
+        Tokens.revokeMany(setOf(token.id))
+        assertEquals(Readiness.Pairing.NONE, Readiness.pairing(Tokens.list.value, Readiness.pairingChanges.value))
     }
 }

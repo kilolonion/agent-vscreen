@@ -2,6 +2,10 @@ package com.kilon.agentvscreen.host
 
 import com.kilon.agentvscreen.S
 import android.content.Context
+import com.kilon.agentvscreen.api.Tokens
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import com.kilon.agentvscreen.core.BackgroundOperation
 import com.kilon.agentvscreen.tr
 import org.json.JSONArray
@@ -70,6 +74,9 @@ object Readiness {
         val rootSleeping: Boolean = false,
     )
 
+    private fun noPrivilege(privilege: String, rootSleeping: Boolean): Boolean =
+        privilege != "READY" && !rootSleeping
+
     fun evaluate(i: Inputs): List<Item> = buildList {
         if (!i.serviceOn) add(Item("service_off", true, tr(S.readiness_the_user_turned_agent_vscreen)))
         when {
@@ -79,10 +86,8 @@ object Readiness {
             // was reported as "down … fix not_connected", and agents asked users to repair a service that was only off.
             i.privilege == "READY" -> if (i.connection == "ERROR")
                 add(Item("not_connected", false, tr(S.readiness_the_screen_service_did_not)))
-            // On-demand sleep in Root mode: the root daemon exited intentionally and restarts automatically on wake/command.
-            i.rootSleeping -> Unit
-            // 1.4.2-beta3: Shizuku or root, whichever the user chose, says why in its own words.
-            else -> add(Item("no_privilege", true, Privileged.notReadyHint()))
+            // A deliberately sleeping Root provider is not a blocker; it starts on explicit use.
+            noPrivilege(i.privilege, i.rootSleeping) -> add(Item("no_privilege", true, Privileged.notReadyHint()))
         }
         if (i.userStopped) add(Item("user_stopped", true, tr(S.vscreen_screen_commands_the_user_pressed_stop_ai)))
         if (i.serviceOn && i.serviceAlive && !i.foreground)
@@ -157,6 +162,153 @@ object Readiness {
 
     /** The cheap answer (no shell call): ping, the wake-up check. */
     fun now(ctx: Context): List<Item> = evaluate(inputs(ctx))
+
+    /** Same passive result in the authenticated endpoint and in the phone checklist. Never evaluates a command. */
+    internal data class Passive(val blocking: List<String>) {
+        val ready: Boolean get() = blocking.isEmpty()
+        fun json(): JSONObject = JSONObject().put("ok", true).put("ready", ready)
+            .put("blocking", JSONArray(blocking))
+    }
+
+    private data class PassiveFacts(val serviceOn: Boolean, val privilege: String, val rootSleeping: Boolean,
+                                    val userStopped: Boolean, val hot: Boolean) {
+        fun readiness() = Passive(buildList {
+            if (!serviceOn) add("service_off")
+            if (noPrivilege(privilege, rootSleeping)) add("no_privilege")
+            if (userStopped) add("user_stopped")
+            if (hot) add("thermal_stop")
+        })
+    }
+
+    // No listener connection, Gate IPC, shell call or OCR. The caller of /v2/ready has already made its own request.
+    private fun passiveFacts(ctx: Context): PassiveFacts {
+        val s = BackgroundOperation.state.value
+        return PassiveFacts(!Prefs.blocked(ctx), s.privilege.name, Privileged.isRootSleeping(), s.userStopped, ThermalGuard.locked)
+    }
+
+    internal fun passive(ctx: Context): Passive = passiveFacts(ctx).readiness()
+
+    // Retain only a reference to a still-current token record, never another copy of a credential. A revision
+    // clears on process death; replacing or revoking a record makes any earlier observation ineligible.
+    private val proofs = MutableStateFlow<Set<Tokens.Token>>(emptySet())
+    internal val pairingChanges = proofs.asStateFlow()
+
+    internal fun noteAuthenticatedCheck(token: Tokens.Token) {
+        if (token.publicOnly || token.revoked || token.expired) return
+        proofs.update { old ->
+            val live = Tokens.list.value.toSet()
+            if (token in live) old.intersect(live) + token else old.intersect(live)
+        }
+    }
+
+    internal enum class Pairing { NONE, PENDING, ISSUED, CONFIRMED }
+    // Neither creation of the default token nor an unauthenticated CLI download proves an agent paired.
+    internal fun pairing(tokens: List<Tokens.Token>, verified: Set<Tokens.Token>): Pairing {
+        val active = tokens.filter { !it.publicOnly && !it.revoked && !it.expired }
+        return when {
+            active.any { !it.isPending && (it.lastUsedAt > 0L || it in verified) } -> Pairing.CONFIRMED
+            active.any { it.id != Tokens.MAIN && !it.isPending } -> Pairing.ISSUED
+            active.any { it.isPending } -> Pairing.PENDING
+            else -> Pairing.NONE
+        }
+    }
+
+    internal enum class Next(val label: Int) {
+        SERVICE(S.connection_status_open_service),
+        THERMAL(S.connection_status_open_thermal),
+        PORT(S.connection_status_open_port),
+        PORT_HELP(S.connection_status_open_port_help),
+        ADD_AGENT(S.connection_status_add_agent),
+        PAIRING(S.connection_status_open_pairing),
+        PRIVILEGE(S.connection_status_open_privilege),
+        SCREEN_HELP(S.connection_status_open_screen_help),
+    }
+
+    internal data class Step(val title: Int, val status: Int, val next: Next? = null)
+    internal enum class Port { NOT_BOUND, LISTENING }
+    internal enum class Capture { NO_DISPLAY, WAITING, AVAILABLE }
+    internal data class ConnectionFacts(
+        val passive: Passive,
+        val foregroundAlive: Boolean,
+        val onDemand: Boolean,
+        val port: Port,
+        val pairing: Pairing,
+        val privilege: String,
+        val rootSleeping: Boolean,
+        val capture: Capture,
+    )
+
+    internal fun steps(f: ConnectionFacts): List<Step> {
+        val hot = "thermal_stop" in f.passive.blocking
+        val off = "service_off" in f.passive.blocking
+        val service = when {
+            hot -> Step(S.connection_status_service, S.connection_status_thermal, Next.THERMAL)
+            off -> Step(S.connection_status_service, S.connection_status_off, Next.SERVICE)
+            f.foregroundAlive -> Step(S.connection_status_service, S.connection_status_running)
+            f.onDemand && f.port != Port.NOT_BOUND -> Step(S.connection_status_service, S.connection_status_standby)
+            else -> Step(S.connection_status_service, S.connection_status_not_running, Next.SERVICE)
+        }
+        val port = when {
+            off || hot -> Step(S.connection_status_port, S.connection_status_port_not_checked)
+            f.port == Port.LISTENING -> Step(S.connection_status_port, S.connection_status_local_listener, Next.PORT_HELP)
+            else -> Step(S.connection_status_port, S.connection_status_not_listening, Next.PORT)
+        }
+        val pairing = when (f.pairing) {
+            Pairing.NONE -> Step(S.connection_status_pairing, S.connection_status_not_paired, Next.ADD_AGENT)
+            Pairing.PENDING -> Step(S.connection_status_pairing, S.connection_status_code_pending, Next.PAIRING)
+            Pairing.ISSUED -> Step(S.connection_status_pairing, S.connection_status_token_issued, Next.PAIRING)
+            Pairing.CONFIRMED -> Step(S.connection_status_pairing, S.connection_status_auth_seen)
+        }
+        val privilege = when {
+            f.rootSleeping -> Step(S.connection_status_privilege, S.connection_status_root_standby)
+            "no_privilege" !in f.passive.blocking -> Step(S.connection_status_privilege, S.connection_status_privilege_ready)
+            else -> Step(S.connection_status_privilege, when (f.privilege) {
+                "NOT_INSTALLED" -> S.connection_status_provider_missing
+                "NOT_RUNNING" -> S.connection_status_provider_stopped
+                "NOT_AUTHORIZED" -> S.connection_status_permission_missing
+                else -> S.connection_status_privilege_failed
+            }, Next.PRIVILEGE)
+        }
+        val screen = when {
+            "user_stopped" in f.passive.blocking -> Step(S.connection_status_screen, S.connection_status_agent_stopped, Next.SERVICE)
+            !f.passive.ready || f.port != Port.LISTENING || f.pairing != Pairing.CONFIRMED ->
+                Step(S.connection_status_screen, S.connection_status_screen_not_checked)
+            f.capture == Capture.AVAILABLE -> Step(S.connection_status_screen, S.connection_status_frame_seen)
+            f.capture == Capture.WAITING -> Step(S.connection_status_screen, S.connection_status_no_frame, Next.SCREEN_HELP)
+            else -> Step(S.connection_status_screen, S.connection_status_no_display, Next.SCREEN_HELP)
+        }
+        return listOf(Step(S.connection_status_app, S.connection_status_installed), service, port, pairing, privilege, screen)
+    }
+
+    /** Observes the registered listener and an existing frame timestamp. Never opens a socket or reads pixels. */
+    internal fun connectionSteps(ctx: Context): List<Step> {
+        val facts = passiveFacts(ctx)
+        val result = facts.readiness()
+        val server = HostService.server
+        val port = if (facts.serviceOn && !facts.hot && server?.running == true && server.boundPort > 0)
+            Port.LISTENING else Port.NOT_BOUND
+        val pair = pairing(Tokens.list.value, proofs.value)
+        val d = if (result.ready && port == Port.LISTENING && pair == Pairing.CONFIRMED)
+            BackgroundOperation.currentDisplay() else null
+        val capture = when {
+            d == null -> Capture.NO_DISPLAY
+            d.parked || d.latestCaptureAtMs < 0L -> Capture.WAITING
+            else -> Capture.AVAILABLE
+        }
+        return steps(ConnectionFacts(result, HostService.isAlive, !Prefs.serviceOn(ctx), port,
+            pair, facts.privilege, facts.rootSleeping, capture))
+    }
+
+    internal fun connectionDiagnostic(ctx: Context): DiagSection {
+        val steps = connectionSteps(ctx)
+        return DiagSection(
+            "connection_setup", tr(S.connection_status_title),
+            full = steps.joinToString("\n") { tr(S.connection_status_line, tr(it.title), tr(it.status)) },
+            brief = steps.filter { it.next != null }.joinToString("\n") { tr(S.connection_status_line, tr(it.title), tr(it.status)) }
+                .ifEmpty { null },
+            topics = setOf(FeedbackTopic.CONNECT),
+        )
+    }
 
     /** The full answer, with the facts that need the screen and the system (status, fix). */
     fun full(ctx: Context, d: com.kilon.agentvscreen.core.VScreenDisplay?): List<Item> {

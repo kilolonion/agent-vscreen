@@ -712,11 +712,10 @@ class ApiServer(private val ctx: Context) {
                     else r.admit(HttpAdmission.Lane.NORMAL) ?: Resp.text(cliScript())
                 }
                 else r.admit(HttpAdmission.Lane.CONTROL) ?: run {
-                    val hot = com.kilon.agentvscreen.host.ThermalGuard.locked
-                    val items = com.kilon.agentvscreen.host.Readiness.now(ctx)
-                    Resp.json(JSONObject().put("ok", true)
-                        .put("ready", !hot && com.kilon.agentvscreen.host.Readiness.ready(items))
-                        .put("blocking", JSONArray(items.filter { it.blocking }.map { it.code } + if (hot) listOf("thermal_stop") else emptyList())))
+                    val ready = com.kilon.agentvscreen.host.Readiness.passive(ctx)
+                    // Credential proof for the phone checklist, without counting this as agent activity.
+                    com.kilon.agentvscreen.host.Readiness.noteAuthenticatedCheck(auth.token)
+                    Resp.json(ready.json())
                 }
             }
             return withProof(auth, result)
