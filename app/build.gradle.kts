@@ -61,7 +61,7 @@ android {
     }
     // 1.1.7: tests assert the Chinese texts; the system language picks them (English tests set I18n.choice).
     testOptions { unitTests.isReturnDefaultValues = true; unitTests.isIncludeAndroidResources = true
-        unitTests.all { it.jvmArgs("-Duser.language=zh", "-Duser.country=CN") } }
+        unitTests.all { it.jvmArgs("-Duser.language=zh", "-Duser.country=CN"); it.testLogging { events("started", "failed", "skipped") } } }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21) } }
