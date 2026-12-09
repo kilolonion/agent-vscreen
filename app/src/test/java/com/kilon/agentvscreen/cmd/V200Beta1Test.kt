@@ -78,9 +78,8 @@ class V200Beta1Test {
 
     @Test
     fun apiEnvelopeIncludesMeterWithoutAlteringTextReply() {
-        val aliveField = com.kilon.agentvscreen.host.HostService::class.java.getDeclaredField("isAlive").apply { isAccessible = true }
-        val wasAlive = aliveField.getBoolean(null)
-        aliveField.setBoolean(null, true)
+        val wasAlive = com.kilon.agentvscreen.host.HostService.isAlive
+        com.kilon.agentvscreen.host.HostService.setAliveForTest(true)
         val srv = ApiServer(ctx)
         com.kilon.agentvscreen.host.StrongConfirm.resetForTests()
         com.kilon.agentvscreen.host.StrongConfirm.seedLocalForCi(com.kilon.agentvscreen.api.Tokens.MAIN, setOf("look", "operate", "system"))
@@ -131,7 +130,7 @@ class V200Beta1Test {
         } finally {
             srv.stop()
             com.kilon.agentvscreen.host.StrongConfirm.resetForTests()
-            aliveField.setBoolean(null, wasAlive)
+            com.kilon.agentvscreen.host.HostService.setAliveForTest(wasAlive)
         }
     }
 

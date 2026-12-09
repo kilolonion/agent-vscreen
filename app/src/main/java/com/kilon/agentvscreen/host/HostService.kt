@@ -43,6 +43,7 @@ class HostService : Service() {
         private val running = MutableStateFlow(false)
         internal val alive = running.asStateFlow()
         val isAlive get() = running.value
+        internal fun setAliveForTest(v: Boolean) { running.value = v }
         @Volatile var server: ApiServer? = null; private set
         private const val CHANNEL = "agent_vscreen_host"
         private const val NOTE_ID = 7001

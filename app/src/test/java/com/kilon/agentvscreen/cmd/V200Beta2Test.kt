@@ -682,9 +682,8 @@ class V200Beta2Test {
         ApiConfig.init(ctx)
         com.kilon.agentvscreen.api.Tokens.init(ctx)
         com.kilon.agentvscreen.host.Audit.init(ctx)
-        val aliveField = com.kilon.agentvscreen.host.HostService::class.java.getDeclaredField("isAlive").apply { isAccessible = true }
-        val wasAlive = aliveField.getBoolean(null)
-        aliveField.setBoolean(null, true)
+        val wasAlive = com.kilon.agentvscreen.host.HostService.isAlive
+        com.kilon.agentvscreen.host.HostService.setAliveForTest(true)
         val srv = ApiServer(ctx)
         val directSrv = ApiServer(ctx)
         val gate = Gate(service = null, clock = { System.currentTimeMillis() }, shell = { _, _ -> 0 }, startWatchThread = false)
@@ -722,7 +721,7 @@ class V200Beta2Test {
             gate.stop()
             srv.stop()
             directSrv.stop()
-            aliveField.setBoolean(null, wasAlive)
+            com.kilon.agentvscreen.host.HostService.setAliveForTest(wasAlive)
         }
     }
 
