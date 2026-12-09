@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
 import org.json.JSONObject
+import com.kilon.agentvscreen.core.StateRevision
 
 /**
  * Is this process really kept alive while it sits in the background?
@@ -90,12 +91,26 @@ object Liveness {
     private fun interactive(): Boolean = runCatching { pm?.isInteractive }.getOrNull() ?: true
     private var tickerHandle: com.kilon.agentvscreen.core.LoopWatchdog.Handle? = null
 
-    fun foregroundOk() { foreground = true; foregroundError = null }
-    fun foregroundFailed(why: String) {
-        foreground = false; foregroundError = why
+    private val changes = StateRevision()
+    internal val revision = changes.changes
+
+    @Synchronized fun foregroundOk() {
+        if (foreground && foregroundError == null) return
+        foreground = true; foregroundError = null
+        changes.changed()
+    }
+    @Synchronized fun foregroundFailed(why: String) {
+        if (foreground || foregroundError != why) {
+            foreground = false; foregroundError = why
+            changes.changed()
+        }
         AppLogger.warning("Liveness", "not a foreground service: $why")
     }
-    fun serviceGone() { foreground = false }
+    @Synchronized fun serviceGone() {
+        if (!foreground) return
+        foreground = false
+        changes.changed()
+    }
 
     @Synchronized fun start() {
         if (tickerHandle?.alive == true) return
@@ -118,13 +133,18 @@ object Liveness {
                     if (gap > longestFreezeMs) longestFreezeMs = gap
                     // On before and after the gap: the user was using the phone while we were frozen.
                     val screenOn = wasOn && on
-                    if (screenOn) { screenOnFreezes++; screenOnFreezesSinceVisit++; lastScreenOnFreezeMs = gap; lastScreenOnFreezeWall = lastFreezeWall }
+                    if (screenOn) noteScreenOnFreeze(gap, lastFreezeWall)
                     AppLogger.warning("Liveness", "process was frozen for ${gap / 1000}s (${if (screenOn) "screen on" else "screen off: ignored for setup"}, " +
                         (if (AppFront.visible) "app in front" else "app in background") + ")")
                 }
                 wasOn = on
             }
         }
+    }
+
+    @Synchronized internal fun noteScreenOnFreeze(gap: Long, wallAt: Long) {
+        screenOnFreezes++; screenOnFreezesSinceVisit++; lastScreenOnFreezeMs = gap; lastScreenOnFreezeWall = wallAt
+        changes.changed()
     }
 
     private fun visitedAt(): Long = app?.let { prefs(it).getLong("vendor_bg_visited", 0L) } ?: 0L
@@ -227,8 +247,12 @@ object Liveness {
     }
 
     fun openBackgroundSettings(ctx: Context): String {
-        prefs(ctx).edit().putLong("vendor_bg_visited", System.currentTimeMillis()).commit()
-        screenOnFreezesSinceVisit = 0
+        synchronized(this) {
+            if (prefs(ctx).edit().putLong("vendor_bg_visited", System.currentTimeMillis()).commit()) {
+                screenOnFreezesSinceVisit = 0
+                changes.changed()
+            }
+        }
         Tailnet.resetSilences()
         for ((label, cn) in PAGES) {
             val i = Intent().setComponent(cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

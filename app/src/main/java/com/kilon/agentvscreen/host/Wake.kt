@@ -1,6 +1,7 @@
 package com.kilon.agentvscreen.host
 
 import com.kilon.agentvscreen.S
+import com.kilon.agentvscreen.core.StateRevision
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -225,11 +226,42 @@ object Wake {
 
     private val lock = Any()
     private val entries = ArrayList<Entry>()
+    private val updates = StateRevision()
+    internal val revision = updates.changes
+
+    /** Readable schedule fields and the next/pending windows, not background diagnostic results. */
+    internal data class Card(
+        val name: String, val text: String, val spec: Spec, val forMin: Int, val session: String,
+        val by: String, val at: Long, val agentId: String, val on: Boolean, val opened: Long, val nextAt: Long,
+    ) {
+        fun editorEntry() = Entry(name, text, spec, forMin, session, by, at, agentId).also {
+            it.on = on; it.opened = opened; it.nextAt = nextAt
+        }
+    }
+
+    private fun cardsLocked() = entries.map { e ->
+        Card(e.name, e.text, e.spec, e.forMin, e.session, e.by, e.at, e.agentId, e.on, e.opened, e.nextAt)
+    }
+
+    private var publishedCards = emptyList<Card>()
+    private fun publishCards() = synchronized(lock) {
+        val cards = cardsLocked()
+        if (publishedCards != cards) {
+            publishedCards = cards
+            updates.changed()
+        }
+    }
+
+    internal fun cards(ctx: Context): List<Card> {
+        load(ctx)
+        dropOver(ctx)
+        return synchronized(lock) { cardsLocked() }
+    }
     @Volatile private var loaded = false
 
     private fun file(ctx: Context) = File(File(ctx.filesDir, "vscreen").apply { mkdirs() }, "wake.json")
 
-    internal fun resetForTest() = synchronized(lock) { loaded = false; entries.clear() }
+    internal fun resetForTest() = synchronized(lock) { loaded = false; entries.clear(); publishedCards = emptyList() }
 
     private fun load(ctx: Context) {
         if (loaded) return
@@ -272,9 +304,13 @@ object Wake {
      * its last window has ended; it goes from the store the moment anyone reads the list, not only when the next alarm
      * happens to re-arm (after the last window there was no alarm left, so it stayed for good).
      */
-    private fun dropOver(ctx: Context, now: Long = System.currentTimeMillis()): Boolean {
+    private fun dropOver(ctx: Context, now: Long = System.currentTimeMillis(), publish: Boolean = true): Boolean {
         val over = synchronized(lock) { entries.filter { it.over(now) }.also { entries.removeAll(it.toSet()) } }
-        if (over.isNotEmpty()) { save(ctx); AppLogger.info(TAG, "over: ${over.joinToString { "${it.agentId}/${it.name}" }}") }
+        if (over.isNotEmpty()) {
+            save(ctx)
+            if (publish) publishCards()
+            AppLogger.info(TAG, "over: ${over.joinToString { "${it.agentId}/${it.name}" }}")
+        }
         return over.isNotEmpty()
     }
 
@@ -360,17 +396,23 @@ object Wake {
 
     /** Work out every entry's next window and set one alarm for the earliest. Called on change, boot, app start and after each alarm. */
     @Synchronized fun arm(ctx: Context) {
+        try { armNext(ctx) } finally { publishCards() }
+    }
+
+    private fun armNext(ctx: Context) {
         // 2.0.0-beta12: off (blocked) leaves no alarm behind either; turning it back on re-arms (HostService start).
         if (ThermalGuard.locked || Prefs.blocked(ctx)) { ctx.getSystemService(AlarmManager::class.java)?.cancel(alarmIntent(ctx)); return }
         load(ctx)
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
         val now = System.currentTimeMillis()
-        dropOver(ctx, now)
-        val list = synchronized(lock) { entries.toList() }
+        dropOver(ctx, now, publish = false)
         // 1.3 beta2: "next" is the first window that has not ended (one in progress stays next, it does not jump to
         // tomorrow), and the alarm is for the first window not opened yet. Before, any change of the list re-armed the
         // window in progress and it was opened (and announced) again each time.
-        list.forEach { e -> e.nextAt = if (e.on) next(e.spec, now - e.forMin * 60_000L) ?: 0L else 0L }
+        val list = synchronized(lock) {
+            entries.forEach { e -> e.nextAt = if (e.on) next(e.spec, now - e.forMin * 60_000L) ?: 0L else 0L }
+            entries.toList()
+        }
         val first = list.mapNotNull { e -> e.pending(now)?.let { it - LEAD_MS } }.minOrNull()
         val pi = alarmIntent(ctx)
         if (first == null) { am.cancel(pi); return }

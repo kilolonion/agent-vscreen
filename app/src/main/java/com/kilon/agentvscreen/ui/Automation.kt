@@ -111,10 +111,16 @@ private fun pickTime(ctx: Context, at: Int, done: (Int) -> Unit) =
 @Composable
 internal fun SchedulesCards(tick: Int, showEmpty: Boolean = true) {
     val ctx = LocalContext.current
-    var list by remember { mutableStateOf(Wake.list(ctx)) }
-    var again by remember { mutableIntStateOf(0) }
+    var cards by remember(ctx) { mutableStateOf(Wake.cards(ctx)) }
     var editing by remember { mutableStateOf<Wake.Entry?>(null) }
-    LaunchedEffect(tick, again) { list = withContext(Dispatchers.IO) { Wake.arm(ctx); Wake.list(ctx) } }
+    ObserveUiUpdates(ctx, tick, fallbackMs = null) {
+        // Keep the original on-entry and explicit refresh contract; a schedule change already arms its own alarm.
+        withContext(Dispatchers.IO) { Wake.arm(ctx) }
+    }
+    ObserveUiUpdates(ctx, sources = listOf(Wake.revision)) {
+        cards = withContext(Dispatchers.IO) { Wake.cards(ctx) }
+    }
+    val list = remember(cards) { cards.map { it.editorEntry() } }
     if (list.isEmpty()) {
         if (showEmpty) EmptyState(androidx.compose.material.icons.Icons.Outlined.Alarm, tr(S.automation_no_schedules_or_watches_yet),
             tr(S.automation_when_an_agent_books_a))
@@ -138,11 +144,11 @@ internal fun SchedulesCards(tick: Int, showEmpty: Boolean = true) {
                     fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Switch(checked = e.on, onCheckedChange = { v ->
-                runCatching { Wake.edit(ctx, e.agentId, e.name, e.text, e.forMin, v) }; again++
+                runCatching { Wake.edit(ctx, e.agentId, e.name, e.text, e.forMin, v) }
             })
         }
     }
-    editing?.let { e -> ScheduleEditor(e, onClose = { editing = null; again++ }) }
+    editing?.let { e -> ScheduleEditor(e, onClose = { editing = null }) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

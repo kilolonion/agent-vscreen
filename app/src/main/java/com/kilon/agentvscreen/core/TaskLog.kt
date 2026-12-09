@@ -41,7 +41,7 @@ object TaskLog {
     ) {
         /** When its last command came (only while open). */
         @Volatile var lastAt: Long = start
-        private val startedMonoAt: Long = Clock.monoMs()
+        internal val startedMonoAt: Long = Clock.monoMs()
         @Volatile internal var lastMonoAt: Long = startedMonoAt
         internal fun runningMs(): Long = Clock.monoMs() - startedMonoAt
         val running get() = end == 0L
@@ -55,6 +55,19 @@ object TaskLog {
                 o.optJSONArray("frames")?.let { a -> MutableList(a.length()) { a.optString(it) } } ?: ArrayList())
         }
     }
+
+    /** The card can be compared and rendered without observing a mutable task or its frame list. */
+    internal data class Card(
+        val id: Long, val session: String, val start: Long, val end: Long, val title: String?, val pkg: String?,
+        val commands: Int, val lastCode: String, val stoppedByUser: Boolean, val frames: List<String>,
+        private val startedMonoAt: Long,
+    ) {
+        val running get() = end == 0L
+        fun runningMs() = Clock.monoMs() - startedMonoAt
+    }
+
+    private val updates = StateRevision()
+    internal val revision = updates.changes
 
     @Volatile private var dir: File? = null
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "vscreen-tasklog").apply { isDaemon = true } }
@@ -80,8 +93,8 @@ object TaskLog {
     private var lastId = 0L
 
     @Volatile private var app: Context? = null
-    fun init(ctx: Context) = synchronized(this) { app = ctx.applicationContext; dir = File(ctx.filesDir, "tasks").apply { mkdirs() }; loaded = false; diskLines = 0; lastId = 0L; open.clear(); done.clear() }
-    internal fun flushForTest() { worker.submit {}.get() }
+    fun init(ctx: Context) = synchronized(this) { app = ctx.applicationContext; dir = File(ctx.filesDir, "tasks").apply { mkdirs() }; loaded = false; diskLines = 0; lastId = 0L; open.clear(); done.clear(); updates.changed() }
+    internal fun flushForTest() { worker.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS) }
     fun frameFile(name: String): File? = dir?.let { File(it, name) }?.takeIf { it.isFile && name.matches(Regex("^t[0-9_]+(s[0-9]+)?\\.jpg$")) }
 
     // ── 1.4.0-beta5: every step of a task, to open one by one on the task's page ──
@@ -251,6 +264,7 @@ object TaskLog {
                 t.commands++; t.lastCode = code; t.lastAt = now; t.lastMonoAt = Clock.monoMs(); if (exit != 0) t.failed++
                 BackgroundOperation.state.value.agentTitle?.let { t.title = it }
                 if (recapEntry != null) t.recap += recapEntry
+                if (!ends) updates.changed()
             }
         }
         val n = t.commands
@@ -278,26 +292,44 @@ object TaskLog {
 
     private fun capture(t: Task) {
         val d = BackgroundOperation.previewDisplayFor(t.session) ?: return
-        VScreenShell.topPackage(d.displayId)?.let { p -> if (p !in VScreenShell.protectedPackages) t.pkg = p }
-        val bmp = d.latestFrame()?.takeIf { !it.isRecycled && it.width > 0 } ?: return
-        writeFrame(t, bmp)
+        val pkg = VScreenShell.topPackage(d.displayId)?.takeUnless { it in VScreenShell.protectedPackages }
+        val bmp = d.latestFrame()?.takeIf { !it.isRecycled && it.width > 0 }
+        if (bmp == null) synchronized(this) { if (setPackage(t, pkg)) updates.changed() }
+        else writeFrame(t, bmp, pkg)
     }
 
-    private fun writeFrame(t: Task, bmp: android.graphics.Bitmap) {
+    private fun setPackage(t: Task, pkg: String?): Boolean {
+        if (pkg == null || pkg == t.pkg) return false
+        t.pkg = pkg
+        return true
+    }
+
+    private fun writeFrame(t: Task, bmp: android.graphics.Bitmap, pkg: String? = null) {
         val dir = dir ?: return
         val name = "t${t.id}_${System.currentTimeMillis() % 1_000_000}.jpg"
-        Pictures.write(bmp, File(dir, name), Pictures.Use.TASK)
+        val written = runCatching { Pictures.write(bmp, File(dir, name), Pictures.Use.TASK) }
         synchronized(this) {
-            t.frames += name
-            if (t.frames.size > FRAMES) t.frames.removeAt(1).let { File(dir, it).delete() }
+            val newPkg = setPackage(t, pkg)
+            if (written.isSuccess) {
+                t.frames += name
+                if (t.frames.size > FRAMES) t.frames.removeAt(1).let { File(dir, it).delete() }
+            }
+            if (newPkg || written.isSuccess) updates.changed()
         }
+        written.getOrThrow()
     }
 
     /** The turn of [session] is over (done, quiet, released); [byUser]: the user pressed stop. */
     fun onTurnEnd(session: String, byUser: Boolean = false) {
-        val t = synchronized(this) { open.remove(session) } ?: return
-        t.end = maxOf(t.lastAt, if (Clock.monoMs() - t.lastMonoAt > QUIET_MS) t.lastAt else Clock.wallMs()); t.stoppedByUser = t.stoppedByUser || byUser
-        synchronized(this) { load(); done += t }
+        val t = synchronized(this) {
+            val task = open.remove(session) ?: return
+            task.end = maxOf(task.lastAt, if (Clock.monoMs() - task.lastMonoAt > QUIET_MS) task.lastAt else Clock.wallMs())
+            task.stoppedByUser = task.stoppedByUser || byUser
+            load()
+            done += task
+            updates.changed()
+            task
+        }
         worker.execute {
             synchronized(this) {
                 val d = dir ?: return@execute
@@ -307,7 +339,10 @@ object TaskLog {
                 if (done.size > STEP_PICS_TASKS) done.subList(0, done.size - STEP_PICS_TASKS).forEach { old ->
                     d.listFiles { f -> f.name.startsWith("t${old.id}_s") && f.name.endsWith(".jpg") }?.forEach { it.delete() }
                 }
-                if (drop.isNotEmpty()) done.removeAll(drop.toSet())
+                if (drop.isNotEmpty()) {
+                    done.removeAll(drop.toSet())
+                    updates.changed()
+                }
                 // 1.4.1-beta1: append-only per turn, compacting only when log.jsonl grows past COMPACT_AT lines.
                 val f = File(d, "log.jsonl")
                 if (diskLines + 1 >= COMPACT_AT) {
@@ -320,15 +355,35 @@ object TaskLog {
     }
 
     /** The user pressed stop: the running task of [session] ends as stopped by the user. */
-    fun stoppedByUser(session: String) { synchronized(this) { open[session]?.stoppedByUser = true } }
+    fun stoppedByUser(session: String) = synchronized(this) {
+        val task = open[session] ?: return@synchronized
+        if (!task.stoppedByUser) {
+            task.stoppedByUser = true
+            updates.changed()
+        }
+    }
+
+    internal fun cards(n: Int = KEEP): List<Card> {
+        finishQuietTasks()
+        return synchronized(this) {
+            recentNow(n).map { t ->
+                Card(t.id, t.session, t.start, t.end, t.title, t.pkg, t.commands, t.lastCode,
+                    t.stoppedByUser, t.frames.toList(), t.startedMonoAt)
+            }
+        }
+    }
 
     /** Newest first: running tasks, then finished ones. */
     fun recent(n: Int = KEEP): List<Task> {
+        finishQuietTasks()
+        return recentNow(n)
+    }
+
+    private fun finishQuietTasks() {
         // 1.4.0-beta4: an agent that went away without `done` (or a screen released under it) left its task "running"
         // for ever; the home page then said "last: … running" over a resting screen. Quiet for QUIET_MS = over.
         val now = Clock.monoMs()
         synchronized(this) { open.values.filter { now - it.lastMonoAt > QUIET_MS }.map { it.session } }.forEach { onTurnEnd(it) }
-        return recentNow(n)
     }
 
     private fun recentNow(n: Int): List<Task> = synchronized(this) {

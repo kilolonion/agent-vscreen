@@ -1,5 +1,7 @@
 package com.kilon.agentvscreen.host
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import android.accessibilityservice.AccessibilityService
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +24,9 @@ class VScreenAccessibilityService : AccessibilityService() {
     )
 
     companion object {
+        private val connection = MutableStateFlow(false)
+        internal val connected = connection.asStateFlow()
+
         @Volatile private var instance: VScreenAccessibilityService? = null
         fun getInstance(): VScreenAccessibilityService? = instance
 
@@ -96,9 +101,9 @@ class VScreenAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onServiceConnected() { instance = this; AppLogger.info("A11y", "connected"); com.kilon.agentvscreen.ui.Overlay.rehost() }
-    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; A11yHeal.onLost(applicationContext); com.kilon.agentvscreen.ui.Overlay.rehost(); return super.onUnbind(intent) }
-    override fun onDestroy() { instance = null; super.onDestroy() }
+    override fun onServiceConnected() { instance = this; connection.value = true; AppLogger.info("A11y", "connected"); com.kilon.agentvscreen.ui.Overlay.rehost() }
+    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; connection.value = false; A11yHeal.onLost(applicationContext); com.kilon.agentvscreen.ui.Overlay.rehost(); return super.onUnbind(intent) }
+    override fun onDestroy() { instance = null; connection.value = false; super.onDestroy() }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
         val id = runCatching { displayOf?.invoke(e) as? Int }.getOrNull() ?: -1

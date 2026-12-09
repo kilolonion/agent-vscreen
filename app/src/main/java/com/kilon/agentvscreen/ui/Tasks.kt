@@ -84,11 +84,11 @@ private fun iconBitmap(d: android.graphics.drawable.Drawable): android.graphics.
 }
 
 /** What the user reads as the task's name: the agent's own title, else what happened where. */
-fun taskTitle(t: TaskLog.Task, app: String?): String = t.title
+internal fun taskTitle(t: TaskLog.Card, app: String?): String = t.title
     ?: if (app != null) tr(S.tasks_in, app, t.commands, steps(t.commands)) else tr(S.tasks_steps_done, t.commands, steps(t.commands))
 
 /** How it ended, and whether that is good news. */
-fun taskOutcome(t: TaskLog.Task): Pair<String, Boolean> = when {
+internal fun taskOutcome(t: TaskLog.Card): Pair<String, Boolean> = when {
     t.running -> tr(S.tasks_running) to true
     t.stoppedByUser -> tr(S.tasks_stopped_by_you) to false
     t.lastCode != "OK" -> tr(S.tasks_not_finished) to false
@@ -98,9 +98,18 @@ fun taskOutcome(t: TaskLog.Task): Pair<String, Boolean> = when {
 private val hm = SimpleDateFormat("HH:mm", Locale.ROOT)
 fun hhmm(at: Long): String = hm.format(Date(at))
 
-fun took(t: TaskLog.Task): String {
+internal fun took(t: TaskLog.Card): String {
     val s = ((if (t.running) t.runningMs() else t.end - t.start) / 1000).coerceAtLeast(1)
     return if (s < 60) tr(S.tasks_s, s) else tr(S.tasks_m_s, s / 60, s % 60)
+}
+
+/** Only this moving duration needs a clock tick; idle lists never use a recomposition timer. */
+@Composable
+internal fun taskDuration(t: TaskLog.Card, intervalMs: Long): String {
+    if (!t.running) return took(t)
+    var current by remember(t.id) { mutableStateOf(took(t)) }
+    ObserveUiUpdates(t.id, fallbackMs = intervalMs) { current = took(t) }
+    return current
 }
 
 /** One of a task's small frames, read off the disk once. */
@@ -147,7 +156,7 @@ fun AppBadge(icon: ImageBitmap?, size: Dp = 36.dp) {
 
 /** A task as one row: icon, name, how it ended, and a strip of its frames. */
 @Composable
-fun TaskRow(t: TaskLog.Task, onClick: () -> Unit) {
+internal fun TaskRow(t: TaskLog.Card, onClick: () -> Unit) {
     val (app, icon) = appOf(t.pkg)
     val (word, good) = taskOutcome(t)
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -158,7 +167,7 @@ fun TaskRow(t: TaskLog.Task, onClick: () -> Unit) {
             Text(taskTitle(t, app), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row {
                 Text(word, fontSize = 12.5.sp, color = if (good) Palette.takeover else Palette.stopped)
-                Text(" · " + steps(t.commands) + " · " + took(t) + " · " + hhmm(t.start) + " · " + com.kilon.agentvscreen.api.Agents.nameOfSession(t.session), fontSize = 12.5.sp,
+                Text(" · " + steps(t.commands) + " · " + taskDuration(t, 2_000L) + " · " + hhmm(t.start) + " · " + com.kilon.agentvscreen.api.Agents.nameOfSession(t.session), fontSize = 12.5.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -173,7 +182,7 @@ fun TaskRow(t: TaskLog.Task, onClick: () -> Unit) {
 
 /** A task as a card on the timeline: name, how it ended, four frames. */
 @Composable
-fun TaskCard(t: TaskLog.Task, onClick: () -> Unit) {
+internal fun TaskCard(t: TaskLog.Card, onClick: () -> Unit) {
     val (app, icon) = appOf(t.pkg)
     val (word, good) = taskOutcome(t)
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick), insideMargin = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
@@ -184,7 +193,7 @@ fun TaskCard(t: TaskLog.Task, onClick: () -> Unit) {
                 Text(taskTitle(t, app), fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.scrollIfLong())
                 Row {
                     Text(word, fontSize = 12.5.sp, color = if (good) Palette.takeover else Palette.stopped)
-                    Text(" · " + steps(t.commands) + " · " + took(t) + " · " + com.kilon.agentvscreen.api.Agents.nameOfSession(t.session), fontSize = 12.5.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(" · " + steps(t.commands) + " · " + taskDuration(t, 4_000L) + " · " + com.kilon.agentvscreen.api.Agents.nameOfSession(t.session), fontSize = 12.5.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -205,9 +214,9 @@ fun TaskCard(t: TaskLog.Task, onClick: () -> Unit) {
  */
 @Composable
 fun TaskPage(id: Long) {
-    val record by produceState<Result<TaskLog.Task?>?>(null, id) {
+    val record by produceState<Result<TaskLog.Card?>?>(null, id) {
         value = null
-        value = withContext(Dispatchers.IO) { runCatching { TaskLog.recent().firstOrNull { it.id == id } } }
+        value = withContext(Dispatchers.IO) { runCatching { TaskLog.cards().firstOrNull { it.id == id } } }
     }
     val t = record?.getOrNull()
     if (t == null) {
