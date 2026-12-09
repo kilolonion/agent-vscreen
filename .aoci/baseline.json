@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T04:18:00Z",
-  "updated_at": "2026-12-09T09:36:02Z",
+  "updated_at": "2026-12-09T10:49:17Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -89,9 +89,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "9d339e86c9b285a25a1bea36374f131d629c433984d4ba11a4838b9e74eeb3b7",
-      "size": 193732,
-      "normalized_sha256": "9d339e86c9b285a25a1bea36374f131d629c433984d4ba11a4838b9e74eeb3b7"
+      "sha256": "b1ffb726f7480c612fb5d0c5f0364265d13d2ac5831f13eb9098b889d9452d93",
+      "size": 195985,
+      "normalized_sha256": "b1ffb726f7480c612fb5d0c5f0364265d13d2ac5831f13eb9098b889d9452d93"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -200,9 +200,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/S.kt": {
       "role": "index",
-      "sha256": "1a6e3a9f8f4ed89adad1e23bc163e667565e7d6ab100de65d7f670dd8d20307a",
-      "size": 152731,
-      "normalized_sha256": "1a6e3a9f8f4ed89adad1e23bc163e667565e7d6ab100de65d7f670dd8d20307a"
+      "sha256": "6f3dd1b67db649e0cc73f011b0376bead11aab5740f7adc3edb2661cb917bc28",
+      "size": 152774,
+      "normalized_sha256": "6f3dd1b67db649e0cc73f011b0376bead11aab5740f7adc3edb2661cb917bc28"
     },
     "app/src/main/java/com/kilon/agentvscreen/api/Abilities.kt": {
       "role": "index",
@@ -260,9 +260,21 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/api/EventHub.kt": {
       "role": "index",
-      "sha256": "a89e34d8059765d55ee19b914f9e0524dafcfb9a341a9cd7b9c49e6dda4fa86a",
-      "size": 7085,
-      "normalized_sha256": "a89e34d8059765d55ee19b914f9e0524dafcfb9a341a9cd7b9c49e6dda4fa86a"
+      "sha256": "d9d9d96d30c07217dd3f6d89899e92e60895509588292902f24f01eb42124cb8",
+      "size": 5706,
+      "normalized_sha256": "d9d9d96d30c07217dd3f6d89899e92e60895509588292902f24f01eb42124cb8"
+    },
+    "app/src/main/java/com/kilon/agentvscreen/api/EventJournal.kt": {
+      "role": "index",
+      "sha256": "72a1ec30eb3c03e6dc1d712b78afe6df46deb6ce0c785e1c3f7f9c357702dc98",
+      "size": 8233,
+      "normalized_sha256": "72a1ec30eb3c03e6dc1d712b78afe6df46deb6ce0c785e1c3f7f9c357702dc98"
+    },
+    "app/src/main/java/com/kilon/agentvscreen/api/EventState.kt": {
+      "role": "index",
+      "sha256": "e6efd744776bc628786e0846b91b44bdc5a27ecb1afb9029f43214d170cf333e",
+      "size": 6383,
+      "normalized_sha256": "e6efd744776bc628786e0846b91b44bdc5a27ecb1afb9029f43214d170cf333e"
     },
     "app/src/main/java/com/kilon/agentvscreen/api/HttpAdmission.kt": {
       "role": "index",
@@ -968,9 +980,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/host/HostService.kt": {
       "role": "index",
-      "sha256": "d3dd632a84a192bb7fb5b0bc1fe1b995f75b6347051434a974a25edaed65476e",
-      "size": 24671,
-      "normalized_sha256": "d3dd632a84a192bb7fb5b0bc1fe1b995f75b6347051434a974a25edaed65476e"
+      "sha256": "2fa6b661c74e4906c34cf564533e87b3e3a834d62ab8db2ae5fc9e9077f95fd6",
+      "size": 24742,
+      "normalized_sha256": "2fa6b661c74e4906c34cf564533e87b3e3a834d62ab8db2ae5fc9e9077f95fd6"
     },
     "app/src/main/java/com/kilon/agentvscreen/host/Liveness.kt": {
       "role": "index",
@@ -1454,9 +1466,9 @@
     },
     "app/src/main/resources/i18n/strings.tsv": {
       "role": "index",
-      "sha256": "a9d1c393fdabf2a2748ec323bbbf1b33dedba33c3a74d0dba02f693dbfd6b14f",
-      "size": 532261,
-      "normalized_sha256": "a9d1c393fdabf2a2748ec323bbbf1b33dedba33c3a74d0dba02f693dbfd6b14f"
+      "sha256": "521ad97e113e077becabf18f9f8c1bf7516217ee4f9e7b3f1ad8c1e4072d273e",
+      "size": 532399,
+      "normalized_sha256": "521ad97e113e077becabf18f9f8c1bf7516217ee4f9e7b3f1ad8c1e4072d273e"
     },
     "app/src/test/AndroidManifest.xml": {
       "role": "index",
@@ -1517,6 +1529,18 @@
       "sha256": "8105cbacd083b4451ccfa7637432c79a1b756f691eb05cc0b78fad737a6ef0b4",
       "size": 5204,
       "normalized_sha256": "8105cbacd083b4451ccfa7637432c79a1b756f691eb05cc0b78fad737a6ef0b4"
+    },
+    "app/src/test/java/com/kilon/agentvscreen/api/EventHubDeliveryTest.kt": {
+      "role": "index",
+      "sha256": "2318e254853e693fbf44118f52c6813d97245b10ea601f52c972203ad2d6376a",
+      "size": 4697,
+      "normalized_sha256": "2318e254853e693fbf44118f52c6813d97245b10ea601f52c972203ad2d6376a"
+    },
+    "app/src/test/java/com/kilon/agentvscreen/api/EventJournalTest.kt": {
+      "role": "index",
+      "sha256": "978041e804692f52e9ca6c4630216c7eff742c78ceacec273ae26a8ea4b1b8a6",
+      "size": 11004,
+      "normalized_sha256": "978041e804692f52e9ca6c4630216c7eff742c78ceacec273ae26a8ea4b1b8a6"
     },
     "app/src/test/java/com/kilon/agentvscreen/api/HttpAdmissionTest.kt": {
       "role": "index",
@@ -1670,9 +1694,9 @@
     },
     "app/src/test/java/com/kilon/agentvscreen/cmd/V130Beta17Test.kt": {
       "role": "index",
-      "sha256": "a5cb86dff5e0b6c2c029a20baed2349cbf0d76feb5becf3ed9f59efe0d3c5b6d",
-      "size": 4405,
-      "normalized_sha256": "a5cb86dff5e0b6c2c029a20baed2349cbf0d76feb5becf3ed9f59efe0d3c5b6d"
+      "sha256": "b62a23897d911af7ef92993424044f05599cefac5d697d922525961f816d571e",
+      "size": 4730,
+      "normalized_sha256": "b62a23897d911af7ef92993424044f05599cefac5d697d922525961f816d571e"
     },
     "app/src/test/java/com/kilon/agentvscreen/cmd/V130Beta18ScriptTest.kt": {
       "role": "index",
@@ -1862,15 +1886,15 @@
     },
     "app/src/test/java/com/kilon/agentvscreen/cmd/V200Beta1Test.kt": {
       "role": "index",
-      "sha256": "fed045a95be0b70580eb72acf2710416211b16ad1b1e83de54ccebd1848ef6a3",
-      "size": 10813,
-      "normalized_sha256": "fed045a95be0b70580eb72acf2710416211b16ad1b1e83de54ccebd1848ef6a3"
+      "sha256": "4a78d450a41d0fea2e404f4ff3b9947d12adfb380ec16df1abea38e31a2b0e24",
+      "size": 10754,
+      "normalized_sha256": "4a78d450a41d0fea2e404f4ff3b9947d12adfb380ec16df1abea38e31a2b0e24"
     },
     "app/src/test/java/com/kilon/agentvscreen/cmd/V200Beta2Test.kt": {
       "role": "index",
-      "sha256": "7354f7699a64a2e49873d635461cfe46a8478bbd4cafb3caa53042c2bef9149d",
-      "size": 53902,
-      "normalized_sha256": "7354f7699a64a2e49873d635461cfe46a8478bbd4cafb3caa53042c2bef9149d"
+      "sha256": "26dfc4f20512cf029f13a3e5a4a95769c18be816b12610b25a75341ccdc091fd",
+      "size": 53843,
+      "normalized_sha256": "26dfc4f20512cf029f13a3e5a4a95769c18be816b12610b25a75341ccdc091fd"
     },
     "app/src/test/java/com/kilon/agentvscreen/cmd/V200Beta3Test.kt": {
       "role": "index",

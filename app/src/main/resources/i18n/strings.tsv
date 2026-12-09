@@ -619,6 +619,7 @@ detector_not_on	ui	未开启	Not on	オフ
 detector_unavailable	ui	不可用	Unavailable	利用不可
 event_hub_and_broadcast_to	agent	，并广播给 {0}	 and broadcast to {0}
 event_hub_queued_for_session_collect_with	agent	已放进会话 {0} 的事件队列（vscreen events 取）	Queued for session {0} (collect with vscreen events)
+event_hub_unavailable	ui	事件存储暂不可用。	Event storage is unavailable.	イベントの保存領域を利用できません。
 fullscreen_activity_background_screen	ui	后台副屏	Background screen	バックグラウンド画面
 fullscreen_activity_background_screen_closed_cannot_record	ui	副屏已关闭，无法重新录制	Background screen closed; cannot record again	バックグラウンド画面が閉じているため再記録できません
 fullscreen_activity_close_screen	ui	关闭副屏	Close screen	画面を閉じる
