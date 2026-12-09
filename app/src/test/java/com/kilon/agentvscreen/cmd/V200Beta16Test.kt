@@ -759,9 +759,10 @@ class V200Beta16Test {
 
         // CLI asset (`vscreen.sh`) reads install token before find_port, persists normalized base URL, and rescans on wake.
         val script = ctx.assets.open("cli/vscreen.sh").bufferedReader().use { it.readText() }
-        val tokIdx = script.indexOf("if [ \"\$1\" = \"install\" ] && [ -n \"\$2\" ]; then TOKEN=\"\$2\"; fi")
-        val findIdx = script.indexOf("if [ \"\$1\" = \"install\" ]; then find_port all; else find_port; fi")
-        assertTrue("vscreen.sh must load install token before running find_port", tokIdx in 1 until findIdx)
+        // install: the token (given or exchanged) is loaded, then the port span is scanned from the saved base URL.
+        val tokIdx = script.indexOf("TOKEN=\"\$tok\"; key_for_token")
+        val findIdx = script.indexOf("URL=\"\$BASE_URL\"; find_port all", tokIdx.coerceAtLeast(0))
+        assertTrue("vscreen.sh must load install token before running find_port", tokIdx > 0 && findIdx > tokIdx)
         assertTrue("vscreen.sh must persist SAVE_URL rather than shifted URL", script.contains("printf 'VSCREEN_URL=%s\\nVSCREEN_TOKEN=%s\\n' \"\$SAVE_URL\" \"\$tok\""))
         assertTrue("vscreen.sh wake-up loop must rescan shifted ports", script.contains("URL=\"\$BASE_URL\"; find_port all; alive"))
     }
