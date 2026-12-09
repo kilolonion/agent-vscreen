@@ -15,6 +15,12 @@ internal class EventState(private val capacity: Int) {
     var seq = 0L
         private set
 
+    /** Only for a fresh, empty store: continue numbering after [n]. */
+    fun seedSeq(n: Long) {
+        require(queues.isEmpty() && replays.isEmpty() && handed.isEmpty() && n >= 0L)
+        seq = maxOf(seq, n)
+    }
+
     fun pending(session: String) = (replays[session]?.size ?: 0) + (queues[session]?.size ?: 0)
     fun hasHanded(session: String) = session in handed
     fun previous(session: String) = handed[session]?.rows.orEmpty().map { JSONObject(it.toString()) }

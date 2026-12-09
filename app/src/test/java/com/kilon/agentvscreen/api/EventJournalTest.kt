@@ -236,4 +236,18 @@ class EventJournalTest {
         assertFalse(staging.exists())
         assertTrue(hand(open(dir)).isEmpty())
     }
+
+    @Test(timeout = 20_000L) fun quarantineKeepsTheThreeNewestFoldersAndReportsTheHighestSeq() {
+        val dir = tmp.newFolder()
+        for (i in 1..5) {
+            val j = open(dir)
+            post(j, "a$i")
+            assertEquals(1L, EventJournal.quarantine(dir, at + i))
+            assertTrue(dir.listFiles { f -> f.name.startsWith("events.") }.isNullOrEmpty())
+        }
+        val kept = File(dir, EventJournal.QUARANTINE).listFiles().orEmpty().map { it.name }.sorted()
+        assertEquals(listOf((at + 3).toString(), (at + 4).toString(), (at + 5).toString()), kept)
+        val fresh = EventJournal(dir, 50) { _, e -> throw e }.also { it.open(at, ttl, seqFloor = 9L) }
+        assertEquals(10L, fresh.state.post("s", "keep", "n", "t", at).getJSONObject("event").getLong("seq"))
+    }
 }

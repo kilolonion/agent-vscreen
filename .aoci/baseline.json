@@ -89,9 +89,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "3eb1402c7a6794bcb28cf6f066ecbe92df7ccb5fa259529862f58ba250af0d8c",
-      "size": 202689,
-      "normalized_sha256": "3eb1402c7a6794bcb28cf6f066ecbe92df7ccb5fa259529862f58ba250af0d8c"
+      "sha256": "666e7276670e7a20733f7cb74e548a8b5e14796d826b9068e681eb77d3dfb08b",
+      "size": 203337,
+      "normalized_sha256": "666e7276670e7a20733f7cb74e548a8b5e14796d826b9068e681eb77d3dfb08b"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -260,21 +260,21 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/api/EventHub.kt": {
       "role": "index",
-      "sha256": "d9d9d96d30c07217dd3f6d89899e92e60895509588292902f24f01eb42124cb8",
-      "size": 5706,
-      "normalized_sha256": "d9d9d96d30c07217dd3f6d89899e92e60895509588292902f24f01eb42124cb8"
+      "sha256": "318e49734e4f6605bf3d0426dcbe28396a3c510c8824b1843b87e7b07cf6bd9d",
+      "size": 6803,
+      "normalized_sha256": "318e49734e4f6605bf3d0426dcbe28396a3c510c8824b1843b87e7b07cf6bd9d"
     },
     "app/src/main/java/com/kilon/agentvscreen/api/EventJournal.kt": {
       "role": "index",
-      "sha256": "72a1ec30eb3c03e6dc1d712b78afe6df46deb6ce0c785e1c3f7f9c357702dc98",
-      "size": 8233,
-      "normalized_sha256": "72a1ec30eb3c03e6dc1d712b78afe6df46deb6ce0c785e1c3f7f9c357702dc98"
+      "sha256": "3bfe173eb3f9885c65857fa4f978f7109d765f554dbae87bf4e0670d2685b5b2",
+      "size": 10252,
+      "normalized_sha256": "3bfe173eb3f9885c65857fa4f978f7109d765f554dbae87bf4e0670d2685b5b2"
     },
     "app/src/main/java/com/kilon/agentvscreen/api/EventState.kt": {
       "role": "index",
-      "sha256": "e6efd744776bc628786e0846b91b44bdc5a27ecb1afb9029f43214d170cf333e",
-      "size": 6383,
-      "normalized_sha256": "e6efd744776bc628786e0846b91b44bdc5a27ecb1afb9029f43214d170cf333e"
+      "sha256": "a5cc51fde1ffc4a5811011fc4a1cbc2b1b684f668e3d2afc36b30969749175d5",
+      "size": 6603,
+      "normalized_sha256": "a5cc51fde1ffc4a5811011fc4a1cbc2b1b684f668e3d2afc36b30969749175d5"
     },
     "app/src/main/java/com/kilon/agentvscreen/api/HttpAdmission.kt": {
       "role": "index",
@@ -1538,9 +1538,15 @@
     },
     "app/src/test/java/com/kilon/agentvscreen/api/EventJournalTest.kt": {
       "role": "index",
-      "sha256": "978041e804692f52e9ca6c4630216c7eff742c78ceacec273ae26a8ea4b1b8a6",
-      "size": 11004,
-      "normalized_sha256": "978041e804692f52e9ca6c4630216c7eff742c78ceacec273ae26a8ea4b1b8a6"
+      "sha256": "44ff449b09855662cc7e75ebe80ba95ef5340f930c2e105d4754e96860942548",
+      "size": 11805,
+      "normalized_sha256": "44ff449b09855662cc7e75ebe80ba95ef5340f930c2e105d4754e96860942548"
+    },
+    "app/src/test/java/com/kilon/agentvscreen/api/EventStoreRecoveryTest.kt": {
+      "role": "index",
+      "sha256": "c4e6e7f4c35a9fd6e63d2ff9d78dcb8069d89069f319a636207ec374d28612f6",
+      "size": 5114,
+      "normalized_sha256": "c4e6e7f4c35a9fd6e63d2ff9d78dcb8069d89069f319a636207ec374d28612f6"
     },
     "app/src/test/java/com/kilon/agentvscreen/api/HttpAdmissionTest.kt": {
       "role": "index",

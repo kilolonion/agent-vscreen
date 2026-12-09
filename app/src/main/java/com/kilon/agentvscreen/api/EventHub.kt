@@ -32,20 +32,33 @@ object EventHub {
     private val arrived = lock.newCondition()
     internal const val REDELIVER_MS = 10 * 60_000L
     private var journal: EventJournal? = null
+    private var dir: File? = null
     private var failed = false
 
     fun init(ctx: Context) = lock.withLock {
-        val dir = File(ctx.filesDir, "vscreen")
-        if (journal?.dir == dir) return@withLock
-        journal = null
-        try {
-            journal = EventJournal(dir, MAX, ::report).also { it.open(Clock.wallMs(), REDELIVER_MS) }
-            failed = false
-        } catch (e: Exception) {
-            failed = true
-            report("events-read", e)
-        }
+        val d = File(ctx.filesDir, "vscreen")
+        if (journal?.dir == d) return@withLock
+        dir = d
+        journal = openOrReset(d)
+        failed = journal == null
         arrived.signalAll()
+    }
+
+    /**
+     * Opens the store; if it cannot be read (damaged checkpoint or journal, a legacy file that breaks the format's
+     * rules), its files are moved to a quarantine folder and an empty store starts, numbering past the old events.
+     * Before, one unreadable file made `events` fail until the app's data was cleared. Only a failed reset (e.g. the
+     * disk is read-only) leaves events unavailable, and the next call tries again.
+     */
+    private fun openOrReset(d: File): EventJournal? {
+        val cause = try {
+            return EventJournal(d, MAX, ::report).also { it.open(Clock.wallMs(), REDELIVER_MS) }
+        } catch (e: Exception) { report("events-read", e); e }
+        return try {
+            val floor = EventJournal.quarantine(d, Clock.wallMs())
+            report("events_store_reset", cause)
+            EventJournal(d, MAX, ::report).also { it.open(Clock.wallMs(), REDELIVER_MS, seqFloor = floor) }
+        } catch (e: Exception) { report("events-reset", e); null }
     }
 
     // A parser or filesystem exception may contain event text or a local path. Do not copy it into diagnostics.
@@ -53,11 +66,14 @@ object EventHub {
 
     private fun unavailable() = IOException(tr(S.event_hub_unavailable))
 
+    /** The open store. A store left uncertain by a failed write is reopened from disk (or reset) on the next call. */
     private fun readable(): EventJournal? {
-        if (failed) throw unavailable()
-        val store = journal ?: return null
-        try { store.checkHealthy() } catch (_: IOException) { throw unavailable() }
-        return store
+        journal?.let { store -> if (runCatching { store.checkHealthy() }.isSuccess) return store }
+        if (journal == null && !failed) return null
+        val d = dir ?: throw unavailable()
+        journal = openOrReset(d)
+        failed = journal == null
+        return journal ?: throw unavailable()
     }
 
     private fun append(store: EventJournal, op: JSONObject) {
@@ -122,5 +138,5 @@ object EventHub {
 
     fun pending(session: String): Int = lock.withLock { journal?.state?.pending(session) ?: 0 }
 
-    internal fun resetForTest() = lock.withLock { journal = null; failed = false; arrived.signalAll() }
+    internal fun resetForTest() = lock.withLock { journal = null; dir = null; failed = false; arrived.signalAll() }
 }
