@@ -217,14 +217,18 @@ object Readiness {
         SERVICE(S.connection_status_open_service),
         THERMAL(S.connection_status_open_thermal),
         PORT(S.connection_status_open_port),
-        PORT_HELP(S.connection_status_open_port_help),
         ADD_AGENT(S.connection_status_add_agent),
         PAIRING(S.connection_status_open_pairing),
         PRIVILEGE(S.connection_status_open_privilege),
-        SCREEN_HELP(S.connection_status_open_screen_help),
     }
 
-    internal data class Step(val title: Int, val status: Int, val next: Next? = null)
+    /**
+     * How a row reads on the connect page. Only [PROBLEM] rows are shown there; the rest fold into one summary line
+     * and live on the status page. [IDLE] is a state that needs nothing (not checked yet, screen opens on demand).
+     */
+    internal enum class Level { OK, IDLE, WAITING, PROBLEM }
+
+    internal data class Step(val title: Int, val status: Int, val level: Level, val next: Next? = null)
     internal enum class Port { NOT_BOUND, LISTENING }
     internal enum class Capture { NO_DISPLAY, WAITING, AVAILABLE }
     internal data class ConnectionFacts(
@@ -241,43 +245,55 @@ object Readiness {
     internal fun steps(f: ConnectionFacts): List<Step> {
         val hot = "thermal_stop" in f.passive.blocking
         val off = "service_off" in f.passive.blocking
+        val ok = Level.OK
+        val bad = Level.PROBLEM
         val service = when {
-            hot -> Step(S.connection_status_service, S.connection_status_thermal, Next.THERMAL)
-            off -> Step(S.connection_status_service, S.connection_status_off, Next.SERVICE)
-            f.foregroundAlive -> Step(S.connection_status_service, S.connection_status_running)
-            f.onDemand && f.port != Port.NOT_BOUND -> Step(S.connection_status_service, S.connection_status_standby)
-            else -> Step(S.connection_status_service, S.connection_status_not_running, Next.SERVICE)
+            hot -> Step(S.connection_status_service, S.connection_status_thermal, bad, Next.THERMAL)
+            off -> Step(S.connection_status_service, S.connection_status_off, bad, Next.SERVICE)
+            f.foregroundAlive -> Step(S.connection_status_service, S.connection_status_running, ok)
+            f.onDemand && f.port != Port.NOT_BOUND -> Step(S.connection_status_service, S.connection_status_standby, ok)
+            else -> Step(S.connection_status_service, S.connection_status_not_running, bad, Next.SERVICE)
         }
         val port = when {
-            off || hot -> Step(S.connection_status_port, S.connection_status_port_not_checked)
-            f.port == Port.LISTENING -> Step(S.connection_status_port, S.connection_status_local_listener, Next.PORT_HELP)
-            else -> Step(S.connection_status_port, S.connection_status_not_listening, Next.PORT)
+            off || hot -> Step(S.connection_status_port, S.connection_status_not_checked, Level.IDLE)
+            f.port == Port.LISTENING -> Step(S.connection_status_port, S.connection_status_local_listener, ok)
+            else -> Step(S.connection_status_port, S.connection_status_not_listening, bad, Next.PORT)
         }
         val pairing = when (f.pairing) {
-            Pairing.NONE -> Step(S.connection_status_pairing, S.connection_status_not_paired, Next.ADD_AGENT)
-            Pairing.PENDING -> Step(S.connection_status_pairing, S.connection_status_code_pending, Next.PAIRING)
-            Pairing.ISSUED -> Step(S.connection_status_pairing, S.connection_status_token_issued, Next.PAIRING)
-            Pairing.CONFIRMED -> Step(S.connection_status_pairing, S.connection_status_auth_seen)
+            Pairing.NONE -> Step(S.connection_status_pairing, S.connection_status_not_paired, Level.WAITING, Next.ADD_AGENT)
+            Pairing.PENDING -> Step(S.connection_status_pairing, S.connection_status_code_pending, Level.WAITING, Next.PAIRING)
+            Pairing.ISSUED -> Step(S.connection_status_pairing, S.connection_status_token_issued, Level.WAITING, Next.PAIRING)
+            Pairing.CONFIRMED -> Step(S.connection_status_pairing, S.connection_status_auth_seen, ok)
         }
         val privilege = when {
-            f.rootSleeping -> Step(S.connection_status_privilege, S.connection_status_root_standby)
-            "no_privilege" !in f.passive.blocking -> Step(S.connection_status_privilege, S.connection_status_privilege_ready)
+            f.rootSleeping -> Step(S.connection_status_privilege, S.connection_status_root_standby, ok)
+            "no_privilege" !in f.passive.blocking -> Step(S.connection_status_privilege, S.connection_status_privilege_ready, ok)
             else -> Step(S.connection_status_privilege, when (f.privilege) {
                 "NOT_INSTALLED" -> S.connection_status_provider_missing
                 "NOT_RUNNING" -> S.connection_status_provider_stopped
                 "NOT_AUTHORIZED" -> S.connection_status_permission_missing
                 else -> S.connection_status_privilege_failed
-            }, Next.PRIVILEGE)
+            }, bad, Next.PRIVILEGE)
         }
         val screen = when {
-            "user_stopped" in f.passive.blocking -> Step(S.connection_status_screen, S.connection_status_agent_stopped, Next.SERVICE)
+            "user_stopped" in f.passive.blocking -> Step(S.connection_status_screen, S.connection_status_agent_stopped, bad, Next.SERVICE)
             !f.passive.ready || f.port != Port.LISTENING || f.pairing != Pairing.CONFIRMED ->
-                Step(S.connection_status_screen, S.connection_status_screen_not_checked)
-            f.capture == Capture.AVAILABLE -> Step(S.connection_status_screen, S.connection_status_frame_seen)
-            f.capture == Capture.WAITING -> Step(S.connection_status_screen, S.connection_status_no_frame, Next.SCREEN_HELP)
-            else -> Step(S.connection_status_screen, S.connection_status_no_display, Next.SCREEN_HELP)
+                Step(S.connection_status_screen, S.connection_status_not_checked, Level.IDLE)
+            f.capture == Capture.AVAILABLE -> Step(S.connection_status_screen, S.connection_status_frame_seen, ok)
+            f.capture == Capture.WAITING -> Step(S.connection_status_screen, S.connection_status_no_frame, Level.IDLE)
+            else -> Step(S.connection_status_screen, S.connection_status_no_display, Level.IDLE)
         }
-        return listOf(Step(S.connection_status_app, S.connection_status_installed), service, port, pairing, privilege, screen)
+        return listOf(service, port, pairing, privilege, screen)
+    }
+
+    /** The one line the connect page shows for all of [steps]: the problems count, else waiting for an agent, else normal. */
+    internal fun summary(steps: List<Step>): Pair<Level, Int> {
+        val problems = steps.count { it.level == Level.PROBLEM }
+        return when {
+            problems > 0 -> Level.PROBLEM to problems
+            steps.any { it.level == Level.WAITING } -> Level.WAITING to 0
+            else -> Level.OK to 0
+        }
     }
 
     /** Observes the registered listener and an existing frame timestamp. Never opens a socket or reads pixels. */
@@ -304,7 +320,7 @@ object Readiness {
         return DiagSection(
             "connection_setup", tr(S.connection_status_title),
             full = steps.joinToString("\n") { tr(S.connection_status_line, tr(it.title), tr(it.status)) },
-            brief = steps.filter { it.next != null }.joinToString("\n") { tr(S.connection_status_line, tr(it.title), tr(it.status)) }
+            brief = steps.filter { it.level == Level.PROBLEM || it.level == Level.WAITING }.joinToString("\n") { tr(S.connection_status_line, tr(it.title), tr(it.status)) }
                 .ifEmpty { null },
             topics = setOf(FeedbackTopic.CONNECT),
         )

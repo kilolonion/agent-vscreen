@@ -15,35 +15,35 @@ class ConnectionChecklistTest {
     )
 
     private fun row(facts: R.ConnectionFacts, title: Int) = R.steps(facts).single { it.title == title }
-    private fun check(facts: R.ConnectionFacts, title: Int, status: Int, cta: R.Next?) =
-        assertEquals(R.Step(title, status, cta), row(facts, title))
+    private fun check(facts: R.ConnectionFacts, title: Int, status: Int, level: R.Level, cta: R.Next?) =
+        assertEquals(R.Step(title, status, level, cta), row(facts, title))
 
-    @Test fun checksAreOrderedAndOnlyActualSuccessMarksReady() {
+    @Test fun checksAreOrderedAndAHealthyPhoneNeedsNothing() {
         assertEquals(
-            listOf(S.connection_status_app, S.connection_status_service, S.connection_status_port,
+            listOf(S.connection_status_service, S.connection_status_port,
                 S.connection_status_pairing, S.connection_status_privilege, S.connection_status_screen),
             R.steps(good).map { it.title },
         )
-        assertEquals(S.connection_status_installed, row(good, S.connection_status_app).status)
         assertEquals(S.connection_status_local_listener, row(good, S.connection_status_port).status)
         assertEquals(S.connection_status_frame_seen, row(good, S.connection_status_screen).status)
-        assertEquals(R.Next.PORT_HELP, row(good, S.connection_status_port).next)
-        R.steps(good).filterNot { it.title == S.connection_status_port }.forEach { assertNull(it.next) }
+        R.steps(good).forEach { assertEquals(R.Level.OK, it.level); assertNull(it.next) }
+        assertEquals(R.Level.OK to 0, R.summary(R.steps(good)))
     }
 
     @Test fun startupPortAndThermalFailuresChooseTheirOwnEntry() {
+        val bad = R.Level.PROBLEM
         check(good.copy(foregroundAlive = false, port = R.Port.NOT_BOUND), S.connection_status_service,
-            S.connection_status_not_running, R.Next.SERVICE)
+            S.connection_status_not_running, bad, R.Next.SERVICE)
         check(good.copy(foregroundAlive = false, onDemand = true), S.connection_status_service,
-            S.connection_status_standby, null)
+            S.connection_status_standby, R.Level.OK, null)
         check(good.copy(passive = R.Passive(listOf("service_off"))), S.connection_status_service,
-            S.connection_status_off, R.Next.SERVICE)
+            S.connection_status_off, bad, R.Next.SERVICE)
         check(good.copy(passive = R.Passive(listOf("thermal_stop"))), S.connection_status_service,
-            S.connection_status_thermal, R.Next.THERMAL)
+            S.connection_status_thermal, bad, R.Next.THERMAL)
         check(good.copy(port = R.Port.NOT_BOUND), S.connection_status_port,
-            S.connection_status_not_listening, R.Next.PORT)
+            S.connection_status_not_listening, bad, R.Next.PORT)
         check(good.copy(passive = R.Passive(listOf("service_off"))), S.connection_status_port,
-            S.connection_status_port_not_checked, null)
+            S.connection_status_not_checked, R.Level.IDLE, null)
     }
 
     @Test fun pairingPrivilegeAndScreenFailuresUseSpecificKeys() {
@@ -53,8 +53,9 @@ class ConnectionChecklistTest {
             Triple(R.Pairing.ISSUED, S.connection_status_token_issued, R.Next.PAIRING),
         )) {
             val f = good.copy(pairing = pair)
-            check(f, S.connection_status_pairing, key, action)
-            check(f, S.connection_status_screen, S.connection_status_screen_not_checked, null)
+            check(f, S.connection_status_pairing, key, R.Level.WAITING, action)
+            check(f, S.connection_status_screen, S.connection_status_not_checked, R.Level.IDLE, null)
+            assertEquals(R.Level.WAITING to 0, R.summary(R.steps(f)))
         }
         for ((state, key) in listOf(
             "NOT_INSTALLED" to S.connection_status_provider_missing,
@@ -63,16 +64,27 @@ class ConnectionChecklistTest {
             "unexpected" to S.connection_status_privilege_failed,
         )) {
             val f = good.copy(passive = R.Passive(listOf("no_privilege")), privilege = state)
-            check(f, S.connection_status_privilege, key, R.Next.PRIVILEGE)
-            check(f, S.connection_status_screen, S.connection_status_screen_not_checked, null)
+            check(f, S.connection_status_privilege, key, R.Level.PROBLEM, R.Next.PRIVILEGE)
+            check(f, S.connection_status_screen, S.connection_status_not_checked, R.Level.IDLE, null)
+            assertEquals(R.Level.PROBLEM to 1, R.summary(R.steps(f)))
         }
-        check(good.copy(rootSleeping = true), S.connection_status_privilege, S.connection_status_root_standby, null)
+        check(good.copy(rootSleeping = true), S.connection_status_privilege, S.connection_status_root_standby, R.Level.OK, null)
         check(good.copy(passive = R.Passive(listOf("user_stopped"))), S.connection_status_screen,
-            S.connection_status_agent_stopped, R.Next.SERVICE)
+            S.connection_status_agent_stopped, R.Level.PROBLEM, R.Next.SERVICE)
+        // A closed or idle screen is how on-demand mode looks, not something to fix.
         check(good.copy(capture = R.Capture.NO_DISPLAY), S.connection_status_screen,
-            S.connection_status_no_display, R.Next.SCREEN_HELP)
+            S.connection_status_no_display, R.Level.IDLE, null)
         check(good.copy(capture = R.Capture.WAITING), S.connection_status_screen,
-            S.connection_status_no_frame, R.Next.SCREEN_HELP)
+            S.connection_status_no_frame, R.Level.IDLE, null)
+        assertEquals(R.Level.OK to 0, R.summary(R.steps(good.copy(capture = R.Capture.NO_DISPLAY))))
+    }
+
+    @Test fun summaryCountsEveryProblemAboveWaiting() {
+        val f = good.copy(passive = R.Passive(listOf("thermal_stop")), port = R.Port.NOT_BOUND, pairing = R.Pairing.NONE)
+        assertEquals(R.Level.PROBLEM to 1, R.summary(R.steps(f)))
+        val g = good.copy(port = R.Port.NOT_BOUND, pairing = R.Pairing.ISSUED,
+            passive = R.Passive(listOf("no_privilege")), privilege = "NOT_RUNNING")
+        assertEquals(R.Level.PROBLEM to 2, R.summary(R.steps(g)))
     }
 
     @Test fun credentialsAreNotAConnectionAndExpiredRevokedAndPublicRecordsDoNotCount() {

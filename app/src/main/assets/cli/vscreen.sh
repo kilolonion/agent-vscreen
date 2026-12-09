@@ -221,7 +221,7 @@ connect_text() {
     cli_connect_unavailable) printf '%s\n' '«服务器已响应，但无法确认授权或就绪状态。|The server responded, but authorization and readiness could not be confirmed.»' ;;
     cli_connect_unreachable) printf '%s\n' '«无法连接手机，未检查授权。请检查服务、地址和端口。|The phone could not be reached. Authorization was not checked; check the service, address, and port.»' ;;
     cli_connect_unsigned) printf '%s\n' '«服务器已接受令牌，但未验证响应签名。|The server accepted the token, but the response was not verified by signature.»' ;;
-    cli_connect_user_stopped) printf '%s\n' '«用户已暂停代理。请在手机上检查代理状态。|The user stopped the agent. Check its status on the phone.»' ;;
+    cli_connect_user_stopped) printf '%s\n' '«agent 已被用户停止，请在手机上查看。|The user stopped the agent. Check it on the phone.»' ;;
     cli_connect_verification_no_write) printf '%s\n' '«严格安装验证未通过，未替换现有文件。|Strict installation verification failed. Existing files were not replaced.»' ;;
   esac
 }
