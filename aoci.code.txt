@@ -585,3 +585,29 @@ strings.py[XL7S]: F:由单源TSV生成Kotlin键与CLI文本段，检查排序、
 
 ===/<repository>/docs/operations/===
 http-capacity.md[SN6T]: F:面向接入方的HTTP容量、短控制预留、认证会话长等待份额、SSE占用及繁忙重试指南 | R:code:app/src/main/java/com/kilon/agentvscreen/api/HttpAdmission.kt,code:app/src/main/java/com/kilon/agentvscreen/api/ApiServer.kt | A:- | S:预留只在收完请求后生效，不是全链路延迟承诺；在相同请求ID下重试，前序成功命令不回放
+
+===/<repository>/torture/gesture-probe/===
+.gitignore[FV2T]: F:屏蔽独立触摸观测应用的Gradle工作目录、构建产物和本机SDK路径配置 | R:code:torture/gesture-probe/build.gradle.kts | A:- | S:-
+README.md[SQ5T]: F:说明独立触摸观测试验应用的构建与真机控制步骤，用相同页面的选项变化、触摸和控件回调分别核对 | R:code:torture/gesture-probe/build.gradle.kts,code:torture/gesture-probe/src/main/java/com/kilon/avstorture/gestureprobe/GestureProbeActivity.java | A:- | S:只在授权的测试设备及本应用内观察，不从像素、按钮涟漪或调用回执推断其他应用收到了手势。
+build.gradle.kts[FV4T]: F:将JDK 21框架视图应用编译成独立的触摸观测APK，使用自己的包标识和Android版本范围 | R:code:torture/gesture-probe/settings.gradle.kts,code:torture/gesture-probe/src/main/AndroidManifest.xml | A:- | S:不作为主工程子模块或主APK依赖，不需要附加的Android库。
+run-jvm-tests.sh[XQ4T]: F:用Java 21工具编译和运行独立观测器的纯JVM检查，必要时由显式指定的ECJ进行编译 | R:code:torture/gesture-probe/jvm-test/TouchTraceCheck.java,code:torture/gesture-probe/src/main/java/com/kilon/avstorture/gestureprobe/TouchTrace.java | A:- | S:临时编译目录退出自动清理，不需要Android SDK，也不构建APK。
+settings.gradle.kts[FV3T]: F:为独立观测APK建立Gradle根，统一插件和依赖仓库声明 | R:code:torture/gesture-probe/build.gradle.kts | A:- | S:单独指定此构建根；主工程无需加入测试应用模块。
+
+===/<repository>/torture/gesture-probe/jvm-test/===
+TouchTraceCheck.java[TQ4T]: F:在桌面JVM验证静止长按时长、被节流的移动与历史采样、有界快照以及重置 | R:code:torture/gesture-probe/src/main/java/com/kilon/avstorture/gestureprobe/TouchTrace.java,code:torture/gesture-probe/run-jvm-tests.sh | A:main | S:仅检查纯记录器，不声称经过Android触摸分发或设备验证。
+
+===/<repository>/torture/gesture-probe/src/main/===
+AndroidManifest.xml[FG4T]: F:声明可手动启动的触摸观测页面和独立应用标签，不启用备份 | R:code:torture/gesture-probe/src/main/java/com/kilon/avstorture/gestureprobe/GestureProbeActivity.java | A:GestureProbeActivity | S:不声明网络、无障碍或注入入口；只记录本应用正常收到的触摸。
+
+===/<repository>/torture/gesture-probe/src/main/java/com/kilon/avstorture/gestureprobe/===
+GestureProbeActivity.java[TU6M]: F:在独立试验页对照系统长按回调、选项卡实际切换、惯性列表状态与应用收到的触摸序列 | R:code:torture/gesture-probe/src/main/java/com/kilon/avstorture/gestureprobe/TouchTrace.java,code:torture/gesture-probe/src/main/res/values/strings.xml | A:onCreate,dispatchTouchEvent | S:旁路观测后仍正常分发事件，不以收到DOWN证明手势完成。可冻结读数以减少视觉变化干扰，记录保留实际回调与触摸次序。
+TouchTrace.java[TQ5T]: F:维护本窗口最近的触摸记录，计算主指时长、各轴最大位移、触点距离和移动采样计数 | R:code:torture/gesture-probe/src/main/java/com/kilon/avstorture/gestureprobe/GestureProbeActivity.java | A:start,observe,move,append,end,Summary | S:移动文本采样不删去历史点参与最大位移统计；只在内存保留最近32条，不改变安卓手势派发。
+
+===/<repository>/torture/gesture-probe/src/main/res/values-ja/===
+strings.xml[FL3T]: F:日语触摸观测界面、回调、计数器和触摸序列摘要的文本 | R:code:torture/gesture-probe/src/main/res/values/strings.xml | A:- | S:具名参数索引与默认资源一致。
+
+===/<repository>/torture/gesture-probe/src/main/res/values-zh-rCN/===
+strings.xml[FL3T]: F:简体中文触摸观测界面、回调、计数器和触摸序列摘要的文本 | R:code:torture/gesture-probe/src/main/res/values/strings.xml | A:- | S:具名参数索引与默认资源一致。
+
+===/<repository>/torture/gesture-probe/src/main/res/values/===
+strings.xml[FL4T]: F:独立观测APK的默认文本与触摸、回调、列表状态及序列摘要的格式占位符 | R:code:torture/gesture-probe/src/main/java/com/kilon/avstorture/gestureprobe/GestureProbeActivity.java | A:- | S:时间、触点与滑移参数应与简中和日语资源键保持同一索引和类型。

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="probe_name">ジェスチャー計測</string>
+    <string name="reset">リセット</string>
+    <string name="trace_freeze">記録表示を固定</string>
+    <string name="config">システム長押し %1$d ms · 移動許容 %2$d px</string>
+    <string name="press_target">長押しエリア</string>
+    <string name="overview">概要</string>
+    <string name="suggestions">おすすめ</string>
+    <string name="shown_overview">表示中のページ：概要 (A)</string>
+    <string name="shown_suggestions">表示中のページ：おすすめ (B)</string>
+    <string name="counts">タップ %1$d · 長押し %2$d · タブ切替 %3$d</string>
+    <string name="scroll_list">慣性スクロール一覧</string>
+    <string name="row">一覧項目 %1$d</string>
+    <string name="scroll_fling">フリング</string>
+    <string name="scroll_touch">ドラッグ</string>
+    <string name="scroll_idle">停止</string>
+    <string name="scrolled">%1$d · 一覧：%2$s · 先頭 %3$d</string>
+    <string name="log_hint">接触記録：最大 32 件、新しい順</string>
+    <string name="click_callback">タップのコールバック</string>
+    <string name="hold_callback">長押しのコールバック</string>
+    <string name="tab_callback">%1$d · タブ：%2$s · %3$s</string>
+    <string name="unchanged">選択は同じ</string>
+    <string name="switched">選択が変わった</string>
+    <string name="reset_callback">計測をリセット</string>
+    <string name="callback">%1$d · コールバック：%2$s</string>
+    <string name="other">その他の領域</string>
+    <string name="raw_event">%1$s · %9$s\n開始 %2$d · イベント %3$d · 到着差 %4$d ms · 指 %5$d/%6$d · (%7$.1f, %8$.1f)</string>
+    <string name="sequence_summary">%1$d ms · 最大 %2$.1f px (横 %3$.1f / 縦 %4$.1f) · MOVE %5$d、履歴 %6$d</string>
+</resources>

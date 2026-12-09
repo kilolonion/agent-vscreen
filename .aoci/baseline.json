@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T04:18:00Z",
-  "updated_at": "2026-12-09T10:53:12Z",
+  "updated_at": "2026-12-09T10:53:31Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -89,9 +89,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "4d704b88f381a09a4f9af378eb33ee4db1908905213f0dd345ec3138c7f3f9da",
-      "size": 198325,
-      "normalized_sha256": "4d704b88f381a09a4f9af378eb33ee4db1908905213f0dd345ec3138c7f3f9da"
+      "sha256": "3eb1402c7a6794bcb28cf6f066ecbe92df7ccb5fa259529862f58ba250af0d8c",
+      "size": 202689,
+      "normalized_sha256": "3eb1402c7a6794bcb28cf6f066ecbe92df7ccb5fa259529862f58ba250af0d8c"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -2893,6 +2893,78 @@
       "sha256": "bcd56794f7e43ec4793ec1c038133c56425a66d214a4e6343ffb13069b4cfea3",
       "size": 419,
       "normalized_sha256": "bcd56794f7e43ec4793ec1c038133c56425a66d214a4e6343ffb13069b4cfea3"
+    },
+    "torture/gesture-probe/.gitignore": {
+      "role": "index",
+      "sha256": "dae669029eee7f497e8a201991a5292e994f03487c79f6f964d02779f25f2bba",
+      "size": 33,
+      "normalized_sha256": "dae669029eee7f497e8a201991a5292e994f03487c79f6f964d02779f25f2bba"
+    },
+    "torture/gesture-probe/README.md": {
+      "role": "index",
+      "sha256": "5b2f05dd0e3b409ab0d39365cc3aa37afe96dcd9f42808ca5b5452e35aaac044",
+      "size": 5031,
+      "normalized_sha256": "5b2f05dd0e3b409ab0d39365cc3aa37afe96dcd9f42808ca5b5452e35aaac044"
+    },
+    "torture/gesture-probe/build.gradle.kts": {
+      "role": "index",
+      "sha256": "3a1b8c2aca261dca64490d8312ed9c137b0cacc554bd4c00dd4ea2b6d22e4902",
+      "size": 461,
+      "normalized_sha256": "3a1b8c2aca261dca64490d8312ed9c137b0cacc554bd4c00dd4ea2b6d22e4902"
+    },
+    "torture/gesture-probe/jvm-test/TouchTraceCheck.java": {
+      "role": "index",
+      "sha256": "10e9550b6542b6b7c542a02db53b76b7500f73ebc903dabf068035c63f517adb",
+      "size": 3210,
+      "normalized_sha256": "10e9550b6542b6b7c542a02db53b76b7500f73ebc903dabf068035c63f517adb"
+    },
+    "torture/gesture-probe/run-jvm-tests.sh": {
+      "role": "index",
+      "sha256": "0ad642d0707f084540b580ead0749144f75f1e721342b5e4f1081c0d08750d47",
+      "size": 433,
+      "normalized_sha256": "0ad642d0707f084540b580ead0749144f75f1e721342b5e4f1081c0d08750d47"
+    },
+    "torture/gesture-probe/settings.gradle.kts": {
+      "role": "index",
+      "sha256": "b33a7b8da8a39af2e4f9e1e82d805762ca7e4018897a193ef2574ac8898bea60",
+      "size": 266,
+      "normalized_sha256": "b33a7b8da8a39af2e4f9e1e82d805762ca7e4018897a193ef2574ac8898bea60"
+    },
+    "torture/gesture-probe/src/main/AndroidManifest.xml": {
+      "role": "index",
+      "sha256": "f4e55f8b32066e4ec610f2fb2191da2a8aedfcd3deda08e3300f0505d70f59c9",
+      "size": 596,
+      "normalized_sha256": "f4e55f8b32066e4ec610f2fb2191da2a8aedfcd3deda08e3300f0505d70f59c9"
+    },
+    "torture/gesture-probe/src/main/java/com/kilon/avstorture/gestureprobe/GestureProbeActivity.java": {
+      "role": "index",
+      "sha256": "94378847cc1b1e634655dcc10fe0d35a98b2a5c5b8625ba650a2cf8347b54774",
+      "size": 10949,
+      "normalized_sha256": "94378847cc1b1e634655dcc10fe0d35a98b2a5c5b8625ba650a2cf8347b54774"
+    },
+    "torture/gesture-probe/src/main/java/com/kilon/avstorture/gestureprobe/TouchTrace.java": {
+      "role": "index",
+      "sha256": "36bddf269d9adb47317640772eff8a50750a641c43e7418157c7c9fcbbfed9e0",
+      "size": 2608,
+      "normalized_sha256": "36bddf269d9adb47317640772eff8a50750a641c43e7418157c7c9fcbbfed9e0"
+    },
+    "torture/gesture-probe/src/main/res/values-ja/strings.xml": {
+      "role": "index",
+      "sha256": "37d1238034d73b1d877700a70a3f51daa4ac39c7b8e8169ae1cff021f6c44158",
+      "size": 1955,
+      "normalized_sha256": "37d1238034d73b1d877700a70a3f51daa4ac39c7b8e8169ae1cff021f6c44158"
+    },
+    "torture/gesture-probe/src/main/res/values-zh-rCN/strings.xml": {
+      "role": "index",
+      "sha256": "66f681c1b8d120c0747d602011af9de27d6cd791af3e9598218dac2bc42df1a8",
+      "size": 1843,
+      "normalized_sha256": "66f681c1b8d120c0747d602011af9de27d6cd791af3e9598218dac2bc42df1a8"
+    },
+    "torture/gesture-probe/src/main/res/values/strings.xml": {
+      "role": "index",
+      "sha256": "6986cd6fb398297385d57e89277720e61899dc39803477a084d23aefff492202",
+      "size": 1789,
+      "normalized_sha256": "6986cd6fb398297385d57e89277720e61899dc39803477a084d23aefff492202"
     },
     "torture/src/main/AndroidManifest.xml": {
       "role": "index",
