@@ -130,8 +130,8 @@ class HostService : Service() {
         /** A request arrived while the service sleeps: wake it and wait up to 8 s for it (false: off, or it did not come). */
         fun wakeFor(ctx: Context, why: String): Boolean {
             if (!ServiceControl.wake(ctx, why)) return false
-            val until = android.os.SystemClock.elapsedRealtime() + 8_000L
-            while (!isAlive && android.os.SystemClock.elapsedRealtime() < until) Thread.sleep(100)
+            // Up to 8 s, counted in sleeps rather than clock reads, so a frozen or shadowed clock cannot make it wait forever.
+            for (i in 0 until 80) { if (isAlive) break; Thread.sleep(100) }
             return isAlive
         }
     }
