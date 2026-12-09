@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.host
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import android.content.Context
 import com.kilon.agentvscreen.core.BackgroundOperation
@@ -32,7 +33,8 @@ object ServiceControl {
     private val _state = MutableStateFlow(State.ON)
     val state: StateFlow<State> = _state.asStateFlow()
 
-    @Volatile var wokeAt = 0L; private set
+    @Volatile var wokeAt = 0L; private set // wall date displayed in diagnostics
+    @Volatile private var wokeMonoAt: Long? = null
     @Volatile var wokeBy: String? = null; private set
     /** Bumped on every mode change / wake so a delayed [sleptOnDemand] shutdown never kills a freshly woken daemon. */
     private val sleepGen = java.util.concurrent.atomic.AtomicLong(0)
@@ -193,7 +195,7 @@ object ServiceControl {
             }
             State.HIDDEN -> {
                 sleepGen.incrementAndGet()
-                wokeAt = System.currentTimeMillis(); wokeBy = why
+                wokeAt = Clock.wallMs(); wokeMonoAt = Clock.monoMs(); wokeBy = why
                 Privileged.wakeRootIfNeeded(ctx, "wake: $why")
                 if (!HostService.isAlive) { AppLogger.info("ServiceControl", "woken: $why"); HostService.start(ctx) }
             }
@@ -207,17 +209,22 @@ object ServiceControl {
     /** What keeps the woken on-demand service up right now ([OnDemand]); null: it may stop. Not on demand: null. */
     fun keptBy(ctx: Context): OnDemand.Keep? {
         if (now(ctx) != State.HIDDEN) return null
-        val t = System.currentTimeMillis()
+        val t = Clock.monoMs()
+        val wall = Clock.wallMs()
         val bg = BackgroundOperation.state.value
         val turn = com.kilon.agentvscreen.api.Turns.sessions().isNotEmpty() || BackgroundOperation.activeTurns.value.isNotEmpty()
         return OnDemand.why(OnDemand.Facts(
             now = t,
-            wokeAt = wokeAt,
-            lastCallAt = com.kilon.agentvscreen.api.AgentLedger.snap.value.lastCallAt,
+            wokeAt = wokeMonoAt ?: Long.MIN_VALUE / 2,
+            lastCallAt = com.kilon.agentvscreen.api.AgentLedger.lastCallMonoAt()
+                // There is no monotonic stamp from the previous process. Reject a future persisted date.
+                ?: com.kilon.agentvscreen.api.AgentLedger.snap.value.lastCallAt.takeIf {
+                    Clock.recentWallStamp(it, wall, OnDemand.SLEEP_GRACE_MS - 1)
+                }?.let { t - (wall - it) } ?: Long.MIN_VALUE / 2,
             screen = bg.displayId != null,
             takeover = bg.displayId != null && bg.takeoverSessionId != null,
             turn = turn,
-            windowOpen = Wake.windowOpen(ctx, t),
+            windowOpen = Wake.windowOpen(ctx, wall),
             liveAsk = UserAsk.open.value.any { it.live },
             publicAccess = PublicAccess.enabled,
             watches = runCatching { com.kilon.agentvscreen.core.VScreenRules.running().isNotEmpty() }.getOrDefault(false),

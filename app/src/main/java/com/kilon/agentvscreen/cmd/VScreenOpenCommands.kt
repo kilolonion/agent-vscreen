@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.cmd
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.tr
 import com.kilon.agentvscreen.I18n
@@ -305,7 +306,7 @@ private fun VScreenOffloadHandler.handoffIn(sid: String, pkgArg: String?): Nativ
     val attention = Notes()
     attention += tr(S.vscreen_open_commands_this_is_the_page_the)
     takeAdjusted().forEach { attention += tr(S.vscreen_act_options_adjusted, it) }
-    return fourBlocks(sid, d, done, attention, start, SystemClock.elapsedRealtime() - t0, "handoff", fullList = true)
+    return fourBlocks(sid, d, done, attention, start, SystemClock.elapsedRealtime() - t0, "handoff", fullList = true, segmentStartMonoAt = t0)
 }
 
 private fun VScreenOffloadHandler.handoffOut(sid: String, pkgArg: String?, msg: String?): NativeOffloadResult {

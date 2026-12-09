@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.host
 
+import com.kilon.agentvscreen.core.Clock
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -305,16 +306,18 @@ class ShizukuBackend(private val appContext: Context) {
             if (polledFallbackLogged.compareAndSet(false, true)) {
                 AppLogger.info(TAG, "Using polling fallback for Shizuku RemoteProcess.waitFor(timeout) (SDK bug — throws IllegalArgumentException)")
             }
-            val deadline = System.currentTimeMillis() + timeoutMs
+            val wait = Clock.Wait(timeoutMs)
             var done = false
-            while (System.currentTimeMillis() < deadline) {
+            while (wait.remainingMs() > 0L) {
                 try {
                     proc.exitValue()
                     done = true
                     break
                 } catch (e: RuntimeException) {
                     if (e is IllegalThreadStateException || e is IllegalArgumentException) {
-                        Thread.sleep(50)
+                        val left = wait.remainingMs(50)
+                        if (left == 0L) break
+                        Thread.sleep(left)
                     } else {
                         throw e
                     }

@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.cmd
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.trPair
 import android.content.Context
@@ -48,6 +49,7 @@ internal sealed class TeachEv {
 
     class Touch(override val t: Long, val x: Int, val y: Int) : TeachEv() {
         val path = ArrayList<IntArray>().apply { add(intArrayOf(x, y, 0)) }
+        internal val startedMonoAt = Clock.monoMs()
         @Volatile var end = -1L
         @Volatile var cancelled = false
     }
@@ -368,7 +370,7 @@ internal object Teach {
 
     fun touchMove(x: Int, y: Int) = synchronized(this) {
         val c = current ?: return
-        if (c.path.size < 400) c.path += intArrayOf(x, y, (System.currentTimeMillis() - c.t).toInt())
+        if (c.path.size < 400) c.path += intArrayOf(x, y, (Clock.monoMs() - c.startedMonoAt).toInt())
     }
 
     /** The reading of the touch in progress (the finger's lift waits for it while recording). */
@@ -377,8 +379,8 @@ internal object Teach {
     fun touchUp(x: Int, y: Int, cancelled: Boolean) = synchronized(this) {
         val c = current ?: return
         current = null
-        if (x >= 0 && y >= 0) c.path += intArrayOf(x, y, (System.currentTimeMillis() - c.t).toInt())
-        c.end = System.currentTimeMillis()
+        if (x >= 0 && y >= 0) c.path += intArrayOf(x, y, (Clock.monoMs() - c.startedMonoAt).toInt())
+        c.end = c.t + (Clock.monoMs() - c.startedMonoAt)
         if (cancelled) c.cancelled = true
     }
 

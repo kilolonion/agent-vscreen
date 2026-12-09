@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.cmd
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.trPair
 import com.kilon.agentvscreen.core.Change
@@ -890,6 +891,8 @@ internal class SegmentOut(
     val excludeWindows: List<LongRange> = emptyList(),
     val rulesFired: List<RuleFired> = emptyList(),
     val errorData: org.json.JSONObject? = null,
+    val afterStartMonoAt: Long = Clock.monoMs(),
+    val startMonoAt: Long = Clock.monoMs(),
 )
 
 private fun s1(ms: Long) = "${(ms / 100) / 10.0}s"
@@ -1714,6 +1717,8 @@ internal fun VScreenOffloadHandler.runSegment(
         firstActionMask = firstActionMask,
         beforeChanged = beforeChanged,
         afterStartMs = afterStartMs,
+        afterStartMonoAt = Clock.monoMs(),
+        startMonoAt = t0,
         excludeWindows = claimedWindows.toList(),
         rulesFired = rulesFired.toList(),
         errorData = errorData,
@@ -1869,7 +1874,7 @@ internal fun VScreenOffloadHandler.target(sid: String, d: VScreenDisplay, t: Ste
             throw StepRefused("NOT_FOUND", tr(S.vscreen_act_there_is_no_the_latest, t.n, set.list.size))
         }
         val topAct = runCatching { com.kilon.agentvscreen.core.VScreenShell.topActivity(d.displayId) }.getOrNull()
-        val fresh = !ctx.acted && System.currentTimeMillis() - set.atMs <= 3_000L && !pageChangedSince(d, set, topAct)
+        val fresh = !ctx.acted && Clock.monoMs() - set.atElapsed <= 3_000L && !pageChangedSince(d, set, topAct)
         if (fresh) Target(e.box.centerX(), e.box.centerY(), e.label, box = e.box, isElement = true, contextEls = set.list)
         else {
             val sn = snapshot(d)
@@ -2911,6 +2916,7 @@ internal fun VScreenOffloadHandler.act(sid: String?, args: OffloadArgs): NativeO
         firstActionMask = out.firstActionMask,
         beforeChanged = out.beforeChanged,
         afterStartMs = out.afterStartMs,
+        afterStartMonoAt = out.afterStartMonoAt,
         forced = explicitForced || escalated,
         replayWindow = replayWindow,
         prevReturnAt = prevReturnAt,
@@ -2926,6 +2932,7 @@ internal fun VScreenOffloadHandler.act(sid: String?, args: OffloadArgs): NativeO
         outcome = out.outcome,
         stoppedAt = out.stoppedAt,
         actLoud = loudCtx,
+        segmentStartMonoAt = out.startMonoAt,
     )
     out.errorData?.let { extra ->
         val dJson = res.data
@@ -3066,7 +3073,7 @@ internal fun VScreenOffloadHandler.launchCmd(sid: String?, args: OffloadArgs): N
     mainCheckLines(main0, s)?.let { notes.add("MAIN_SCREEN_CHANGED", it) }
     muteNote(d)?.let { notes += it }
     takeAdjusted().forEach { notes += tr(S.vscreen_act_options_adjusted, it) }
-    return fourBlocks(s, d, done, notes, start, SystemClock.elapsedRealtime() - t0, "launch", fullList = true)
+    return fourBlocks(s, d, done, notes, start, SystemClock.elapsedRealtime() - t0, "launch", fullList = true, segmentStartMonoAt = t0)
 }
 
 /** The user has [pkg] in front on the main screen and is looking at it (screen on and unlocked). */

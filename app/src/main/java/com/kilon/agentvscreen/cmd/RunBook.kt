@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.cmd
 
+import com.kilon.agentvscreen.core.Clock
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicLong
 
@@ -43,11 +44,13 @@ internal object RunBook {
             .put("state", state).put("updated_at", updatedAt)
     }
     class Run(val token: String, val owner: String, val session: String, val command: String, val passive: Boolean,
-              val createdAt: Long = System.currentTimeMillis()) {
+              val createdAt: Long = Clock.wallMs()) {
         val id = "r_" + seq.incrementAndGet().toString(36)
         private var phase = "queued"
         private var updated = createdAt
-        private fun set(p: String) { phase = p; updated = System.currentTimeMillis() }
+        internal val createdMonoAt = Clock.monoMs()
+        private var updatedMonoAt = createdMonoAt
+        private fun set(p: String) { phase = p; updated = Clock.wallMs(); updatedMonoAt = Clock.monoMs() }
         @Synchronized fun begin() { set("running") }
         @Synchronized fun finish(code: String, ok: Boolean, data: JSONObject?) {
             if (code == "TASK_STARTED") return // the async worker owns the terminal state, even when it finished first
@@ -57,14 +60,14 @@ internal object RunBook {
         @Synchronized fun stop(p: String) { set(p) }
         @Synchronized fun view(): View = View(id, command, phase, updated)
         fun json(): JSONObject = view().json()
-        @Synchronized fun visible(now: Long): Boolean = now - updated <= 30 * 60_000L || phase == "running"
+        @Synchronized fun visible(now: Long): Boolean = now - updatedMonoAt <= 30 * 60_000L || phase == "running"
     }
 
     fun list(token: String?, owner: String?, session: String?, limit: Int = 40): List<Run> {
-        val now = System.currentTimeMillis()
+        val now = Clock.monoMs()
         return synchronized(entries) { entries.values.map { it.run } }.distinctBy { it.id }
             .filter { (token == null || it.token == token) && (owner == null || it.owner == owner) &&
                 (session == null || it.session == session) && it.visible(now) }
-            .sortedByDescending { it.createdAt }.take(limit)
+            .sortedByDescending { it.createdMonoAt }.take(limit)
     }
 }

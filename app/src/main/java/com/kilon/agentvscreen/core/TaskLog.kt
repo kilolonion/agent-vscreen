@@ -41,6 +41,9 @@ object TaskLog {
     ) {
         /** When its last command came (only while open). */
         @Volatile var lastAt: Long = start
+        private val startedMonoAt: Long = Clock.monoMs()
+        @Volatile internal var lastMonoAt: Long = startedMonoAt
+        internal fun runningMs(): Long = Clock.monoMs() - startedMonoAt
         val running get() = end == 0L
         fun json(): JSONObject = JSONObject().put("id", id).put("session", session).put("token", token).put("start", start).put("end", end)
             .put("title", title ?: JSONObject.NULL).put("pkg", pkg ?: JSONObject.NULL).put("commands", commands).put("last_code", lastCode)
@@ -245,7 +248,7 @@ object TaskLog {
                 lastId = id
                 Task(id, session, token, now)
             }.also { t ->
-                t.commands++; t.lastCode = code; t.lastAt = now; if (exit != 0) t.failed++
+                t.commands++; t.lastCode = code; t.lastAt = now; t.lastMonoAt = Clock.monoMs(); if (exit != 0) t.failed++
                 BackgroundOperation.state.value.agentTitle?.let { t.title = it }
                 if (recapEntry != null) t.recap += recapEntry
             }
@@ -293,7 +296,7 @@ object TaskLog {
     /** The turn of [session] is over (done, quiet, released); [byUser]: the user pressed stop. */
     fun onTurnEnd(session: String, byUser: Boolean = false) {
         val t = synchronized(this) { open.remove(session) } ?: return
-        t.end = maxOf(t.lastAt, if (System.currentTimeMillis() - t.lastAt > QUIET_MS) t.lastAt else System.currentTimeMillis()); t.stoppedByUser = t.stoppedByUser || byUser
+        t.end = maxOf(t.lastAt, if (Clock.monoMs() - t.lastMonoAt > QUIET_MS) t.lastAt else Clock.wallMs()); t.stoppedByUser = t.stoppedByUser || byUser
         synchronized(this) { load(); done += t }
         worker.execute {
             synchronized(this) {
@@ -323,8 +326,8 @@ object TaskLog {
     fun recent(n: Int = KEEP): List<Task> {
         // 1.4.0-beta4: an agent that went away without `done` (or a screen released under it) left its task "running"
         // for ever; the home page then said "last: … running" over a resting screen. Quiet for QUIET_MS = over.
-        val now = System.currentTimeMillis()
-        synchronized(this) { open.values.filter { now - it.lastAt > QUIET_MS }.map { it.session } }.forEach { onTurnEnd(it) }
+        val now = Clock.monoMs()
+        synchronized(this) { open.values.filter { now - it.lastMonoAt > QUIET_MS }.map { it.session } }.forEach { onTurnEnd(it) }
         return recentNow(n)
     }
 

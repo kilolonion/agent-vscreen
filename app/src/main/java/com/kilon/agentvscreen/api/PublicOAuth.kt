@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.api
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import android.app.KeyguardManager
 import android.content.Context
@@ -313,7 +314,10 @@ object PublicOAuth {
     private val denyCooldownBySource = HashMap<String, Long>()
 
     @Volatile private var storageFile: File? = null
-    @Volatile internal var clock: () -> Long = { System.currentTimeMillis() }
+    private val wallClock: () -> Long = Clock::wallMs
+    @Volatile internal var clock: () -> Long = wallClock
+    private fun monoAt(wall: Long = nowMs()): Long =
+        if (clock === wallClock && clockOffsetMs == 0L) Clock.monoMs() else wall
     @Volatile internal var clockOffsetMs: Long = 0L
     @Volatile internal var deviceSecureCheck: (Context) -> Boolean = { ctx ->
         runCatching { ctx.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true }.getOrDefault(false)
@@ -426,23 +430,28 @@ object PublicOAuth {
         }.onFailure { AppLogger.warning(TAG, "save store failed: ${it.message}") }
     }
 
+    /** OAuth token expiration is persisted as epoch ms; reject a wall rollback before the token could have been issued. */
+    private fun liveWallToken(expires: Long, wall: Long, ttlMs: Long): Boolean =
+        expires > wall && wall >= expires - ttlMs
+
     private fun pruneExpiredLocked(now: Long) {
-        accessTokens.entries.removeAll { it.value.expiresAt <= now }
-        refreshTokens.entries.removeAll { it.value.expiresAt <= now }
-        refreshGrace.entries.removeAll { it.value.expiresAt <= now }
-        authCodes.entries.removeAll { it.value.expiresAt <= now }
+        val tick = monoAt(now)
+        accessTokens.entries.removeAll { !liveWallToken(it.value.expiresAt, now, ACCESS_TOKEN_TTL_MS) }
+        refreshTokens.entries.removeAll { !liveWallToken(it.value.expiresAt, now, REFRESH_TOKEN_TTL_MS) }
+        refreshGrace.entries.removeAll { it.value.expiresAt <= tick }
+        authCodes.entries.removeAll { it.value.expiresAt <= tick }
         val it = pairings.entries.iterator()
         while (it.hasNext()) {
             val p = it.next().value
-            val queuedExpired = p.status == "queued" && now - p.createdAt >= PAIRING_TTL_MS
+            val queuedExpired = p.status == "queued" && monoAt(now) - p.createdAt >= PAIRING_TTL_MS
             val claimedExpired = p.status == "claimed" &&
-                now - p.createdAt >= PAIRING_TTL_MS &&
-                (p.claimedAt == 0L || now - p.claimedAt >= CLAIM_MIN_CONFIRM_MS)
+                monoAt(now) - p.createdAt >= PAIRING_TTL_MS &&
+                (p.claimedAt == 0L || monoAt(now) - p.claimedAt >= CLAIM_MIN_CONFIRM_MS)
             if (queuedExpired || claimedExpired) {
                 p.status = "expired"
                 p.redirectLocation = null
             }
-            if (now - p.createdAt >= PAIRING_TTL_MS * 2) {
+            if (monoAt(now) - p.createdAt >= PAIRING_TTL_MS * 2) {
                 it.remove()
             }
         }
@@ -980,17 +989,17 @@ object PublicOAuth {
         val pairing: Pairing = synchronized(lock) {
             pruneExpiredLocked(now)
             val cooldownUntil = denyCooldownBySource[src] ?: 0L
-            if (now < cooldownUntil) {
-                val leftMin = ((cooldownUntil - now) / 60_000L).coerceAtLeast(1L)
+            if (monoAt(now) < cooldownUntil) {
+                val leftMin = ((cooldownUntil - monoAt(now)) / 60_000L).coerceAtLeast(1L)
                 return Started.Refused(oauthError(429, "access_denied", "Authorization temporarily locked after repeated denials; retry in $leftMin min"))
             }
-            val liveActive = pairings.values.filter { (it.status == "queued" || it.status == "claimed") && now - it.createdAt < PAIRING_TTL_MS }
+            val liveActive = pairings.values.filter { (it.status == "queued" || it.status == "claimed") && monoAt(now) - it.createdAt < PAIRING_TTL_MS }
             if (liveActive.count { it.sourceBucket == src } >= MAX_PENDING_PAIRINGS) {
                 return Started.Refused(oauthError(429, "temporarily_unavailable", "A pairing request from this source is already waiting; approve or deny it on the phone, or wait for it to expire"))
             }
             // Bound the overflow queue with FIFO eviction of the oldest unclaimed entry so remote floods from
             // distinct IPs cannot DoS legitimate pairings or evict an already-claimed confirmation card.
-            val liveQueued = pairings.values.filter { it.status == "queued" && now - it.createdAt < PAIRING_TTL_MS }
+            val liveQueued = pairings.values.filter { it.status == "queued" && monoAt(now) - it.createdAt < PAIRING_TTL_MS }
             if (liveQueued.size >= MAX_QUEUED_PAIRINGS_GLOBAL) {
                 liveQueued.minByOrNull { it.createdAt }?.let { oldest ->
                     oldest.status = "expired"
@@ -1016,7 +1025,7 @@ object PublicOAuth {
                 resource = boundResource,
                 state = state,
                 selectableScopes = selectableScopes,
-                createdAt = now,
+                createdAt = monoAt(now),
                 sourceBucket = src,
                 sourceDisplay = srcDisplay,
                 issuer = issuer,
@@ -1078,17 +1087,17 @@ object PublicOAuth {
                     if (stillOpen) {
                         reuseConfirmId = existingCid
                         claimedPairing = matched
-                    } else if (now - matched.createdAt >= PAIRING_TTL_MS) {
+                    } else if (monoAt(now) - matched.createdAt >= PAIRING_TTL_MS) {
                         matched.status = "expired"
                         matched.redirectLocation = null
                         failure = ClaimResult.Expired
                     } else {
-                        matched.claimedAt = now
+                        matched.claimedAt = monoAt(now)
                         claimedPairing = matched
                     }
                 }
                 "queued" -> {
-                    if (now - matched.createdAt >= PAIRING_TTL_MS) {
+                    if (monoAt(now) - matched.createdAt >= PAIRING_TTL_MS) {
                         matched.status = "expired"
                         matched.redirectLocation = null
                         failure = ClaimResult.Expired
@@ -1098,7 +1107,7 @@ object PublicOAuth {
                             failure = ClaimResult.TooManyActive
                         } else {
                             matched.status = "claimed"
-                            matched.claimedAt = now
+                            matched.claimedAt = monoAt(now)
                             claimedPairing = matched
                         }
                     }
@@ -1121,7 +1130,7 @@ object PublicOAuth {
             return ClaimResult.Opened(existingCid, pairing.id)
         }
 
-        val validMs = maxOf(CLAIM_MIN_CONFIRM_MS, PAIRING_TTL_MS - (now - pairing.createdAt))
+        val validMs = maxOf(CLAIM_MIN_CONFIRM_MS, PAIRING_TTL_MS - (monoAt(now) - pairing.createdAt))
         val confirmId = if (presenter != null) {
             presenter(
                 ctx,
@@ -1220,8 +1229,8 @@ object PublicOAuth {
             val p = pairings.values.firstOrNull { it.deviceCodeHash == hash }
                 ?: return oauthError(400, "expired_token", "device_code is unknown or expired; start again at /oauth/device_authorization")
             if (p.clientId != clientId) return oauthError(400, "invalid_grant", "client_id mismatch")
-            val tooFast = p.lastPollAt != 0L && now - p.lastPollAt < DEVICE_INTERVAL_S * 1000L
-            p.lastPollAt = now
+            val tooFast = p.lastPollAt != 0L && monoAt(now) - p.lastPollAt < DEVICE_INTERVAL_S * 1000L
+            p.lastPollAt = monoAt(now)
             when (p.status) {
                 "queued", "claimed" -> return if (tooFast) oauthError(400, "slow_down", "Poll every $DEVICE_INTERVAL_S s or slower")
                 else oauthError(400, "authorization_pending", "Waiting for the user to approve on the phone")
@@ -1253,7 +1262,7 @@ object PublicOAuth {
                     } else {
                         p.createdAt + PAIRING_TTL_MS
                     }
-                    val left = ((deadline - now) / 1000L).coerceAtLeast(1L)
+                    val left = ((deadline - monoAt(now)) / 1000L).coerceAtLeast(1L)
                     JSONObject().put("status", "pending").put("expires_in", left)
                 }
                 "approved" -> {
@@ -1280,8 +1289,8 @@ object PublicOAuth {
         var grantId: String? = null
         val ok = synchronized(lock) {
             pruneExpiredLocked(now)
-            val expired = now - pairing.createdAt >= PAIRING_TTL_MS &&
-                (pairing.claimedAt == 0L || now - pairing.claimedAt >= CLAIM_MIN_CONFIRM_MS)
+            val expired = monoAt(now) - pairing.createdAt >= PAIRING_TTL_MS &&
+                (pairing.claimedAt == 0L || monoAt(now) - pairing.claimedAt >= CLAIM_MIN_CONFIRM_MS)
             if (pairing.status != "claimed" || expired) {
                 if (expired) pairing.status = "expired"
                 return@synchronized false
@@ -1316,7 +1325,7 @@ object PublicOAuth {
                 codeChallenge = pairing.codeChallenge,
                 resource = pairing.resource,
                 grantedScope = safeScope,
-                expiresAt = now + AUTH_CODE_TTL_MS,
+                expiresAt = monoAt(now) + AUTH_CODE_TTL_MS,
             )
             if (pairing.isDevice) pairing.deviceAuthCode = rawCode
             else pairing.redirectLocation = buildRedirectUrl(pairing.redirectUri, rawCode, pairing.state, pairing.issuer)
@@ -1342,7 +1351,7 @@ object PublicOAuth {
             pairing.redirectLocation = null
             val n = (deniesBySource[pairing.sourceBucket] ?: 0) + 1
             if (n >= AUTHORIZE_DENY_LIMIT) {
-                denyCooldownBySource[pairing.sourceBucket] = now + AUTHORIZE_DENY_COOLDOWN_MS
+                denyCooldownBySource[pairing.sourceBucket] = monoAt(now) + AUTHORIZE_DENY_COOLDOWN_MS
                 deniesBySource[pairing.sourceBucket] = 0
                 enteredCooldown = true
             } else {
@@ -1452,7 +1461,7 @@ object PublicOAuth {
         // Consume immediately (single-use even if validation fails).
         val rec = synchronized(lock) { authCodes.remove(codeHash) }
             ?: return oauthError(400, "invalid_grant", "Authorization code is invalid or already used")
-        if (now >= rec.expiresAt) {
+        if (monoAt(now) >= rec.expiresAt) {
             return oauthError(400, "invalid_grant", "Authorization code expired")
         }
         if (rec.clientId != clientId) {
@@ -1537,7 +1546,7 @@ object PublicOAuth {
                 val grace = refreshGrace[hash]
                 if (grace != null &&
                     !grace.retried &&
-                    now < grace.expiresAt &&
+                    monoAt(now) < grace.expiresAt &&
                     grace.clientId == clientId &&
                     (resource == null || matchesResource(resource, grace.resource)) &&
                     accessTokens.containsKey(grace.newAccessHash) &&
@@ -1566,7 +1575,7 @@ object PublicOAuth {
                 errorResp = oauthError(400, "invalid_grant", "client_id mismatch")
                 return@synchronized
             }
-            if (now >= rec.expiresAt) {
+            if (!liveWallToken(rec.expiresAt, now, REFRESH_TOKEN_TTL_MS)) {
                 refreshTokens.remove(hash)
                 saveLocked()
                 errorResp = oauthError(400, "invalid_grant", "Refresh token expired")
@@ -1629,7 +1638,7 @@ object PublicOAuth {
                 newAccessHash = newAccessHash,
                 newRefreshHash = newRefreshHash,
                 responseJson = respObj.toString(),
-                expiresAt = now + REFRESH_GRACE_MS,
+                expiresAt = monoAt(now) + REFRESH_GRACE_MS,
             )
             pruneExpiredLocked(now)
             saveLocked()
@@ -1661,7 +1670,7 @@ object PublicOAuth {
             r to (r?.clientId ?: knownTokenClients[hash])
         }
         if (rec == null) return AccessCheck.Invalid(knownCid)
-        if (now >= rec.expiresAt) return AccessCheck.Invalid(rec.clientId)
+        if (!liveWallToken(rec.expiresAt, now, ACCESS_TOKEN_TTL_MS)) return AccessCheck.Invalid(rec.clientId)
         if (!matchesResource(rec.resource, expectedResource)) return AccessCheck.Invalid(rec.clientId)
         val tok = Tokens.byId(rec.tokenId)?.takeIf { it.publicOnly } ?: return AccessCheck.Invalid(rec.clientId)
         // Once the client successfully presents the newly rotated access token, close the grace window immediately.
@@ -1675,7 +1684,7 @@ object PublicOAuth {
     internal fun permitsDeferred(hash: String, t: Tokens.Token, client: String?, grant: String?, scope: String?): Boolean =
         synchronized(lock) {
             val rec = accessTokens[hash] ?: return@synchronized false
-            rec.tokenId == t.id && rec.grantId == grant && rec.clientId == client && nowMs() < rec.expiresAt &&
+            rec.tokenId == t.id && rec.grantId == grant && rec.clientId == client && liveWallToken(rec.expiresAt, nowMs(), ACCESS_TOKEN_TTL_MS) &&
                 effectiveScope(rec.scope, t) == scope
         }
 
@@ -1882,7 +1891,7 @@ h1{font-size:20px;margin:0 0 8px}
             deniesBySource.clear()
             denyCooldownBySource.clear()
             storageFile = file
-            clock = { System.currentTimeMillis() }
+            clock = wallClock
             clockOffsetMs = 0L
             deviceSecureCheck = { true }
             pairingAllowedCheck = { com.kilon.agentvscreen.host.PublicAccess.isPairingAllowed(nowMs()) }

@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.cmd
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.tr
 import android.content.Context
@@ -57,7 +58,8 @@ class Call(val session: String, val tokenId: String = "main", val tokenName: Str
      */
     @Volatile var epoch: Long = com.kilon.agentvscreen.core.Control.epoch
     /** 1.3: when the phone received the call (wall clock), to tell phone-side time from time outside the phone. */
-    val receivedAt: Long = System.currentTimeMillis()
+    val receivedAt: Long = Clock.wallMs()
+    internal val receivedMonoAt: Long = Clock.monoMs()
     /** 1.3: set when this call runs as a task (--async): nobody is holding a connection open for it. */
     @Volatile var taskId: String? = null
     /** Told each finished step while a long command runs (MCP progress, task status). */
@@ -65,7 +67,10 @@ class Call(val session: String, val tokenId: String = "main", val tokenName: Str
     /** Steps reported so far (task status shows the last one). */
     @Volatile var lastProgress: String? = null
     fun report(line: String) { lastProgress = line; runCatching { progress?.invoke(line) } }
-    val trusted: Boolean get() = trustUntil > System.currentTimeMillis()
+    /** Trust was read from an epoch-valued token: anchor the remaining range once for this command. */
+    internal var trustMonoUntil: Long? = (trustUntil - receivedAt).takeIf { it in 1L..24 * 60 * 60_000L }
+        ?.let { receivedMonoAt + it }
+    val trusted: Boolean get() = trustMonoUntil?.let { Clock.monoMs() < it } == true
 
     companion object {
         private val tl = ThreadLocal<Call?>()

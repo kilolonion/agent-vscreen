@@ -99,7 +99,7 @@ private val hm = SimpleDateFormat("HH:mm", Locale.ROOT)
 fun hhmm(at: Long): String = hm.format(Date(at))
 
 fun took(t: TaskLog.Task): String {
-    val s = (((if (t.running) System.currentTimeMillis() else t.end) - t.start) / 1000).coerceAtLeast(1)
+    val s = ((if (t.running) t.runningMs() else t.end - t.start) / 1000).coerceAtLeast(1)
     return if (s < 60) tr(S.tasks_s, s) else tr(S.tasks_m_s, s / 60, s % 60)
 }
 

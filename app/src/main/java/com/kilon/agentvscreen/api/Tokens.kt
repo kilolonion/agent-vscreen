@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.api
 
+import com.kilon.agentvscreen.core.Clock
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,9 +89,15 @@ object Tokens {
             val effective = if (publicOnly && scope == "system") "operate" else scope
             return allowed.take(allowed.indexOf(effective).coerceAtLeast(0) + 1).toSet()
         }
-        val trusted: Boolean get() = trustUntil > System.currentTimeMillis()
+        val trusted: Boolean get() {
+            val now = Clock.wallMs()
+            return now >= maxOf(createdAt, lastUsedAt) && trustUntil - now in 1L..24 * 60 * 60_000L
+        }
         /** Past its chosen lifetime: treated like a revoked token for every request (still listed so the user sees it). */
-        val expired: Boolean get() = expiresAt > 0L && System.currentTimeMillis() >= expiresAt
+        val expired: Boolean get() {
+            val now = Clock.wallMs()
+            return expiresAt > 0L && (now >= expiresAt || now < maxOf(createdAt, lastUsedAt))
+        }
         /** Local/tailnet token created via onboarding code and waiting for its one-time exchange. */
         val isPending: Boolean get() = !publicOnly && key.isEmpty() && !revoked
         fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("key", key).put("scope", scope)

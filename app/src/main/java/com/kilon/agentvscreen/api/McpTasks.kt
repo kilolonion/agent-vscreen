@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.api
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.cmd.RunBook
 import com.kilon.agentvscreen.cmd.Call
@@ -79,6 +80,7 @@ internal object McpTasks {
         val generation: Int,
         override val run: RunBook.Run,
     ) : RunBook.Handle {
+        private val createdMonoAt = Clock.monoMs()
         val lock = Object()
         var phase: Phase = Phase.WAITING_PHONE
             set(value) {
@@ -102,7 +104,10 @@ internal object McpTasks {
                 field = value
             }
         var protocolError: JSONObject? = null
-        var completedAt: Long = 0L
+        var completedMonoAt: Long? = null
+            private set
+        fun markCompleted(wallAt: Long) { completedMonoAt = Clock.monoMs(); lastUpdatedAt = wallAt }
+        fun expired(monoNow: Long): Boolean = phase != Phase.REPLAYING && monoNow - (completedMonoAt ?: createdMonoAt) > TTL_MS
 
         fun isTerminalLocked(): Boolean =
             phase == Phase.COMPLETED || phase == Phase.FAILED || phase == Phase.CANCELLED
@@ -167,10 +172,7 @@ internal object McpTasks {
 
     private fun pruneLocked(now: Long) {
         bridged.removeIf { t ->
-            synchronized(t.lock) {
-                val refTime = if (t.completedAt > 0L) t.completedAt else t.createdAt
-                t.phase != Phase.REPLAYING && now - refTime > TTL_MS
-            }
+            synchronized(t.lock) { t.expired(now) }
         }
     }
 
@@ -192,8 +194,7 @@ internal object McpTasks {
             e.activeCall?.cancelled = true
             if (e.phase == Phase.WAITING_PHONE) {
                 e.phase = Phase.CANCELLED
-                e.completedAt = System.currentTimeMillis()
-                e.lastUpdatedAt = e.completedAt
+                e.markCompleted(Clock.wallMs())
                 e.statusMessage = tr(S.mcp_tasks_task_cancelled)
             }
             e.lock.notifyAll()
@@ -317,7 +318,7 @@ internal object McpTasks {
     ): JSONObject? {
         val tokenId = r.auth?.token?.id ?: return null
         val ownerKey = ownerKeyOf(r) ?: return null
-        val now = System.currentTimeMillis()
+        val now = Clock.wallMs()
         val code = res.codeOrDefault
         val data = res.data
         val tellUser = data?.optJSONObject("user_action")?.optString("tell_user")?.takeIf { it.isNotBlank() }
@@ -334,7 +335,7 @@ internal object McpTasks {
             val tid = PREFIX_ASK + askId
             val msg = tellUser ?: tr(S.mcp_tasks_waiting_for_the_user_to)
             val entry = synchronized(lock) {
-                pruneLocked(now)
+                pruneLocked(Clock.monoMs())
                 val existing = bridged[tid]
                 if (existing != null && (existing.ownerKey != ownerKey || existing.tokenId != tokenId)) return null
                 if (existing != null) {
@@ -358,7 +359,7 @@ internal object McpTasks {
                             .also { it.finish(res.codeOrDefault, false, res.data) },
                     ).also {
                         bridged[tid] = it
-                        pruneLocked(now)
+                        pruneLocked(Clock.monoMs())
                     }
                 }
             }
@@ -372,7 +373,7 @@ internal object McpTasks {
             val tid = PREFIX_CFM + cfmId
             val msg = tellUser ?: tr(S.mcp_tasks_waiting_for_the_user_to_2)
             val entry = synchronized(lock) {
-                pruneLocked(now)
+                pruneLocked(Clock.monoMs())
                 val existing = bridged[tid]
                 if (existing != null && (existing.ownerKey != ownerKey || existing.tokenId != tokenId)) return null
                 if (existing != null) {
@@ -397,7 +398,7 @@ internal object McpTasks {
                             .also { it.finish(res.codeOrDefault, false, res.data) },
                     ).also {
                         bridged[tid] = it
-                        pruneLocked(now)
+                        pruneLocked(Clock.monoMs())
                     }
                 }
             }
@@ -477,10 +478,11 @@ internal object McpTasks {
                     // The task owner was checked above: charge its session, not a header supplied by the poller.
                     if (entry.phase == Phase.REPLAYING && !r.allowWait(entry.session))
                         return McpProtocol.jsonRpcError(id, -32000, "SERVER_BUSY: retry tasks/result shortly")
-                    val deadline = System.currentTimeMillis() + 5_000L
-                    while (entry.phase == Phase.REPLAYING && System.currentTimeMillis() < deadline) {
-                        val rem = (deadline - System.currentTimeMillis()).coerceAtMost(200L)
-                        if (rem > 0L) entry.lock.wait(rem)
+                    val wait = Clock.Wait(5_000L)
+                    while (entry.phase == Phase.REPLAYING) {
+                        val rem = wait.remainingMs(200)
+                        if (rem == 0L) break
+                        entry.lock.wait(rem)
                     }
                 }
                 val snap = snapshotBridged(entry)
@@ -530,7 +532,7 @@ internal object McpTasks {
         val ownerKey = ownerKeyOf(r) ?: return McpProtocol.jsonRpcError(id, -32602, "missing auth")
         val taskId = params.optString("taskId").trim()
         if (taskId.isEmpty()) return McpProtocol.jsonRpcError(id, -32602, "missing taskId")
-        val now = System.currentTimeMillis()
+        val now = Clock.wallMs()
 
         return when {
             taskId.startsWith(PREFIX_BG) -> {
@@ -563,8 +565,7 @@ internal object McpTasks {
                             } else {
                                 tr(S.mcp_tasks_confirmation_wait_handle_cancelled)
                             }
-                            entry.completedAt = now
-                            entry.lastUpdatedAt = now
+                            entry.markCompleted(now)
                             entry.lock.notifyAll()
                             withdrawAsk = entry.kind == "ask"
                         }
@@ -622,7 +623,7 @@ internal object McpTasks {
             arr.put(describeBg(server, t, includePayload = false, toToolResult = null))
         }
         val entries = synchronized(lock) {
-            pruneLocked(System.currentTimeMillis())
+            pruneLocked(Clock.monoMs())
             bridged.values.filter { it.ownerKey == ownerKey && it.tokenId == tokenId }.toList()
         }
         for (e in entries) {
@@ -641,7 +642,7 @@ internal object McpTasks {
     }
 
     private fun findBridged(ownerKey: String, tokenId: String, taskId: String): BridgedTask? = synchronized(lock) {
-        pruneLocked(System.currentTimeMillis())
+        pruneLocked(Clock.monoMs())
         bridged[taskId]?.takeIf { it.ownerKey == ownerKey && it.tokenId == tokenId }
     }
 
@@ -687,7 +688,7 @@ internal object McpTasks {
     ): JSONObject {
         val tid = PREFIX_BG + t.id
         val res = t.result
-        val updated = if (t.endedAt > 0L) t.endedAt else System.currentTimeMillis()
+        val updated = if (t.endedAt > 0L) t.endedAt else Clock.wallMs()
         val (status, msg) = when {
             t.state == "cancelled" -> "cancelled" to tr(S.mcp_tasks_task_cancelled)
             res == null -> "working" to (t.call.lastProgress ?: tr(S.mcp_tasks_background_task_running))
@@ -720,7 +721,7 @@ internal object McpTasks {
         toToolResult: ((ApiServer, NativeOffloadResult, Boolean, String?) -> JSONObject)?,
     ): JSONObject {
         val tid = PREFIX_KEEP + live.spec.name
-        val updated = if (live.endedAt > 0L) live.endedAt else System.currentTimeMillis()
+        val updated = if (live.endedAt > 0L) live.endedAt else Clock.wallMs()
         val wasCancelled = synchronized(lock) { "$ownerKey:${live.spec.name}" in cancelledKeeps }
         val status = when {
             !live.stopped -> "working"
@@ -785,7 +786,7 @@ internal object McpTasks {
 
     /** Readers may discover expiry or denial. Only phone delivery (including registration after delivery) can dispatch. */
     private fun refreshDecision(entry: BridgedTask, fromDecision: Boolean = false): Snapshot {
-        val now = System.currentTimeMillis()
+        val now = Clock.wallMs()
         var launchReplay: List<String>? = null
         val snap = synchronized(entry.lock) {
             if (entry.isTerminalLocked() || entry.phase == Phase.REPLAYING) {
@@ -798,8 +799,7 @@ internal object McpTasks {
                         entry.phase = Phase.COMPLETED
                         entry.finalResult = NativeOffloadResult(1, tr(S.mcp_tasks_question_expired), "ASK_PENDING")
                         entry.statusMessage = tr(S.mcp_tasks_question_expired_2)
-                        entry.completedAt = now
-                        entry.lastUpdatedAt = now
+                        entry.markCompleted(now)
                         entry.lock.notifyAll()
                     }
                     ask.answer == null -> Unit
@@ -807,8 +807,7 @@ internal object McpTasks {
                         entry.phase = Phase.COMPLETED
                         entry.finalResult = NativeOffloadResult(1, tr(S.mcp_tasks_the_user_declined_to_answer), "ASK_DECLINED")
                         entry.statusMessage = tr(S.mcp_tasks_user_declined)
-                        entry.completedAt = now
-                        entry.lastUpdatedAt = now
+                        entry.markCompleted(now)
                         entry.lock.notifyAll()
                     }
                     ask.answer == true && ask.decisionDelivered && fromDecision -> {
@@ -819,8 +818,7 @@ internal object McpTasks {
                         entry.finalResult = res
                         entry.phase = Phase.COMPLETED
                         entry.statusMessage = if (res.exitCode == 0) tr(S.mcp_tasks_user_answered_collected_result) else res.codeOrDefault
-                        entry.lastUpdatedAt = now
-                        entry.completedAt = now
+                        entry.markCompleted(now)
                         entry.lock.notifyAll()
                     }
                 }
@@ -834,8 +832,7 @@ internal object McpTasks {
                     entry.phase = Phase.COMPLETED
                     entry.finalResult = NativeOffloadResult(1, tr(S.mcp_tasks_confirmation_expired), "CONFIRM_PENDING")
                     entry.statusMessage = tr(S.mcp_tasks_confirmation_expired_2)
-                    entry.completedAt = now
-                    entry.lastUpdatedAt = now
+                    entry.markCompleted(now)
                     entry.lock.notifyAll()
                 }
                 req.answer == null -> Unit
@@ -843,8 +840,7 @@ internal object McpTasks {
                     entry.phase = Phase.COMPLETED
                     entry.finalResult = NativeOffloadResult(1, tr(S.mcp_tasks_the_user_denied_confirmation_on), "USER_DENIED")
                     entry.statusMessage = tr(S.mcp_tasks_user_denied_confirmation)
-                    entry.completedAt = now
-                    entry.lastUpdatedAt = now
+                    entry.markCompleted(now)
                     entry.lock.notifyAll()
                 }
                 req.answer == true && req.decisionDelivered && fromDecision -> {
@@ -852,8 +848,7 @@ internal object McpTasks {
                         entry.phase = Phase.COMPLETED
                         entry.finalResult = buildSafeStopAfterConfirmResult(entry)
                         entry.statusMessage = tr(S.mcp_tasks_approved_stopped_safely_without_replayin)
-                        entry.completedAt = now
-                        entry.lastUpdatedAt = now
+                        entry.markCompleted(now)
                         entry.lock.notifyAll()
                     } else {
                         entry.phase = Phase.REPLAYING
@@ -881,11 +876,10 @@ internal object McpTasks {
             val cancelledEarly = synchronized(entry.lock) {
                 if (entry.phase != Phase.REPLAYING) return@Thread
                 if (entry.cancelRequested) {
-                    val t = System.currentTimeMillis()
+                    val t = Clock.wallMs()
                     entry.phase = Phase.CANCELLED
                     entry.statusMessage = tr(S.mcp_tasks_task_cancelled)
-                    entry.completedAt = t
-                    entry.lastUpdatedAt = t
+                    entry.markCompleted(t)
                     entry.lock.notifyAll()
                     true
                 } else false
@@ -900,8 +894,7 @@ internal object McpTasks {
                         val code = if (detached == null) "BAD_TOKEN" else "CONTROL_CHANGED"
                         entry.finalResult = NativeOffloadResult(1, code, code, JSONObject().put("continuation_skipped", true))
                         entry.statusMessage = code
-                        entry.completedAt = System.currentTimeMillis()
-                        entry.lastUpdatedAt = entry.completedAt
+                        entry.markCompleted(Clock.wallMs())
                         entry.lock.notifyAll()
                     }
                 }
@@ -917,12 +910,11 @@ internal object McpTasks {
                     val driftRes = buildDriftStopResult(entry, drift)
                     synchronized(entry.lock) {
                         if (entry.phase == Phase.REPLAYING) {
-                            val t = System.currentTimeMillis()
+                            val t = Clock.wallMs()
                             entry.phase = Phase.COMPLETED
                             entry.finalResult = driftRes
                             entry.statusMessage = tr(S.mcp_tasks_screen_changed_stopped_safely)
-                            entry.completedAt = t
-                            entry.lastUpdatedAt = t
+                            entry.markCompleted(t)
                             entry.activeCall = null
                             entry.lock.notifyAll()
                         }
@@ -968,7 +960,7 @@ internal object McpTasks {
             synchronized(entry.lock) {
                 entry.activeCall = null
                 if (entry.phase != Phase.REPLAYING) return@synchronized
-                val doneAt = System.currentTimeMillis()
+                val doneAt = Clock.wallMs()
                 when {
                     runException != null -> {
                         if (entry.cancelRequested) {
@@ -999,8 +991,7 @@ internal object McpTasks {
                         entry.statusMessage = if (res.exitCode == 0) tr(S.mcp_tasks_completed) else res.codeOrDefault
                     }
                 }
-                entry.completedAt = doneAt
-                entry.lastUpdatedAt = doneAt
+                entry.markCompleted(doneAt)
                 entry.lock.notifyAll()
             }
         }, "vscreen-mcp-task").apply { isDaemon = true; start() }

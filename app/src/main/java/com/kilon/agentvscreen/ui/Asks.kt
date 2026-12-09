@@ -67,7 +67,7 @@ internal object AskWords {
     }
     /** Time left at [now]. Callers pass a ticking `now` ([rememberNow]) so the countdown redraws; reading the clock here alone never did. */
     fun left(a: UserAsk.Ask, now: Long): String {
-        val s = ((a.at + a.validMs - now) / 1000).coerceAtLeast(0)
+        val s = ((a.openedMonoAt + a.validMs - now) / 1000).coerceAtLeast(0)
         return "${s / 60}:${"%02d".format(s % 60)}"
     }
     fun letter(i: Int) = ('A' + i).toString()
@@ -150,7 +150,7 @@ internal fun AskQuick(a: UserAsk.Ask, count: Int, k: Float, modifier: Modifier =
 @Composable
 internal fun HomeAskCard(a: UserAsk.Ask, count: Int) {
     val ctx = LocalContext.current
-    val now = rememberNow()
+    val now = rememberNow(time = Clock::monoMs)
     Column(
         Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp))
             .border(1.5.dp, Brush.linearGradient(listOf(Color(0xFF8B7CFF), Palette.asking)), RoundedCornerShape(24.dp))

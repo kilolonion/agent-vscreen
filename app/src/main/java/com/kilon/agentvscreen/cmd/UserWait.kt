@@ -43,9 +43,8 @@ internal object UserWait {
 
     /** The waiting strong confirmation of the calling token, if any (what it asks, seconds left). */
     private fun confirmOf(tokenId: String?): Pair<String, Long>? {
-        val now = System.currentTimeMillis()
         val r = com.kilon.agentvscreen.host.StrongConfirm.pending.value.lastOrNull { tokenId == null || it.tokenId == tokenId } ?: return null
-        return r.commandName to ((r.at + r.validMs - now) / 1000L).coerceAtLeast(1L)
+        return r.commandName to (r.remainingMs() / 1000L).coerceAtLeast(1L)
     }
 
     /**
@@ -54,11 +53,10 @@ internal object UserWait {
      * itself says (a demonstration waits 15 minutes, a question 10).
      */
     private fun askLeftOf(tokenId: String?, kind: Kind): Long? {
-        val now = System.currentTimeMillis()
         val teach = kind == Kind.LESSON
         return com.kilon.agentvscreen.host.UserAsk.open.value
             .filter { it.live && (tokenId == null || it.token == tokenId) && (it.kind == com.kilon.agentvscreen.host.UserAsk.Kind.TEACH) == teach }
-            .maxByOrNull { it.at }?.let { ((it.at + it.validMs - now) / 1000L).coerceAtLeast(1L) }
+            .maxByOrNull { it.at }?.let { (it.remainingMs() / 1000L).coerceAtLeast(1L) }
     }
 
     /** [r] with the waiting block and `user_action` added when its code waits on the user's phone; else [r] as it is. */

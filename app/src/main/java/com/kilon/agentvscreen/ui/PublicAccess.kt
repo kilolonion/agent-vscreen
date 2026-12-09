@@ -213,7 +213,7 @@ fun PublicPairingCodeCard() {
     val host = LocalHost.current
     val strictWindow by PublicAccess.strictPairingWindowFlow.collectAsState()
     val windowUntil by PublicAccess.pairingWindowUntilFlow.collectAsState()
-    val now = rememberNow()
+    val now = rememberNow(time = Clock::monoMs)
     var codeInput by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -294,7 +294,7 @@ fun PublicPairingCodeCard() {
             onChange = { PublicAccess.setStrictPairingWindow(actx, it) },
         )
         if (strictWindow) {
-            val leftMs = (windowUntil - now).coerceAtLeast(0L)
+            val leftMs = if (windowUntil == 0L) 0L else PublicAccess.pairingRemainingMs(now)
             if (leftMs > 0L) {
                 val sec = (leftMs + 999L) / 1000L
                 val fmt = "%d:%02d".format(java.util.Locale.ROOT, sec / 60, sec % 60)

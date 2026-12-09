@@ -52,8 +52,8 @@ internal object VScreenRules {
 
     class Live(val spec: Spec) {
         /** Wall-clock end (survives a restart, unlike elapsed time). */
-        val endsAt = System.currentTimeMillis() + spec.forMs
-        val startedAt = System.currentTimeMillis()
+        val startedAt = Clock.wallMs()
+        val endsAt = startedAt + spec.forMs
         val startedElapsed = SystemClock.elapsedRealtime()
         @Volatile var checks = 0
         @Volatile var status = tr(S.vscreen_rules_starting)
@@ -182,7 +182,9 @@ internal object VScreenRules {
             }
 
             val arr = o.optJSONArray("keeps") ?: return 0
-            val now = System.currentTimeMillis()
+            val now = Clock.wallMs()
+            // A modification time in the future indicates rollback since this watch file was written.
+            val rolledBack = file()?.lastModified()?.let { it > now } == true
             for (i in 0 until arr.length()) {
                 val k = arr.optJSONObject(i) ?: continue
                 val left = k.optLong("ends_at") - now
@@ -192,7 +194,7 @@ internal object VScreenRules {
                 val agentId = k.optString("agent").takeIf { it.isNotEmpty() && it != "null" }
                     ?: com.kilon.agentvscreen.api.Agents.ofSession(k.optString("sid"))
                 val key = Key(agentId, name)
-                if (left < 10_000L || live.containsKey(key)) continue
+                if (rolledBack || left < 10_000L || live.containsKey(key)) continue
                 com.kilon.agentvscreen.host.quiet("keeps-restore") {
                     val spec = Spec(name, k.optString("sid"), k.optString("cond"), k.optString("app").takeIf { it.isNotEmpty() && it != "null" }, k.optLong("every", 1_000L), left, k.optBoolean("wake"), k.optBoolean("notify"), agentId)
                     val host = factory(spec.cond)

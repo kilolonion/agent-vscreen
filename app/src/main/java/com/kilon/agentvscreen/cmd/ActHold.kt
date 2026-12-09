@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.cmd
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -145,7 +146,7 @@ internal object ActHold {
 
     // Test seams (overridden only in unit tests; reset via resetForTest()).
     internal var sdkIntFn: () -> Int = { Build.VERSION.SDK_INT }
-    internal var clockMsFn: () -> Long = { System.currentTimeMillis() }
+    internal var clockMsFn: () -> Long = Clock::monoMs
     internal var sleepFn: (Long) -> Unit = { ms -> if (ms > 0L) try { Thread.sleep(ms) } catch (_: InterruptedException) {} }
     internal var gateReadyFn: () -> Boolean = { VScreenRemoteDisplay.isConnected() }
     internal var gateHoldFn: (List<String>, Long) -> Int = { procs, maxMs ->
@@ -611,7 +612,7 @@ internal object ActHold {
     }
 
     private fun recordDiag(pkg: String, uid: Int, outcome: String, detail: String, procs: List<ProcVerifyResult>) {
-        val rec = HoldDiagRecord(clockMsFn(), pkg, uid, outcome, detail, procs)
+        val rec = HoldDiagRecord(Clock.wallMs(), pkg, uid, outcome, detail, procs)
         AppLogger.info(TAG, rec.formatLine())
         synchronized(diagHistory) {
             if (diagHistory.size >= 10) diagHistory.removeFirst()
@@ -775,7 +776,7 @@ internal object ActHold {
         }
         synchronized(diagHistory) { diagHistory.clear() }
         sdkIntFn = { Build.VERSION.SDK_INT }
-        clockMsFn = { System.currentTimeMillis() }
+        clockMsFn = Clock::monoMs
         sleepFn = { ms -> if (ms > 0L) try { Thread.sleep(ms) } catch (_: InterruptedException) {} }
         gateReadyFn = { VScreenRemoteDisplay.isConnected() }
         gateHoldFn = { procs, maxMs -> VScreenRemoteDisplay.gateHold(procs, maxMs).getOrDefault(-1) }

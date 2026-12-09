@@ -125,7 +125,7 @@ object VScreenOwnership {
     // ── stretches: the one place that decides who moved an app between the screens ─────────────────────────────
 
     /** An agent command that may move things (launch, act, stop, release): moves seen while it runs are ours. */
-    private class Stretch(val session: String, val pkgs: Set<String>, val at: Long = System.currentTimeMillis())
+    private class Stretch(val session: String, val pkgs: Set<String>, val at: Long = Clock.monoMs())
     private val open = HashMap<Long, Stretch>()
     private var nextToken = 1L
     /** The last stretch that ended and when: an app that opens a page a moment after the last tap is still ours. */
@@ -144,14 +144,14 @@ object VScreenOwnership {
 
     /** The stretch ends: one last look, then what of ours reached the main screen during it (null when nothing). */
     fun stretchEnd(ctx: Context, token: Long): String? {
-        val st = synchronized(this) { open.remove(token)?.also { lastEnded = it to System.currentTimeMillis() } } ?: return null
+        val st = synchronized(this) { open.remove(token)?.also { lastEnded = it to Clock.monoMs() } } ?: return null
         runCatching { tick(ctx) }
         return synchronized(leaks) { leaks.remove(st.session) }?.distinct()?.joinToString(tr(S.agent_guide_sep))
     }
 
     /** The stretch a move seen now belongs to: one running, or one that ended within [GRACE_MS]. */
-    @Synchronized private fun stretchNow(): Stretch? = open.values.also { v -> v.removeAll { System.currentTimeMillis() - it.at > 10 * 60_000L } }.lastOrNull()
-        ?: lastEnded?.takeIf { System.currentTimeMillis() - it.second < GRACE_MS }?.first
+    @Synchronized private fun stretchNow(): Stretch? = open.values.also { v -> v.removeAll { Clock.monoMs() - it.at > 10 * 60_000L } }.lastOrNull()
+        ?: lastEnded?.takeIf { Clock.monoMs() - it.second < GRACE_MS }?.first
 
     private fun leak(session: String, ctx: Context, pkg: String, frontBefore: String?, frontNow: String?) {
         val app = label(ctx, pkg)
@@ -259,7 +259,7 @@ object VScreenOwnership {
     private fun checkLeft(ctx: Context) {
         if (_given.value.isEmpty()) return
         val top = runCatching { VScreenShell.topPackage(0) }.getOrNull()
-        val now = System.currentTimeMillis()
+        val now = Clock.monoMs()
         for (g in _given.value.values) {
             val away = top != null && top != g.pkg
             when {

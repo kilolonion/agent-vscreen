@@ -149,9 +149,9 @@ class McpProtocolCompatTest {
         grantId: String? = null,
         maxWaitMs: Long = 5_000L,
     ): JSONObject {
-        val deadline = System.currentTimeMillis() + maxWaitMs
+        val deadline = System.nanoTime() + maxWaitMs * 1_000_000L
         var last = JSONObject()
-        while (System.currentTimeMillis() < deadline) {
+        while (System.nanoTime() < deadline) {
             val getBody = JSONObject()
                 .put("jsonrpc", "2.0")
                 .put("id", 900)
@@ -968,6 +968,36 @@ class McpProtocolCompatTest {
         assertTrue(StrongConfirm.deny(ctx, first.id))
         assertEquals("USER_DENIED", pollTaskUntilDone("cfm_${first.id}", tok).getJSONObject("result").getJSONObject("structuredContent").getString("code"))
         assertNotNull("A completed handle can yield capacity", wrap(requests.last().id))
+    }
+
+    @Test
+    fun wallJumpsLeaveFlightAndMcpTaskRetentionUnchanged() {
+        var tick = 100_000L
+        var wall = 1_800_000_000_000L
+        val tok = Tokens.byId(Tokens.MAIN)!!
+        val req = mcpReq("{}", tok = tok)
+        com.kilon.agentvscreen.core.Clock.withSourcesForTest({ tick }, { wall }) {
+            server.execOverride = { _, _ -> NativeOffloadResult(0, "fixture") }
+            assertFalse(server.runFor(req, listOf("help"), "s1", "clock-fixture").second)
+            val confirm = StrongConfirm.getOrCreateRequest(
+                risk = Risk.HIGH_RISK, key = "fixture:clock", tokenId = tok.id, tokenName = tok.name,
+                tokenScope = "system", client = Risk.CLIENT_LOCAL, commandName = "open", detail = "fixture",
+                validMs = 60_000, reusable = false, allowHold = true, nowMs = wall).first
+            val output = NativeOffloadResult(1, "pending", "CONFIRM_PENDING",
+                JSONObject().put("confirm", JSONObject().put("id", confirm.id)))
+            assertNotNull(McpTasks.maybeWrap(server, req, listOf("act", "tap Open"), "s1", output))
+            fun listed() = McpTasks.handleList(server, req, 1).getJSONObject("result").getJSONArray("tasks").length()
+            for (jump in listOf(86_400_000L, -172_800_000L)) {
+                wall += jump
+                assertTrue(server.runFor(req, listOf("help"), "s1", "clock-fixture").second)
+                assertEquals(1, listed())
+            }
+            tick += ApiServer.IDEM_MS + 1
+            assertFalse(server.runFor(req, listOf("help"), "s1", "clock-fixture").second)
+            assertEquals(1, listed())
+            tick += 30 * 60_000L + 1
+            assertEquals(0, listed())
+        }
     }
 
     // ── Fix 09: Idempotency cache lookup-before-eviction under full/hit/in-flight/TTL ──

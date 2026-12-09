@@ -22,7 +22,7 @@ object VScreenKnowledge {
 
     fun touch(sid: String?, pkg: String?) {
         if (sid.isNullOrEmpty() || pkg.isNullOrEmpty() || pkg == ctx()?.packageName) return
-        synchronized(lastApps) { lastApps[sid] = Touch(pkg, System.currentTimeMillis()) }
+        synchronized(lastApps) { lastApps[sid] = Touch(pkg, Clock.monoMs()) }
     }
 
     /** The app [sid] launched: pages of other packages it leads to still belong to it (its notes, its pause steps). */
@@ -36,7 +36,7 @@ object VScreenKnowledge {
 
     /** The app [sid] last worked on within [withinMs]. */
     fun lastApp(sid: String?, withinMs: Long = 6 * 3600_000L): String? = sid?.let { s ->
-        synchronized(lastApps) { lastApps[s] }?.takeIf { System.currentTimeMillis() - it.atMs <= withinMs }?.pkg
+        synchronized(lastApps) { lastApps[s] }?.takeIf { Clock.monoMs() - it.atMs <= withinMs }?.pkg
     }
 
     // ── names ────────────────────────────────────────────────────────

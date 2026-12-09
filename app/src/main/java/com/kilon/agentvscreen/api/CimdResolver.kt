@@ -87,7 +87,7 @@ internal object CimdResolver {
     }
     private val fetchTimesBySource = HashMap<String, ArrayDeque<Long>>()
 
-    @Volatile internal var clock: () -> Long = { System.currentTimeMillis() }
+    @Volatile internal var clock: () -> Long = Clock::monoMs
     @Volatile internal var dnsResolver: (String) -> Array<InetAddress> = { host -> InetAddress.getAllByName(host) }
     @Volatile internal var tlsSocketOpener: (InetAddress, String, Int, Int) -> Socket = { addr, host, port, timeoutMs ->
         openPinnedTlsSocket(addr, host, port, timeoutMs)
@@ -99,7 +99,7 @@ internal object CimdResolver {
     internal fun resetForTest() = synchronized(lock) {
         cache.clear()
         fetchTimesBySource.clear()
-        clock = { System.currentTimeMillis() }
+        clock = Clock::monoMs
         dnsResolver = { host -> InetAddress.getAllByName(host) }
         tlsSocketOpener = { addr, host, port, timeoutMs -> openPinnedTlsSocket(addr, host, port, timeoutMs) }
         httpFetcher = { uri, addrs -> defaultFetch(uri, addrs) }

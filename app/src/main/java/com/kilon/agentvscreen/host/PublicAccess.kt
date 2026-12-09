@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.host
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import android.app.KeyguardManager
 import android.app.NotificationChannel
@@ -142,6 +143,8 @@ object PublicAccess {
     val strictPairingWindowFlow: StateFlow<Boolean> = _strictPairingWindow.asStateFlow()
     val strictPairingWindow: Boolean get() = _strictPairingWindow.value
 
+    /** Serialize publication of the visible wall date and the effective elapsed authorization deadline. */
+    private val pairingWindowLock = Any()
     private val _pairingWindowUntil = MutableStateFlow(0L)
     val pairingWindowUntilFlow: StateFlow<Long> = _pairingWindowUntil.asStateFlow()
     val pairingWindowUntil: Long get() = _pairingWindowUntil.value
@@ -149,7 +152,11 @@ object PublicAccess {
     @Volatile var secret: String = newSecret(); private set
     @Volatile var server: PublicServer? = null; private set
     @Volatile var lastActivityAt: Long = 0L; private set
-    @Volatile internal var clock: () -> Long = { System.currentTimeMillis() }
+    private val wallClock: () -> Long = Clock::wallMs
+    @Volatile internal var clock: () -> Long = wallClock
+    private fun monoAt(wall: Long = clock()): Long = if (clock === wallClock) Clock.monoMs() else wall
+    @Volatile private var windowEndsMonoAt: Long? = null
+    @Volatile private var lastActivityMonoAt: Long? = null
     @Volatile internal var currentVersionCode: () -> Int = { BuildConfig.VERSION_CODE }
     @Volatile internal var postNotifications: Boolean = true
     @Volatile internal var startServerOnEnable: Boolean = true
@@ -161,8 +168,10 @@ object PublicAccess {
         val p = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = p
         _channel.value = Channel.of(p.getString(KEY_CHANNEL, null))
-        _strictPairingWindow.value = p.getBoolean(KEY_STRICT_PAIRING_WINDOW, false)
-        _pairingWindowUntil.value = 0L
+        synchronized(pairingWindowLock) {
+            clearPairingWindow()
+            _strictPairingWindow.value = p.getBoolean(KEY_STRICT_PAIRING_WINDOW, false)
+        }
         Cloudflared.init(ctx)
         Ngrok.init(ctx)
         PublicOAuth.init(ctx)
@@ -170,6 +179,7 @@ object PublicAccess {
         val savedVersion = p.getInt(KEY_VERSION_CODE, -1)
         val nowVersion = currentVersionCode()
         lastActivityAt = p.getLong(KEY_LAST_ACTIVITY, 0L)
+        lastActivityMonoAt = null // recover elapsed age from the persisted wall stamp on first check
         savedConsentVersion = p.getInt(KEY_RISK_CONSENT_VERSION, 0)
         _riskConsentAccepted.value = savedConsentVersion == RISK_CONSENT_VERSION
         if (savedEnabled && savedVersion != nowVersion) {
@@ -185,8 +195,10 @@ object PublicAccess {
 
     /** Optional strict mode: reject public registration & pairing unless the user explicitly opened a short pairing window. */
     fun setStrictPairingWindow(ctx: Context? = null, strict: Boolean) {
-        _strictPairingWindow.value = strict
-        if (!strict) _pairingWindowUntil.value = 0L
+        synchronized(pairingWindowLock) {
+            if (!strict) clearPairingWindow()
+            _strictPairingWindow.value = strict
+        }
         val p = prefs ?: ctx?.applicationContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.also { prefs = it }
         p?.edit()?.putBoolean(KEY_STRICT_PAIRING_WINDOW, strict)?.apply()
         Audit.security("public_strict_pairing_window", "enabled=$strict")
@@ -194,20 +206,37 @@ object PublicAccess {
 
     /** Open the strict pairing window for [durationMs] (default 3 minutes). */
     fun openPairingWindow(durationMs: Long = PAIRING_WINDOW_MS): Long {
-        val until = clock() + durationMs.coerceAtLeast(30_000L)
-        _pairingWindowUntil.value = until
-        Audit.security("public_pairing_window_opened", "ms=${until - clock()}")
+        val duration = durationMs.coerceAtLeast(30_000L)
+        val until = synchronized(pairingWindowLock) {
+            val wall = clock()
+            val endWall = wall + duration
+            _pairingWindowUntil.value = endWall
+            windowEndsMonoAt = monoAt(wall) + duration
+            endWall
+        }
+        Audit.security("public_pairing_window_opened", "ms=$duration")
         return until
     }
 
-    fun closePairingWindow() {
-        if (_pairingWindowUntil.value != 0L) {
-            _pairingWindowUntil.value = 0L
-            Audit.security("public_pairing_window_closed", "")
-        }
+    private fun clearPairingWindow(): Boolean = synchronized(pairingWindowLock) {
+        val hadWindow = _pairingWindowUntil.value != 0L
+        // Disarm authorization before publishing the closed state.
+        windowEndsMonoAt = null
+        _pairingWindowUntil.value = 0L
+        hadWindow
     }
 
-    fun isPairingAllowed(nowMs: Long = clock()): Boolean = !strictPairingWindow || nowMs < pairingWindowUntil
+    fun closePairingWindow() {
+        if (clearPairingWindow()) Audit.security("public_pairing_window_closed", "")
+    }
+
+    internal fun pairingRemainingMs(now: Long = monoAt()): Long = synchronized(pairingWindowLock) {
+        windowEndsMonoAt?.let { (it - now).coerceAtLeast(0L) } ?: 0L
+    }
+
+    fun isPairingAllowed(nowMs: Long = clock()): Boolean = synchronized(pairingWindowLock) {
+        !strictPairingWindow || windowEndsMonoAt?.let { monoAt(nowMs) < it } == true
+    }
 
     /** Record acceptance of the current risk disclosure version so the user is not prompted again unless the text changes. */
     fun acceptRiskConsent(ctx: Context? = null, version: Int = RISK_CONSENT_VERSION) {
@@ -570,6 +599,7 @@ object PublicAccess {
         val now = clock()
         val ver = currentVersionCode()
         lastActivityAt = now
+        lastActivityMonoAt = monoAt(now)
         _enabled.value = true
         prefs?.edit()
             ?.putBoolean(KEY_ENABLED, true)
@@ -612,7 +642,10 @@ object PublicAccess {
     /** Record authenticated public activity (valid MCP Bearer or HTTP 200 /oauth/token) for the 24 h idle auto-close timer. */
     fun noteActivity() {
         val now = clock()
-        if (now - lastActivityAt >= 60_000L || lastActivityAt == 0L) {
+        val tick = monoAt(now)
+        val lastTick = lastActivityMonoAt
+        lastActivityMonoAt = tick
+        if (lastTick == null || tick - lastTick >= 60_000L) {
             lastActivityAt = now
             prefs?.edit()?.putLong(KEY_LAST_ACTIVITY, now)?.apply()
         } else {
@@ -623,12 +656,18 @@ object PublicAccess {
     /** Called periodically by [HostService]; auto-closes public access after 24 h without authenticated public activity (7.4). */
     fun checkIdle(ctx: Context, nowMs: Long = clock()): Boolean {
         if (!enabled) return false
+        val tick = monoAt(nowMs)
         val last = lastActivityAt
         if (last <= 0L) {
             lastActivityAt = nowMs
+            lastActivityMonoAt = tick
             return false
         }
-        if (nowMs - last >= IDLE_CLOSE_MS) {
+        val lastTick = lastActivityMonoAt
+        val age = if (lastTick != null) tick - lastTick
+            else if (last <= nowMs) nowMs - last else IDLE_CLOSE_MS // persisted stamp from the future
+        if (age < IDLE_CLOSE_MS && lastTick == null) lastActivityMonoAt = tick - age
+        if (age >= IDLE_CLOSE_MS) {
             disable(ctx.applicationContext, "idle_24h", notifyIdle = true)
             return true
         }
@@ -773,10 +812,13 @@ object PublicAccess {
         _enabled.value = false
         savedConsentVersion = 0
         _riskConsentAccepted.value = false
-        _strictPairingWindow.value = false
-        _pairingWindowUntil.value = 0L
+        synchronized(pairingWindowLock) {
+            clearPairingWindow()
+            _strictPairingWindow.value = false
+        }
         lastActivityAt = 0L
-        clock = { System.currentTimeMillis() }
+        lastActivityMonoAt = null
+        clock = wallClock
         currentVersionCode = { BuildConfig.VERSION_CODE }
         postNotifications = false
         startServerOnEnable = true

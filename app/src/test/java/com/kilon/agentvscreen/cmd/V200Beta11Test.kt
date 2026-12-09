@@ -31,8 +31,8 @@ class V200Beta11Test {
     ).first
 
     private fun waitUntil(ms: Long, ok: () -> Boolean) {
-        val end = System.currentTimeMillis() + ms
-        while (!ok() && System.currentTimeMillis() < end) Thread.sleep(20)
+        val end = System.nanoTime() + ms * 1_000_000L
+        while (!ok() && System.nanoTime() < end) Thread.sleep(20)
     }
 
     @Test fun expiredStrongConfirmLeavesPendingWithoutAnotherEvent() {
@@ -75,11 +75,13 @@ class V200Beta11Test {
     }
 
     @Test fun expiredQuestionLeavesOpenWithoutAnotherEvent() {
-        UserAsk.reset(); UserAsk.bind(null)
-        UserAsk.create(ctx, UserAsk.Kind.TEACH, "teach:e", "教一下", "", validMs = 150)
-        assertEquals(1, UserAsk.open.value.size)
-        waitUntil(2_000) { UserAsk.open.value.isEmpty() }
-        assertTrue(UserAsk.open.value.isEmpty())
-        assertNull(UserAsk.nextExpiryAt)
+        com.kilon.agentvscreen.core.Clock.withSourcesForTest({ System.nanoTime() / 1_000_000L }, System::currentTimeMillis) {
+            UserAsk.reset(); UserAsk.bind(null)
+            UserAsk.create(ctx, UserAsk.Kind.TEACH, "teach:e", "教一下", "", validMs = 150)
+            assertEquals(1, UserAsk.open.value.size)
+            waitUntil(2_000) { UserAsk.open.value.isEmpty() }
+            assertTrue(UserAsk.open.value.isEmpty())
+            assertNull(UserAsk.nextExpiryAt)
+        }
     }
 }

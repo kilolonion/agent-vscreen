@@ -2,6 +2,7 @@ package com.kilon.agentvscreen.cmd
 
 import android.content.Context
 import com.kilon.agentvscreen.api.EventHub
+import com.kilon.agentvscreen.core.Clock
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -19,15 +20,17 @@ class V130Beta17Test {
     private fun ev(seq: Long, at: Long, repeat: Boolean = false) = JSONObject().put("seq", seq).put("session", "s").put("kind", "keep")
         .put("name", "n$seq").put("text", "t").put("at", at).also { if (repeat) it.put("repeat", true) }
 
-    private fun restartWith(handed: JSONArray, handedAt: Long?): List<JSONObject> {
+    private fun restartWith(handed: JSONArray, handedAt: Long?, wall: Long = System.currentTimeMillis()): List<JSONObject> {
         val ctx: Context = RuntimeEnvironment.getApplication()
         EventHub.resetForTest()
         val f = File(File(ctx.filesDir, "vscreen").apply { mkdirs() }, "events.json")
         val o = JSONObject().put("seq", 10).put("queues", JSONObject()).put("handed", JSONObject().put("s", handed))
         if (handedAt != null) o.put("handed_at", JSONObject().put("s", handedAt))
         f.writeText(o.toString())
-        EventHub.init(ctx)
-        return EventHub.take("s", 0L)
+        return Clock.withSourcesForTest({ System.nanoTime() / 1_000_000L }, { wall }) {
+            EventHub.init(ctx)
+            EventHub.take("s", 0L)
+        }
     }
 
     @Test fun anOldUnconfirmedBatchIsNotGivenAgainAfterARestart() {
@@ -47,6 +50,41 @@ class V130Beta17Test {
     @Test fun aFileFromBeforeThisVersionUsesTheEventTimes() {
         val old = System.currentTimeMillis() - 24 * 3_600_000L
         assertTrue(restartWith(JSONArray().put(ev(3, old)), null).isEmpty())
+    }
+
+    @Test fun aBatchHandedOutBeforeTheWallClockWasSetBackExpires() {
+        val future = System.currentTimeMillis() + 24 * 60 * 60_000L
+        assertTrue(restartWith(JSONArray().put(ev(3, future)), future).isEmpty())
+    }
+
+    @Test fun aBatchAtTheExactOldSchemaBoundaryStillRedelivers() {
+        val now = 1_800_000_000_000L
+        val at = now - EventHub.REDELIVER_MS
+        val replay = restartWith(JSONArray().put(ev(3, at)), at, now).single()
+        assertTrue(replay.optBoolean("repeat"))
+        assertEquals(3L, replay.getLong("seq"))
+        assertTrue(restartWith(JSONArray().put(ev(3, at - 1)), at - 1, now).isEmpty())
+    }
+
+    @Test fun wallJumpsDoNotAcknowledgeAnInProcessBatchOrHangAWait() {
+        val ctx: Context = RuntimeEnvironment.getApplication()
+        EventHub.resetForTest()
+        var wall = 1_800_000_000_000L
+        Clock.withSourcesForTest({ 0L }, { wall }) {
+            EventHub.post(ctx, "live-clock-fixture", "keep", "n", "t")
+            val seq = EventHub.take("live-clock-fixture", 0L).single().getLong("seq")
+            for (jump in listOf(86_400_000L, -172_800_000L)) {
+                wall += jump
+                assertEquals(seq, EventHub.take("live-clock-fixture", 0L, again = true).single().getLong("seq"))
+            }
+            val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+            try {
+                val reply = executor.submit<List<JSONObject>> { EventHub.take("frozen-clock-fixture", 40L) }
+                assertTrue(reply.get(2, java.util.concurrent.TimeUnit.SECONDS).isEmpty())
+            } finally {
+                executor.shutdownNow()
+            }
+        }
     }
 
     @Test fun aCutStepDurationIsWrittenOnce() {

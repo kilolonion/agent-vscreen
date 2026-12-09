@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.api
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import android.content.Context
 import com.kilon.agentvscreen.host.AppLogger
@@ -135,7 +136,7 @@ class PublicServer(
                 sock.soTimeout = 5_000
                 val inp = BufferedInputStream(sock.getInputStream())
                 val out = sock.getOutputStream()
-                synchronized(reading) { reading[sock] = System.currentTimeMillis() }
+                synchronized(reading) { reading[sock] = Clock.monoMs() }
                 val req0 = try {
                     HttpCore.readRequest(inp, sock)
                 } catch (e: HttpError) {

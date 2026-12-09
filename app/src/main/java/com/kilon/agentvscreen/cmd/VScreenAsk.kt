@@ -1,5 +1,6 @@
 package com.kilon.agentvscreen.cmd
 
+import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.S
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -54,7 +55,7 @@ internal fun VScreenOffloadHandler.askCmd(sid: String?, args: OffloadArgs): Nati
         if (kind == UserAsk.Kind.POINT || kind == UserAsk.Kind.AREA) {
             val disp = d ?: throw ActionError("NO_SCREEN", tr(S.vscreen_ask_point_area_are_answered_on))
             disp.requestFreshFrame()
-            val frame = disp.awaitFrameAfter(System.currentTimeMillis() - 500, 1_500L) ?: disp.latestFrame()
+            val frame = disp.awaitFrameAfter(Clock.monoMs() - 500, 1_500L) ?: disp.latestFrame()
                 ?: throw ActionError("NO_FRAME", tr(S.vscreen_ask_the_screen_has_no_picture))
             w = disp.width; h = disp.height
             pic = savePicture(frame)
@@ -68,7 +69,7 @@ internal fun VScreenOffloadHandler.askCmd(sid: String?, args: OffloadArgs): Nati
     if (call?.cancelled == true && ask.answer == null) { UserAsk.withdraw(context, ask); throw ActionError("CANCELLED", tr(S.vscreen_ask_the_caller_went_away_the)) }
     when (ask.answer) {
         null -> {
-            val leftSec = ((ask.at + ask.validMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(1L)
+            val leftSec = (ask.remainingMs() / 1000L).coerceAtLeast(1L)
             val askData = JSONObject().put(
                 "ask",
                 JSONObject().put("id", ask.id).put("kind", kind.key).put("expires_in_s", leftSec),
