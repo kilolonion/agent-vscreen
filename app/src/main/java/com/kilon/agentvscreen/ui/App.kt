@@ -154,7 +154,10 @@ interface AppHost {
     fun copy(label: String, text: String, sensitive: Boolean = false)
     fun say(text: String)
     fun grantShizuku()
-    fun diagnostics(items: List<Setup.Item>): com.kilon.agentvscreen.host.DiagReport
+    fun diagnostics(
+        items: List<Setup.Item>,
+        request: com.kilon.agentvscreen.host.DiagRequest,
+    ): com.kilon.agentvscreen.host.DiagReport
     fun recreateForLanguage()
 }
 

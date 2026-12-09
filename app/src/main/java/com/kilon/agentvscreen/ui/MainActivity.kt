@@ -157,23 +157,32 @@ class MainActivity : ComponentActivity(), AppHost {
         }
     }
 
-    override fun diagnostics(items: List<Setup.Item>): com.kilon.agentvscreen.host.DiagReport {
+    override fun diagnostics(
+        items: List<Setup.Item>,
+        request: com.kilon.agentvscreen.host.DiagRequest,
+    ): com.kilon.agentvscreen.host.DiagReport {
         val s = BackgroundOperation.state.value
         val L = com.kilon.agentvscreen.host.Liveness
-        val app = com.kilon.agentvscreen.host.DiagReport(listOf(
-            com.kilon.agentvscreen.host.DiagSection("app", "", buildString {
+        val app = com.kilon.agentvscreen.host.DiagReport(buildList {
+            add(com.kilon.agentvscreen.host.DiagSection("app", "", buildString {
                 appendLine("Agent-VScreen ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
                 appendLine("service: ${if (HostService.isAlive) "running" else "stopped"} · 127.0.0.1:${ApiConfig.port}" + (HostService.server?.lastError?.let { " · error: $it" } ?: ""))
                 append("state: ${s.connection}${s.connectionError?.let { " ($it)" } ?: ""} · screen ${s.displayId ?: "none"} ${s.screenWidth}x${s.screenHeight} · ${Palette.word(modeOf(s))}")
-            }),
+            }))
             // 2.0.4: the setup list in full for the copy; the summary names only what is missing.
-            com.kilon.agentvscreen.host.DiagSection("setup", "setup",
+            add(com.kilon.agentvscreen.host.DiagSection("setup", "setup",
                 full = items.joinToString("\n") { "${if (it.ok) "✓" else "✗"} ${it.key}: ${it.detail}" } + "\naccessibility self-heal: ${A11yHeal.lastResult ?: "-"}",
-                brief = items.filter { !it.ok }.joinToString("\n") { "✗ ${it.key}: ${it.detail}" }.ifEmpty { "all ${items.size} ok" }),
-            // The liveness JSON in full for the copy; the summary says in words what was unusual.
-            com.kilon.agentvscreen.host.DiagSection("liveness", "background", full = L.json().toString(), brief = L.brief(),
-                topics = setOf(com.kilon.agentvscreen.host.FeedbackTopic.POWER, com.kilon.agentvscreen.host.FeedbackTopic.CONNECT, com.kilon.agentvscreen.host.FeedbackTopic.CRASH, com.kilon.agentvscreen.host.FeedbackTopic.OTHER)),
-        ))
-        return app + com.kilon.agentvscreen.cmd.Diag.report(this@MainActivity)
+                brief = items.filter { !it.ok }.joinToString("\n") { "✗ ${it.key}: ${it.detail}" }.ifEmpty { "all ${items.size} ok" }))
+            // Recognition has a separate passive snapshot. Don't recover or reset OCR via the liveness summary.
+            val liveTopics = setOf(
+                com.kilon.agentvscreen.host.FeedbackTopic.POWER, com.kilon.agentvscreen.host.FeedbackTopic.CONNECT,
+                com.kilon.agentvscreen.host.FeedbackTopic.CRASH, com.kilon.agentvscreen.host.FeedbackTopic.OTHER,
+            )
+            if (request.includes(liveTopics)) add(com.kilon.agentvscreen.host.DiagSection(
+                "liveness", "background", full = L.json(includeOcr = false).toString(),
+                brief = L.brief(includeOcr = false), topics = liveTopics,
+            ))
+        })
+        return app + com.kilon.agentvscreen.cmd.Diag.report(this@MainActivity, request)
     }
 }

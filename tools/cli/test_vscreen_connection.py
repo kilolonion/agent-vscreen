@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""Behavior and request counts from the real installed CLI against local HTTP fixtures."""
+import hashlib
+import http.server
+import json
+import os
+import re
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+SOURCE = Path(__file__).resolve().parents[2] / "app/src/main/assets/cli/vscreen.sh"
+TOKEN = "test-session-secret"
+CODE = "avc_cli_fixture"
+VERSION = "fixture"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def check_hash(*items):
+    return sha("\n".join(items).encode())
+
+
+class Phone(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def record(self, what):
+        with self.server.trace_lock:
+            self.server.trace.append(what)
+
+    def reply(self, status, data, signed=False, exit_code=None):
+        self.send_response(status)
+        if signed:
+            n = self.headers["X-VScreen-Nonce"]
+            proof = check_hash(self.server.key, n, "resp", sha(data), self.server.key)
+            self.send_header("X-VScreen-Proof", proof if not self.server.bad_proof else "invalid")
+            self.send_header("X-VScreen-Version", VERSION)
+        if exit_code is not None:
+            self.send_header("X-VScreen-Exit", str(exit_code))
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def allowed(self, body=b""):
+        key = self.server.key
+        ts = self.headers.get("X-VScreen-Time", "")
+        n = self.headers.get("X-VScreen-Nonce", "")
+        sign = check_hash(key, ts, n, self.command, self.path, sha(body), key)
+        return ts != "" and n != "" and sign == self.headers.get("X-VScreen-Sign")
+
+    def do_GET(self):
+        uri = urlsplit(self.path)
+        if uri.path == "/v2/ping":
+            n = parse_qs(uri.query).get("n", [None])[0]
+            self.record("challenge" if n else "health")
+            body = dict(app="agent-vscreen", pid=self.server.pid)
+            if n:
+                k = self.server.key
+                body["you"] = check_hash(k, n, "ping", k)
+            self.reply(200, json.dumps(body, separators=(",", ":")).encode())
+        elif uri.path == "/v2/ready":
+            self.record("ready")
+            if not self.server.has_ready:
+                self.reply(404, b"not found")
+            elif not self.allowed():
+                self.reply(401, b"invalid token")
+            else:
+                ready = self.server.ready
+                body = json.dumps(dict(ok=True, ready=ready, blocking=[] if ready else ["no_privilege"]), separators=(",", ":"))
+                self.reply(200, body.encode(), signed=True)
+        elif uri.path in ("/cli", "/v2/cli"):
+            self.record("signed_download" if uri.path == "/v2/cli" else "download")
+            if uri.path == "/v2/cli" and not self.allowed():
+                self.reply(401, b"invalid token")
+            else:
+                self.reply(200, self.server.script, signed=uri.path == "/v2/cli")
+        elif uri.path in ("/skill", "/memory"):
+            self.reply(200, b"example instructions")
+        else:
+            self.reply(404, b"missing")
+
+    def do_POST(self):
+        self.record(self.path.split("?", 1)[0])
+        b = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/v2/pair/exchange":
+            if json.loads(b)["code"] == CODE:
+                self.reply(200, json.dumps({"token": TOKEN}, separators=(",", ":")).encode())
+            else:
+                self.reply(401, b"invalid code")
+            return
+        if not self.allowed(b):
+            self.reply(401, b"invalid token")
+            return
+        action = bytes.fromhex(b.decode().splitlines()[0]).decode()
+        if action == "disconnect":
+            self.connection.shutdown(socket.SHUT_RDWR)
+            self.connection.close()
+            return
+        if action == "restart":
+            self.server.pid += 1
+            time.sleep(12)
+        if action == "slow":
+            time.sleep(5.8)
+        self.reply(200, b"ok\n", signed=True, exit_code=0)
+
+
+def phone(port=0, token=TOKEN):
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Phone)
+    srv.pid = 100
+    srv.key = sha(token.encode())
+    srv.ready = srv.has_ready = True
+    srv.bad_proof = False
+    srv.trace = []
+    srv.trace_lock = threading.Lock()
+    src = re.sub(r"«([^«»|]*)\|([^«»]*)»", r"\2", SOURCE.read_text())
+    srv.script = src.replace("@@PORT@@", str(srv.server_port)).replace("@@VERSION@@", VERSION).encode()
+    srv.url = f"http://127.0.0.1:{srv.server_port}"
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    return srv
+
+
+class ConnectionTest(unittest.TestCase):
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.root = Path(td.name)
+        self.bin = self.root / "bin"
+        self.home = self.root / "home"
+        self.cfg = self.home / ".config" / "agent-vscreen" / "env"
+        self.bootstrap = self.root / "bootstrap"
+        self.srv = self.register(phone())
+        self.bootstrap.write_bytes(self.srv.script)
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("VSCREEN_")}
+        self.env.update(HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"),
+                        TMPDIR=str(self.root), VSCREEN_URL=self.srv.url,
+                        VSCREEN_NO_UPDATE="1", VSCREEN_SHOTS="none")
+
+    def register(self, srv):
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv
+
+    def proc(self, *args, **env):
+        return subprocess.run(args, env=dict(self.env, **env), text=True, capture_output=True, timeout=19)
+
+    def install(self, *args, **env):
+        return self.proc("sh", str(self.bootstrap), "install", *args, **env)
+
+    def cli(self, *args, **env):
+        return self.proc(str(self.bin / "vscreen"), *args, **env)
+
+    def strict_install(self):
+        p = self.install("--strict", TOKEN, str(self.bin))
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        self.assertIn("FILE_WRITE=ok", p.stdout)
+        self.assertIn("AUTHORIZATION=ok DATA_READY=true SCREEN_CONTENT=not_checked", p.stdout)
+        self.assertEqual(["challenge", "ready", "signed_download"], self.srv.trace)
+        self.assertEqual(0o600, self.cfg.stat().st_mode & 0o777)
+
+    def test_fast_uses_one_discovery_and_one_post(self):
+        self.strict_install()
+        self.srv.trace.clear()
+        for _ in range(10):
+            p = self.cli("status")
+            self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        self.assertEqual(["challenge", "/v2/run"] * 10, self.srv.trace)
+
+    def test_status_check_and_legacy_install_stay_nonmutating(self):
+        self.srv.has_ready = False
+        p = self.install(TOKEN, str(self.bin))
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        self.assertIn("AUTHORIZATION=instance_proof DATA_READY=unknown", p.stdout)
+        self.assertNotIn("/v2/run", self.srv.trace)
+        previous = self.cfg.read_bytes()
+        self.srv.has_ready = True
+        self.srv.trace.clear()
+        p = self.cli("--check")
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        self.assertIn("AUTHORIZATION=ok DATA_READY=true", p.stdout)
+        self.assertEqual(["challenge", "ready"], self.srv.trace)
+        self.assertEqual(previous, self.cfg.read_bytes())
+
+    def test_strict_blocked_denied_unverified_and_old_do_not_replace_files(self):
+        self.strict_install()
+        old = ((self.bin / "vscreen").read_bytes(), self.cfg.read_bytes())
+        for mode, token, expect in [
+            ("blocked", TOKEN, "DATA_READY=false"),
+            ("denied", "wrong", "AUTHORIZATION=denied"),
+            ("tampered", TOKEN, "AUTHORIZATION=unverified"),
+            ("old", TOKEN, "DATA_READY=unknown"),
+        ]:
+            with self.subTest(mode):
+                self.srv.ready = mode != "blocked"
+                self.srv.bad_proof = mode == "tampered"
+                self.srv.has_ready = mode != "old"
+                self.srv.trace.clear()
+                p = self.install("--strict", token, str(self.bin))
+                self.assertNotEqual(0, p.returncode, p.stdout + p.stderr)
+                self.assertIn(expect, p.stderr)
+                self.assertIn("FILE_WRITE=not_committed", p.stderr)
+                self.assertEqual(old, ((self.bin / "vscreen").read_bytes(), self.cfg.read_bytes()))
+                self.assertNotIn("signed_download", self.srv.trace)
+                self.assertNotIn("/v2/pair/exchange", self.srv.trace)
+
+    def test_file_preflight_does_not_consume_code_and_later_failure_discloses_exchange(self):
+        occupied = self.root / "not-dir"
+        occupied.write_text("file")
+        p = self.install("--strict", CODE, str(occupied))
+        self.assertNotEqual(0, p.returncode)
+        self.assertIn("FILE_WRITE=failed", p.stderr)
+        self.assertEqual([], self.srv.trace)
+        self.srv.ready = False
+        p = self.install("--strict", CODE, str(self.bin))
+        self.assertNotEqual(0, p.returncode)
+        self.assertIn("one-time code was exchanged", p.stderr)
+        self.assertEqual(1, self.srv.trace.count("/v2/pair/exchange"))
+        self.assertFalse(self.cfg.exists())
+
+    def test_reachability_failure_is_not_a_claim_of_denied_authorization(self):
+        self.strict_install()
+        not_a_server = socket.socket()
+        with not_a_server:
+            not_a_server.bind(("127.0.0.1", 0))
+            url = f"http://127.0.0.1:{not_a_server.getsockname()[1]}"
+            p = self.cli("--check", VSCREEN_URL=url)
+        self.assertNotEqual(0, p.returncode)
+        self.assertIn("REACHABILITY=failed AUTHORIZATION=unknown", p.stdout)
+
+    def test_long_wait_and_mid_run_restart_do_not_resend(self):
+        self.strict_install()
+        self.srv.trace.clear()
+        p = self.cli("slow")
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        self.assertEqual(["challenge", "/v2/run", "health"], self.srv.trace)
+        self.srv.trace.clear()
+        p = self.cli("restart")
+        self.assertNotEqual(0, p.returncode)
+        self.assertIn("APP_RESTARTED", p.stderr)
+        self.assertIn("request_id=", p.stderr)
+        self.assertEqual(["challenge", "/v2/run", "health"], self.srv.trace)
+
+    def test_disconnect_is_unknown_and_never_automatically_resends(self):
+        self.strict_install()
+        self.srv.trace.clear()
+        p = self.cli("disconnect")
+        self.assertNotEqual(0, p.returncode)
+        self.assertIn("RESULT_UNKNOWN", p.stderr)
+        self.assertIn("request_id=", p.stderr)
+        self.assertEqual(["challenge", "/v2/run"], self.srv.trace)
+
+    def test_cutover_skips_ready_but_unproved_app_on_configured_port(self):
+        self.strict_install()
+        for _ in range(30):
+            a = phone(token="other-instance")
+            try:
+                b = phone(a.server_port + 1)
+            except OSError:
+                a.shutdown(); a.server_close()
+            else:
+                self.register(a); self.register(b)
+                break
+        else:
+            self.fail("could not find adjacent fixture ports")
+        r = self.cli("status", VSCREEN_URL=a.url)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual(["challenge"], a.trace)
+        self.assertEqual(["challenge", "/v2/run"], b.trace)
+
+
+if __name__ == "__main__":
+    unittest.main()

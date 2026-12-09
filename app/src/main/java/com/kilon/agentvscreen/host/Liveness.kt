@@ -158,7 +158,7 @@ object Liveness {
      * 2.0.4 (issue #100): [json] in words, only what is unusual, for the feedback summary. The JSON listed every
      * healthy watchdog with a raw timestamp, which told the reader nothing.
      */
-    fun brief(): String {
+    fun brief(includeOcr: Boolean = true): String {
         val now = SystemClock.elapsedRealtime()
         val parts = ArrayList<String>()
         parts += if (foreground) "foreground service ok" else "NOT a foreground service (${foregroundError ?: "unknown"})"
@@ -170,12 +170,12 @@ object Liveness {
         if (deaths > 0) parts += "background thread deaths $deaths (last: ${com.kilon.agentvscreen.core.ThreadGuard.last})"
         val bad = com.kilon.agentvscreen.core.LoopWatchdog.process.unhealthyCriticalNames()
         if (bad.isNotEmpty()) parts += "unhealthy loops: " + bad.joinToString(", ")
-        com.kilon.agentvscreen.core.VScreenOcr.selfTestStatusJson(app)
+        if (includeOcr) com.kilon.agentvscreen.core.VScreenOcr.selfTestStatusJson(app)
             .takeIf { it.optString("state") !in setOf("done", "idle", "running", "pending", "") }?.let { parts += "ocr self-test: $it" }
         return parts.joinToString("\n")
     }
 
-    fun json(): JSONObject = JSONObject()
+    fun json(includeOcr: Boolean = true): JSONObject = JSONObject()
         .put("foreground_service", foreground)
         .put("foreground_error", foregroundError ?: JSONObject.NULL)
         .put("frozen_count", freezes)
@@ -196,7 +196,7 @@ object Liveness {
         .put("swallowed_total", Swallowed.totalCount())
         .put("watchdogs", com.kilon.agentvscreen.core.LoopWatchdog.process.jsonArray())
         .put("gate", gateJson() ?: JSONObject.NULL)
-        .put("ocr_selftest", com.kilon.agentvscreen.core.VScreenOcr.selfTestStatusJson(app))
+        .also { if (includeOcr) it.put("ocr_selftest", com.kilon.agentvscreen.core.VScreenOcr.selfTestStatusJson(app)) }
 
     /**
      * Open the vendor page where an app is allowed to keep running in the background (launch manager / autostart);

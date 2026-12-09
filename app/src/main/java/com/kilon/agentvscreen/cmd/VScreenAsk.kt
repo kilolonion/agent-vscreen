@@ -83,6 +83,15 @@ internal fun VScreenOffloadHandler.askCmd(sid: String?, args: OffloadArgs): Nati
             throw ActionError("ASK_DECLINED", tr(S.vscreen_ask_the_user_chose_not_to, question)) }
         true -> UserAsk.markUsed(ask)
     }
+    return collectedAsk(ask, args)
+}
+
+/** Formats the original answered question without opening a new question or performing a screen input. */
+internal fun VScreenOffloadHandler.collectedAsk(ask: UserAsk.Ask, args: OffloadArgs): NativeOffloadResult {
+    val session = ask.session
+    val question = ask.title
+    val kind = ask.kind
+    val d = BackgroundOperation.previewDisplayFor(session)
     val reply = ask.reply ?: JSONObject()
     feedbackOf(reply)?.let { throw it }
     val els = synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[session] }

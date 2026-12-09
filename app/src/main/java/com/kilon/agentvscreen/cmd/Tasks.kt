@@ -15,7 +15,7 @@ import java.util.concurrent.Executors
  * 2-minute HTTP request, which proxies and agent tool timeouts cut, leaving the phone working for nobody.
  */
 internal object Tasks {
-    class Task(val id: String, val session: String, val owner: String, val line: String, val call: Call) {
+    class Task(val id: String, val session: String, val owner: String, val line: String, val call: Call, override val run: RunBook.Run) : RunBook.Handle {
         val startedAt = System.currentTimeMillis()
         @Volatile var result: NativeOffloadResult? = null
         @Volatile var endedAt = 0L
@@ -25,13 +25,13 @@ internal object Tasks {
 
     private const val KEEP_MS = 30 * 60_000L
     private const val MAX_RUNNING = 4
-    private val tasks = LinkedHashMap<String, Task>()
+    private val tasks = RunBook.Space<Task>()
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "vscreen-task").apply { isDaemon = true } }
     private var seq = 0
 
     private fun prune() {
         val now = System.currentTimeMillis()
-        tasks.values.removeAll { it.result != null && now - it.endedAt > KEEP_MS }
+        tasks.removeIf { it.result != null && now - it.endedAt > KEEP_MS }
     }
 
     fun start(h: VScreenOffloadHandler, sid: String, sub: String, argv: List<String>): NativeOffloadResult {
@@ -43,9 +43,12 @@ internal object Tasks {
             val id = "t" + (++seq) + "-" + java.lang.Long.toString((Math.random() * 46656).toLong(), 36)
             val c = Call(sid, parent?.tokenId ?: "main", parent?.tokenName ?: "main", parent?.scopes ?: setOf("look", "operate", "system"), parent?.peer, parent?.requestId, parent?.lang, parent?.trustUntil ?: 0L, parent?.via ?: com.kilon.agentvscreen.api.Abilities.Via.CLI, parent?.source ?: Call.Source.LOCAL)
             c.taskId = id
+            c.runOwner = parent?.runOwner ?: c.tokenId
+            val receipt = parent?.runReceipt ?: RunBook.Run(c.tokenId, c.runOwner, sid, sub, false)
+            c.runReceipt = receipt
             // 1.4.2-beta6: a task plans with what its caller saw, so it keeps the epoch the request arrived in.
             parent?.let { c.epoch = it.epoch }
-            Task(id, sid, c.tokenId, com.kilon.agentvscreen.host.Audit.redact(argv).take(120), c).also { tasks[id] = it }
+            Task(id, sid, c.tokenId, com.kilon.agentvscreen.host.Audit.redact(argv).take(120), c, receipt).also { tasks[id] = it }
         }
         // 1.3: a task is part of its session's turn for as long as it runs. Before, only the request that started it
         // counted, so after the quiet minutes the turn ended (screen paused, takeover dropped) under a task still working.
@@ -55,9 +58,11 @@ internal object Tasks {
             finally { com.kilon.agentvscreen.api.Turns.end(sid) }
         }
         pool.execute {
+            t.run.begin()
             val r = try { run() } catch (e: Throwable) { h.err("INTERNAL_ERROR", "${e.javaClass.simpleName}: ${e.message}") }
             // prune() treats a published result as finished and reads its timestamp.
             t.endedAt = System.currentTimeMillis()
+            t.run.finish(r.codeOrDefault, r.exitCode == 0, r.data)
             t.result = r
             synchronized(t.lock) { t.lock.notifyAll() }
         }
@@ -82,10 +87,17 @@ internal object Tasks {
         t
     }
 
-    private fun mine(t: Task, sid: String): Boolean = t.owner == (Call.current()?.tokenId ?: "main") && (t.session == sid || Call.current() == null)
+    private fun mine(t: Task, sid: String): Boolean = t.owner == (Call.current()?.tokenId ?: "main") && t.run.owner == (Call.current()?.runOwner ?: "main") && (t.session == sid || Call.current() == null)
 
     fun command(sid: String, args: OffloadArgs): NativeOffloadResult {
         val p = args.positional
+        if (p == listOf("runs")) {
+            val caller = Call.current()
+            val rows = RunBook.list(caller?.tokenId ?: "main", caller?.runOwner ?: "main", sid).map { it.json() }
+            val arr = JSONArray(rows)
+            return NativeOffloadResult(0, rows.joinToString("\n") { "${it.getString("id")}  ${it.getString("command")}  ${it.getString("state")}" } + "\n",
+                "OK", JSONObject().put("runs", arr))
+        }
         if (p.isEmpty()) {
             val list = synchronized(tasks) { prune(); tasks.values.filter { mine(it, sid) }.toList() }
             if (list.isEmpty()) return NativeOffloadResult(0, tr(S.tasks_no_tasks_launch_act_collect) + "\n", "OK", JSONObject().put("tasks", JSONArray()))
@@ -110,7 +122,7 @@ internal object Tasks {
             (t.call.lastProgress?.let { tr(S.tasks_last_finished_step, it) } ?: "") + tr(S.tasks_task_wait_2m_waits_again, id) + "\n", "TASK_RUNNING",
             JSONObject().put("task", id).put("state", t.state).put("last_step", t.call.lastProgress ?: JSONObject.NULL))
         // The task's own result, as if the command had been called directly.
-        return r.copy(data = (r.data ?: JSONObject()).put("task", id).put("state", t.state))
+        return r.copy(data = JSONObject().also { out -> r.data?.let { d -> for (k in d.keys()) out.put(k,d.get(k)) } }.put("task", id).put("state", t.state))
     }
 
     /** 2.0.0-beta3 (3.8): summarize this session's path from TaskLog + PageBook only (no screen read, <= 600 chars). */

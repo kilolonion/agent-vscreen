@@ -57,12 +57,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kilon.agentvscreen.core.VScreenRules
+import com.kilon.agentvscreen.host.AppLogger
 import com.kilon.agentvscreen.host.Audit
+import com.kilon.agentvscreen.host.DiagReport
+import com.kilon.agentvscreen.host.DiagRequest
 import com.kilon.agentvscreen.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -116,14 +120,21 @@ fun RecordsTab(bottom: Dp) {
     var filter by remember { mutableStateOf(Filter.ALL) }
     // 1.4.0-beta7: whose records (null = every agent); shown once more than one agent left any.
     var who by RecordsWho::value
-    var lines by remember { mutableStateOf(emptyList<Line>()) }
+    var tasks by remember { mutableStateOf(emptyList<Line.T>()) }
+    var asks by remember { mutableStateOf(emptyList<Line.A>()) }
     LaunchedEffect(beat, app.tick) {
-        lines = withContext(Dispatchers.IO) {
-            val tasks = TaskLog.recent(60).map { Line.T(it) }
-            val asks = runCatching { Audit.tail(400).filter { it.optString("kind") == "consent" && answerWord(it.optString("answer")) != null }.map { Line.A(it) } }.getOrDefault(emptyList())
-            (tasks + asks).sortedByDescending { it.at }
+        tasks = withContext(Dispatchers.IO) { TaskLog.recent(60).map { Line.T(it) } }
+    }
+    LaunchedEffect(Unit) {
+        Audit.revision.collect {
+            asks = withContext(Dispatchers.IO) {
+                Audit.tail(400).filter { it.optString("kind") == "consent" && answerWord(it.optString("answer")) != null }.map { Line.A(it) }
+            }
+            // StateFlow conflates writes during bursts. A quiet log incurs no repeated read.
+            delay(4_000)
         }
     }
+    val lines = remember(tasks, asks) { (tasks + asks).sortedByDescending { it.at } }
     fun agentOf(l: Line) = com.kilon.agentvscreen.api.Agents.ofSession(when (l) { is Line.T -> l.t.session; is Line.A -> l.o.optString("session") })
     val whoList = lines.map(::agentOf).distinct()
     var picking by remember { mutableStateOf(false) }
@@ -303,13 +314,14 @@ fun LessonsPage() {
     }
 }
 
-/** The whole activity log; copy and clear are in the top bar. */
+/** The recent activity log; copy and clear are in the top bar. */
 @Composable
 fun LogPage() {
     val host = LocalHost.current
     var n by remember { mutableIntStateOf(0) }
     var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
     var askClear by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(n) { rows = withContext(Dispatchers.IO) { Audit.tail(200) } }
     MiuixLazyPage(tr(S.records_activity_log), actions = {
         IconButton(onClick = { n++ }) { Icon(MiuixIcons.Refresh, tr(S.records_refresh)) }
@@ -328,7 +340,10 @@ fun LogPage() {
         onDismissRequest = { askClear = false },
         title = { DialogTitle(tr(S.records_clear_the_activity_log)) },
         text = { Text(tr(S.records_this_cannot_be_undone)) },
-        confirmButton = { LinkButton(onClick = { Audit.clear(); askClear = false; n++ }) { Text(tr(S.automation_clear), color = Palette.stopped) } },
+        confirmButton = { LinkButton(onClick = {
+            askClear = false
+            scope.launch { withContext(Dispatchers.IO) { Audit.clear() }; n++ }
+        }) { Text(tr(S.automation_clear), color = Palette.stopped) } },
         dismissButton = { LinkButton(onClick = { askClear = false }) { Text(tr(S.app_picker_cancel)) } },
     )
 }
@@ -343,18 +358,53 @@ fun DiagPage() {
     val scope = rememberCoroutineScope()
     var collecting by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
-    fun collectReport(deliver: (com.kilon.agentvscreen.host.DiagReport) -> Unit) {
+    var log by remember { mutableStateOf("") }
+    var ocrResult by remember { mutableStateOf<String?>(null) }
+    var testingOcr by remember { mutableStateOf(false) }
+
+    LaunchedEffect(open) {
+        if (!open) log = ""
+        else AppLogger.revision.collect {
+            log = withContext(Dispatchers.IO) { AppLogger.tail(80) }
+            delay(750)
+        }
+    }
+
+    fun collectReport(request: DiagRequest = DiagRequest(), deliver: (DiagReport) -> Unit) {
         if (collecting) return
         collecting = true
         val items = app.items
         scope.launch {
             try {
-                deliver(withContext(Dispatchers.IO) { host.diagnostics(items) })
+                deliver(withContext(Dispatchers.IO) { host.diagnostics(items, request) })
             } finally {
                 collecting = false
             }
         }
     }
+
+    fun runOcrTest() {
+        if (collecting) return
+        collecting = true
+        testingOcr = true
+        ocrResult = null
+        scope.launch {
+            try {
+                ocrResult = withContext(Dispatchers.IO) {
+                    try {
+                        com.kilon.agentvscreen.core.VScreenOcr.selfTest(ctx)
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        tr(S.records_ocr_test_unavailable)
+                    }
+                }.let { if (it == "THERMAL_LIMIT") tr(S.records_ocr_test_thermal) else it }
+            } finally {
+                testingOcr = false
+                collecting = false
+            }
+        }
+    }
+
     fun collectDiagnostics(deliver: (String) -> Unit) = collectReport { deliver(it.full) }
     fun redacted(report: String) = com.kilon.agentvscreen.host.Feedback.redact(report, com.kilon.agentvscreen.host.Feedback.userHosts())
     MiuixPage(tr(S.records_diagnostics_and_feedback)) {
@@ -368,6 +418,10 @@ fun DiagPage() {
                         .putExtra(android.content.Intent.EXTRA_TEXT, com.kilon.agentvscreen.host.Feedback.redact(report, com.kilon.agentvscreen.host.Feedback.userHosts())), tr(S.records_send_diagnostics)))
                 }
             } })
+            ArrowPreference(title = tr(S.records_run_ocr_test),
+                summary = tr(if (testingOcr) S.records_ocr_test_running else S.records_ocr_test_explicit),
+                onClick = { runOcrTest() })
+            ocrResult?.let { report -> SelectionContainer { Text(report, modifier = Modifier.padding(12.dp)) } }
             SwitchPreference(checked = open, onCheckedChange = { open = it }, title = tr(S.records_show_the_recent_log))
         }
         // 2.0.1 (rainbow): feedback in one tap, with the report redacted once more (a GitHub issue is public).
@@ -390,8 +444,8 @@ fun DiagPage() {
         }
         if (asking) FeedbackDialog(onDismiss = { asking = false }) { topic, topicLabel, oneLine ->
             asking = false
-            collectReport { report ->
-                // The full report goes to the clipboard; the link carries only what helps with this kind of problem.
+            collectReport(DiagRequest(topic = topic)) { report ->
+                // The full topical report goes to the clipboard; the link carries only a redacted summary.
                 host.copy(tr(S.records_diagnostics), redacted(report.full))
                 val url = com.kilon.agentvscreen.host.Feedback.issueUrl(
                     title = com.kilon.agentvscreen.host.Feedback.issueTitle(com.kilon.agentvscreen.BuildConfig.VERSION_NAME, topicLabel, oneLine),
@@ -402,7 +456,7 @@ fun DiagPage() {
         }
         if (open) Group(padded = true) {
             SelectionContainer {
-                Text(com.kilon.agentvscreen.host.AppLogger.tail(80), fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp, modifier = Modifier.fillMaxWidth())
+                Text(log, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp, modifier = Modifier.fillMaxWidth())
             }
         }
     }

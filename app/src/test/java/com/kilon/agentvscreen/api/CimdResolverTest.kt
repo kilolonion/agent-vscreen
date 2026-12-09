@@ -479,6 +479,7 @@ class CimdResolverTest {
             }
 
         val wrappedA = McpTasks.maybeWrap(
+            apiServer,
             pubMcpReq(pairingA, "{}"),
             listOf("act", "tap Pay"),
             "s1",

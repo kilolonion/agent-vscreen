@@ -47,6 +47,7 @@ object UserAsk {
               val picture: File? = null, val screenW: Int = 0, val screenH: Int = 0,
               val validMs: Long = VALID_MS) {
         /** CONFIRM: null = not answered; true = allowed; false = denied. Other kinds: true = answered ([reply]), false = declined. */
+        @Volatile internal var decisionDelivered = false
         @Volatile var answer: Boolean? = null
         @Volatile var reply: JSONObject? = null
         @Volatile var answeredAt = 0L
@@ -152,7 +153,7 @@ object UserAsk {
     /** The user's answer (notification action, the card in the app, or the answer page). */
     fun answer(ctx: Context, id: Int, allow: Boolean, reply: JSONObject? = null) {
         val a = synchronized(lock) {
-            val a = asks.firstOrNull { it.id == id && it.answer == null } ?: return
+            val a = asks.firstOrNull { it.id == id && it.live } ?: return
             a.reply = reply; a.answer = allow; a.answeredAt = System.currentTimeMillis()
             publish(); lock.notifyAll(); a
         }
@@ -165,6 +166,8 @@ object UserAsk {
         Audit.consent(a.tokenName, a.session, "${a.title} — ${a.detail}", what)
         told(ctx, a, if (allow) tr(S.user_ask_the_user_answered_send_the, a.kind.key)
             else tr(S.user_ask_the_user_declined, a.kind.key))
+        a.decisionDelivered = true
+        com.kilon.agentvscreen.api.McpTasks.phoneDecision("ask_${a.id}")
         quiet("ask-cancel") { ctx.getSystemService(NotificationManager::class.java)?.cancel(noteId(id)) }
     }
 
