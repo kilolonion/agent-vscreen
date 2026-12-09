@@ -764,6 +764,6 @@ class V200Beta16Test {
         val findIdx = script.indexOf("URL=\"\$BASE_URL\"; find_port all", tokIdx.coerceAtLeast(0))
         assertTrue("vscreen.sh must load install token before running find_port", tokIdx > 0 && findIdx > tokIdx)
         assertTrue("vscreen.sh must persist SAVE_URL rather than shifted URL", script.contains("printf 'VSCREEN_URL=%s\\nVSCREEN_TOKEN=%s\\n' \"\$SAVE_URL\" \"\$tok\""))
-        assertTrue("vscreen.sh wake-up loop must rescan shifted ports", script.contains("URL=\"\$BASE_URL\"; find_port all; alive"))
+        assertTrue("vscreen.sh wake-up loop must rescan shifted ports", script.contains("sleep 2; URL=\"\$BASE_URL\"; find_port all"))
     }
 }
