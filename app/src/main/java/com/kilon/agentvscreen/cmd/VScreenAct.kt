@@ -975,6 +975,7 @@ internal fun VScreenOffloadHandler.runSegment(
     var topAt = 0
     var topSteps: List<Step> = emptyList()
     var activeCleanTopBoundary = false
+    var beforeFirstDispatch = false
     var runningRule = false
     fun screenNowParts(): ScreenNowParts = runCatching {
         val sn = snapshot(d)
@@ -1124,6 +1125,7 @@ internal fun VScreenOffloadHandler.runSegment(
     }
     fun runOne(step: Step, label: String, depth: Int, quick: Boolean, own: Boolean, nestedBlock: Boolean = false) {
         if (stoppedBy != null || missed != null || outcome != "done") { if (own) { skipped++; outs += StepOut(label, step.raw, "skipped", "") }; return }
+        beforeFirstDispatch = false
         activeCleanTopBoundary = own && depth == 0 && !nestedBlock && useStack.isEmpty() && !runningRule
         if (own && ruleLives.isNotEmpty() && step.kind !in setOf(StepKind.USE, StepKind.CHECK, StepKind.TRY, StepKind.IF, StepKind.REPEAT)) {
             val rt = checkRules(stepNumOf(label), RuleFired.ContextKind.BEFORE_STEP, allowPreStepDebounce = true)
@@ -1375,7 +1377,9 @@ internal fun VScreenOffloadHandler.runSegment(
             val touchBefore = if (touchTest) d.latestFrame()?.let { VScreenPerception.small(it) } else null
             val touchTopBefore = if (touchTest) runCatching { VScreenShell.topActivity(d.displayId) }.getOrNull() else null
             val touchPageBefore = if (touchTest) com.kilon.agentvscreen.host.VScreenAccessibilityService.pageChangedAt(d.displayId) else 0L
+            beforeFirstDispatch = activeCleanTopBoundary && ruleLives.isEmpty() && afterSteps == null && step.loop == Loop.NONE
             var done1 = try { doAction(sid, d, step, ctxAct, lastTap) } catch (t: Throwable) { touchBefore?.recycle(); throw t }
+            beforeFirstDispatch = false // retries/settling may follow an actual injection; never replay from here
             if (touchTest) {
                 val touchPoint = ctxAct.point.takeIf { step.kind == StepKind.TAP || step.kind == StepKind.PRESS }
                 val reached = try {
@@ -1573,8 +1577,7 @@ internal fun VScreenOffloadHandler.runSegment(
         val stepIndex = (topAt - 1).coerceAtLeast(0)
         val remainingTop = if (activeCleanTopBoundary && stepIndex in topSteps.indices) topSteps.drop(stepIndex) else emptyList()
         val safeResume = when {
-            priorDone == 0 && !beforeRan && rulesFired.isEmpty() -> true
-            activeCleanTopBoundary && !runningRule && remainingTop.isNotEmpty() -> true
+            beforeFirstDispatch && !runningRule && remainingTop.isNotEmpty() -> true
             else -> false
         }
         val cont = org.json.JSONObject()
@@ -1585,7 +1588,7 @@ internal fun VScreenOffloadHandler.runSegment(
             .put("add_bare", beforeRan)
             .put("display_generation", d.generation)
         if (safeResume) {
-            val resumeList = if (priorDone == 0 && !beforeRan && rulesFired.isEmpty()) topSteps else remainingTop
+            val resumeList = remainingTop
             if (resumeList.isNotEmpty()) {
                 cont.put("resume_steps", resumeList.joinToString("; ") { it.raw })
             }

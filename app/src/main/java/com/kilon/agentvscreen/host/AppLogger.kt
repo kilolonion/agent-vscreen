@@ -2,7 +2,12 @@ package com.kilon.agentvscreen.host
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -10,30 +15,85 @@ import java.util.Locale
 /** Logcat plus a small rolling file (files/logs/agent-vscreen.log) that `status` and the app can show. */
 object AppLogger {
     @Volatile private var file: File? = null
+    private val changes = MutableStateFlow(0L)
+    val revision = changes.asStateFlow()
     private val fmt = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
 
-    fun init(ctx: Context) {
+    @Synchronized fun init(ctx: Context) {
         file = File(ctx.filesDir, "logs").apply { mkdirs() }.let { File(it, "agent-vscreen.log") }
+        changes.value++
     }
 
     fun info(tag: String, msg: String) { Log.i(tag, msg); write("I", tag, msg) }
     fun warning(tag: String, msg: String) { Log.w(tag, msg); write("W", tag, msg) }
     fun error(tag: String, msg: String, t: Throwable? = null) { Log.e(tag, msg, t); write("E", tag, msg + (t?.let { " / ${it.javaClass.simpleName}: ${it.message}" } ?: "")) }
 
-    /** The last [lines] lines. 1.3.0: across the roll-over; right after it, the current file held only a few lines. */
-    @Synchronized fun tail(lines: Int = 200): String = runCatching {
-        val f = file ?: return@runCatching ""
-        val cur = if (f.isFile) f.readLines() else emptyList()
-        val old = if (cur.size < lines) File(f.parentFile, "agent-vscreen.1.log").takeIf { it.isFile }?.readLines()?.takeLast(lines - cur.size).orEmpty() else emptyList()
-        (old + cur).takeLast(lines).joinToString("\n")
-    }.getOrNull() ?: ""
+    /** The last [lines] lines in chronological order, crossing the roll-over when needed. */
+    fun tail(lines: Int = 200): String = synchronized(this) {
+        val f = file ?: return ""
+        RollingLogTail.newest(listOf(f, File(f.parentFile, "agent-vscreen.1.log")), lines)
+    }.asReversed().joinToString("\n")
 
     @Synchronized private fun write(level: String, tag: String, msg: String) {
         val f = file ?: return
         runCatching {
             if (f.length() > 1_000_000) { f.renameTo(File(f.parentFile, "agent-vscreen.1.log")) }
             f.appendText("${fmt.format(Date())} $level/$tag: $msg\n")
+            changes.value++
         }
+    }
+}
+
+/** Backward, bounded reads for rolled newline-delimited logs. The write/rotation policy stays with each caller. */
+internal object RollingLogTail {
+    private const val BLOCK = 8 * 1024
+    private const val MAX_BYTES = 512 * 1024
+
+    /** Files and returned lines are newest first. Do not decode a truncated line at the read budget boundary. */
+    fun newest(
+        files: List<File>,
+        limit: Int,
+        byteLimit: Int = MAX_BYTES,
+        onError: (IOException) -> Unit = {},
+    ): List<String> {
+        if (limit <= 0 || byteLimit <= 0) return emptyList()
+        val out = ArrayList<String>()
+        val block = ByteArray(minOf(BLOCK, byteLimit))
+        val line = ByteArrayOutputStream()
+        var left = byteLimit
+        fun emit() {
+            val bytes = line.toByteArray()
+            bytes.reverse()
+            out += bytes.toString(Charsets.UTF_8).removeSuffix("\r")
+            line.reset()
+        }
+        for (file in files) {
+            if (out.size >= limit || left == 0) break
+            if (!file.isFile) continue
+            line.reset()
+            try {
+                RandomAccessFile(file, "r").use { input ->
+                    var at = input.length()
+                    var end = true
+                    while (at > 0 && out.size < limit && left > 0) {
+                        val count = minOf(at, block.size.toLong(), left.toLong()).toInt()
+                        at -= count
+                        left -= count
+                        input.seek(at)
+                        input.readFully(block, 0, count)
+                        for (i in count - 1 downTo 0) {
+                            if (block[i] == 10.toByte()) {
+                                if (!end) emit()
+                            } else line.write(block[i].toInt())
+                            end = false
+                            if (out.size >= limit) break
+                        }
+                    }
+                    if (at == 0L && !end && out.size < limit) emit()
+                }
+            } catch (e: IOException) { onError(e) }
+        }
+        return out
     }
 }
 

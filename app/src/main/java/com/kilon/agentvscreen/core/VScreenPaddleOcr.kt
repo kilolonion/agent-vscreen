@@ -47,10 +47,6 @@ internal object VScreenPaddleOcr {
     private const val DET_THRESH = 0.2f
     private const val BOX_THRESH = 0.45f
     private const val UNCLIP = 1.4f
-    private const val REC_H = 48
-    private const val REC_MAX_W = 3200
-    /** Sum of padded widths per rec batch: the output is B x (W/8) x 18710 floats. */
-    private const val REC_BATCH_W = 2400
     private const val REC_MIN_SCORE = 0.5f
 
     private class Engine(val appContext: Context, val env: OrtEnvironment, val det: OrtSession, val rec: OrtSession, val chars: Array<String>)
@@ -333,51 +329,21 @@ internal object VScreenPaddleOcr {
 
     // ── recognition ───────────────────────────────────────────────────────
 
-    private class Crop(val det: DetBox, val data: FloatArray, val width: Int)
-
     private fun recognizeBoxes(
         e: Engine,
         frame: Bitmap,
         boxes: List<DetBox>,
         onHandle: ((OnnxRuntime.ActiveHandle) -> Unit)? = null,
     ): List<VScreenOcr.Item> {
-        val crops = boxes.map { b ->
-            val c = b.crop
-            val nw = ceil(REC_H * c.width().toDouble() / c.height()).toInt().coerceIn(8, REC_MAX_W)
-            val sub = Bitmap.createBitmap(frame, c.left, c.top, c.width(), c.height())
-            val scaled = Bitmap.createScaledBitmap(sub, nw, REC_H, true)
-            val px = IntArray(nw * REC_H)
-            scaled.getPixels(px, 0, nw, 0, 0, nw, REC_H)
-            if (scaled !== sub) scaled.recycle()
-            if (sub !== frame) sub.recycle()
-            val plane = nw * REC_H
-            val data = FloatArray(3 * plane)
-            for (i in 0 until plane) {
-                val p = px[i]
-                data[i] = (p and 0xFF) / 127.5f - 1f
-                data[plane + i] = ((p shr 8) and 0xFF) / 127.5f - 1f
-                data[2 * plane + i] = ((p shr 16) and 0xFF) / 127.5f - 1f
-            }
-            Crop(b, data, nw)
+        val widths = IntArray(boxes.size) { i ->
+            val crop = boxes[i].crop
+            PaddleRecognitionInput.widthFor(crop.width(), crop.height())
         }
-        val order = crops.indices.sortedBy { crops[it].width }
         val items = ArrayList<VScreenOcr.Item>()
-        var k = 0
-        while (k < order.size) {
-            // Widths only grow along [order]: take crops while count x widest stays in budget.
-            var end = k + 1
-            while (end < order.size && end - k < 8 && (end - k + 1) * crops[order[end]].width <= REC_BATCH_W) end++
-            val batch = order.subList(k, end).map { crops[it] }
-            k = end
-            val mw = batch.maxOf { it.width }
-            val input = FloatArray(batch.size * 3 * REC_H * mw)
-            batch.forEachIndexed { bi, c ->
-                for (ch in 0 until 3) for (y in 0 until REC_H) {
-                    System.arraycopy(c.data, ch * REC_H * c.width + y * c.width, input,
-                        ((bi * 3 + ch) * REC_H + y) * mw, c.width)
-                }
-            }
-            val recShape = longArrayOf(batch.size.toLong(), 3, REC_H.toLong(), mw.toLong())
+        PaddleRecognitionInput.forEachBatch(widths, { i ->
+            PaddleRecognitionInput.pixels(frame, boxes[i].crop, widths[i])
+        }) { batch, mw, input ->
+            val recShape = longArrayOf(batch.size.toLong(), 3, PaddleRecognitionInput.HEIGHT.toLong(), mw.toLong())
             OnnxTensor.createTensor(e.env, FloatBuffer.wrap(input), recShape).use { t ->
                 OnnxRuntime.runInference(e.appContext, "ppocr-rec", recShape, onHandle = onHandle) {
                     e.rec.run(mapOf(e.rec.inputNames.first() to t)).use { res ->
@@ -386,8 +352,8 @@ internal object VScreenPaddleOcr {
                         val steps = shape[1].toInt()
                         val classes = shape[2].toInt()
                         val buf = out.floatBuffer
-                        batch.forEachIndexed { bi, c ->
-                            items += decode(e, buf, bi * steps * classes, steps, classes, mw, c)
+                        batch.forEachIndexed { bi, i ->
+                            items += decode(e, buf, bi * steps * classes, steps, classes, mw, boxes[i], widths[i])
                         }
                     }
                 }
@@ -400,9 +366,9 @@ internal object VScreenPaddleOcr {
     private class Ch(val text: String, val centre: Float, val start: Float, val end: Float, val score: Float)
 
     /** Greedy CTC decode of one crop, split into items with character boxes. */
-    private fun decode(e: Engine, buf: FloatBuffer, base: Int, steps: Int, classes: Int, mw: Int, c: Crop): List<VScreenOcr.Item> {
+    private fun decode(e: Engine, buf: FloatBuffer, base: Int, steps: Int, classes: Int, mw: Int, box: DetBox, width: Int): List<VScreenOcr.Item> {
         val stride = mw.toFloat() / steps
-        val usable = min(steps, ceil(c.width / stride).toInt() + 1)
+        val usable = min(steps, ceil(width / stride).toInt() + 1)
         val chars = ArrayList<Ch>()
         var prev = 0
         var runStart = -1
@@ -435,9 +401,9 @@ internal object VScreenPaddleOcr {
         if (chars.map { it.score }.average() < REC_MIN_SCORE) return emptyList()
 
         // Crop pixels -> frame pixels.
-        val crop = c.det.crop
-        val kx = crop.width().toFloat() / c.width
-        val tight = c.det.tight
+        val crop = box.crop
+        val kx = crop.width().toFloat() / width
+        val tight = box.tight
         val top = tight.top
         val bottom = tight.bottom
         val textH = (bottom - top).coerceAtLeast(1)
@@ -480,5 +446,62 @@ internal object VScreenPaddleOcr {
         }
         flush(ink.size)
         return out
+    }
+}
+
+/** Stable width buckets, prepared just before each recognition run. No crop owns a CHW float array. */
+internal object PaddleRecognitionInput {
+    const val HEIGHT = 48
+    private const val MAX_WIDTH = 3200
+    /** The model output is B x (W/8) x 18710 floats. An over-budget single crop still runs alone. */
+    private const val BATCH_WIDTH = 2400
+
+    fun widthFor(w: Int, h: Int): Int = ceil(HEIGHT * w.toDouble() / h).toInt().coerceIn(8, MAX_WIDTH)
+
+    /** The caller owns frame, including when either Android bitmap operation returns its input. */
+    fun pixels(frame: Bitmap, c: Rect, width: Int): IntArray {
+        val sub = Bitmap.createBitmap(frame, c.left, c.top, c.width(), c.height())
+        try {
+            val scaled = Bitmap.createScaledBitmap(sub, width, HEIGHT, true)
+            try {
+                val px = IntArray(width * HEIGHT)
+                scaled.getPixels(px, 0, width, 0, 0, width, HEIGHT)
+                return px
+            } finally {
+                if (scaled !== sub) scaled.recycle()
+            }
+        } finally {
+            if (sub !== frame) sub.recycle()
+        }
+    }
+
+    fun forEachBatch(widths: IntArray, pixels: (Int) -> IntArray, consume: (List<Int>, Int, FloatArray) -> Unit) {
+        val order = widths.indices.sortedBy { widths[it] }
+        var k = 0
+        while (k < order.size) {
+            var end = k + 1
+            while (end < order.size && end - k < 8 && (end - k + 1) * widths[order[end]] <= BATCH_WIDTH) end++
+            val batch = order.subList(k, end)
+            val mw = widths[batch.last()]
+            val plane = HEIGHT * mw
+            val input = FloatArray(batch.size * 3 * plane) // untouched right padding is zero
+            batch.forEachIndexed { bi, i ->
+                val w = widths[i]
+                val px = pixels(i)
+                val base = bi * 3 * plane
+                for (y in 0 until HEIGHT) {
+                    val row = base + y * mw
+                    var src = y * w
+                    for (x in 0 until w) {
+                        val p = px[src++]
+                        input[row + x] = (p and 0xFF) / 127.5f - 1f
+                        input[plane + row + x] = ((p shr 8) and 0xFF) / 127.5f - 1f
+                        input[2 * plane + row + x] = ((p shr 16) and 0xFF) / 127.5f - 1f
+                    }
+                }
+            }
+            consume(batch, mw, input)
+            k = end
+        }
     }
 }

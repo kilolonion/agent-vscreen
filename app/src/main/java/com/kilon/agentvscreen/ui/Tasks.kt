@@ -205,15 +205,27 @@ fun TaskCard(t: TaskLog.Task, onClick: () -> Unit) {
  */
 @Composable
 fun TaskPage(id: Long) {
-    val t = remember(id) { TaskLog.recent().firstOrNull { it.id == id } }
-    if (t == null) { MiuixPage(tr(S.tasks_task)) { Note(tr(S.tasks_this_record_no_longer_exists), modifier = Modifier.padding(24.dp)) }; return }
+    val record by produceState<Result<TaskLog.Task?>?>(null, id) {
+        value = null
+        value = withContext(Dispatchers.IO) { runCatching { TaskLog.recent().firstOrNull { it.id == id } } }
+    }
+    val t = record?.getOrNull()
+    if (t == null) {
+        MiuixPage(tr(S.tasks_task)) {
+            if (record != null) Note(tr(S.tasks_this_record_no_longer_exists), modifier = Modifier.padding(24.dp))
+        }
+        return
+    }
     val (app, _) = appOf(t.pkg)
     val (word, good) = taskOutcome(t)
     val rows by produceState(emptyList<JSONObject>(), id) {
         value = withContext(Dispatchers.IO) {
             TaskLog.steps(id).ifEmpty {
-                runCatching { Audit.tail(600).filter { o -> o.optString("kind") == "command" && o.optString("session") == t.session &&
-                    o.optLong("at") >= t.start - 1000 && (t.running || o.optLong("at") <= t.end + 1000) } }.getOrDefault(emptyList())
+                // Keep the same chronological source order as TaskLog.steps; the display reverses it.
+                runCatching {
+                    Audit.tail(600).filter { o -> o.optString("kind") == "command" && o.optString("session") == t.session &&
+                        o.optLong("at") >= t.start - 1000 && (t.running || o.optLong("at") <= t.end + 1000) }.asReversed()
+                }.getOrDefault(emptyList())
             }
         }
     }

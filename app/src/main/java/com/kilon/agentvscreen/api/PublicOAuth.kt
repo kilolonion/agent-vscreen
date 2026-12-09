@@ -1671,6 +1671,14 @@ object PublicOAuth {
         return AccessCheck.Valid(AccessAuth(tok, rec.clientId, effectiveScope(rec.scope, tok), rec.grantId))
     }
 
+    /** Recheck the exact credential accepted at registration, without retaining a bearer or extending its lifetime. */
+    internal fun permitsDeferred(hash: String, t: Tokens.Token, client: String?, grant: String?, scope: String?): Boolean =
+        synchronized(lock) {
+            val rec = accessTokens[hash] ?: return@synchronized false
+            rec.tokenId == t.id && rec.grantId == grant && rec.clientId == client && nowMs() < rec.expiresAt &&
+                effectiveScope(rec.scope, t) == scope
+        }
+
     /** Verify a Bearer access token presented to `POST /mcp` on [PublicServer]. */
     fun validateAccessToken(rawToken: String?, expectedResource: String): AccessAuth? =
         (inspectAccessToken(rawToken, expectedResource) as? AccessCheck.Valid)?.auth

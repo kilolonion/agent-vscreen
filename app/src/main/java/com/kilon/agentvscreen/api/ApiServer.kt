@@ -1,5 +1,7 @@
 package com.kilon.agentvscreen.api
 
+import com.kilon.agentvscreen.cmd.RunBook
+import com.kilon.agentvscreen.cmd.collectedAsk
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.trPair
 import com.kilon.agentvscreen.tr
@@ -35,6 +37,7 @@ import com.kilon.agentvscreen.host.quiet
  * phone's tailnet address — never on Wi-Fi or mobile interfaces).
  *
  *   GET  /v2/ping            no token  — is it running, which version, the phone's time
+ *   GET  /v2/ready           token     — passive readiness; no wake or screen access
  *   GET  /v2/help            no token  — the full command reference (same text as `vscreen help all`)
  *   GET  /v2/codes           no token  — every result code and what to do next
  *   GET  /cli                no token  — the `vscreen` shell client (first install; updates come signed from /v2/cli)
@@ -55,6 +58,8 @@ class ApiServer(private val ctx: Context) {
     private val TAG = "ApiServer"
     private val handler = VScreenOffloadHandler(ctx)
     private val pool = ThreadPoolExecutor(4, MAX_CONN, 30, TimeUnit.SECONDS, SynchronousQueue()) { r -> Thread(r, "vscreen-http").apply { isDaemon = true } }
+    internal val admission = HttpAdmission()
+    private val listenerBudget = admission.Listener(MAX_CONN)
     /** Connections turned away because every worker was busy. */
     @Volatile var refused = 0L; private set
     /** Silent connections closed to make room for a new one. */
@@ -364,7 +369,13 @@ class ApiServer(private val ctx: Context) {
         return true
     }
 
+    private val stopGeneration = AtomicInteger()
+    internal val continuationGeneration: Int get() = stopGeneration.get()
+    internal fun discardRunHandles() = synchronized(flights) { flights.clear() }
+
     fun stop(stopGate: Boolean = true) {
+        stopGeneration.incrementAndGet()
+        McpTasks.serverStopped(this)
         rebindGen.incrementAndGet()
         starting = false
         val shouldStopGate = synchronized(bindLock) {
@@ -487,9 +498,34 @@ class ApiServer(private val ctx: Context) {
 
     class Req(val method: String, val target: String, val query: Map<String, List<String>>, val headers: Map<String, String>, val body: ByteArray) {
         val path: String get() = target.substringBefore('?')
+        private var listener: HttpAdmission.Listener? = null
+        private var ticket: HttpAdmission.Ticket? = null
+        internal var afterAdmission: (() -> Unit)? = null
+
+        // Wrap the actual write, not just route(): SSE executes during write and socket errors must release capacity.
+        internal fun onConnection(budget: HttpAdmission.Listener, block: () -> Unit) {
+            listener = budget
+            try { block() } finally { ticket?.close(); ticket = null; listener = null; afterAdmission = null }
+        }
+        internal fun admit(lane: HttpAdmission.Lane, session: String? = null): Resp? {
+            val budget = listener
+            if (budget != null) {
+                check(ticket == null)
+                val key = if (lane == HttpAdmission.Lane.WAIT) HttpAdmission.Session(checkNotNull(auth).token.id, checkNotNull(session)) else null
+                ticket = budget.open(lane, key) ?: return Resp.err(503, "SERVER_BUSY", "Request capacity reached; retry shortly.")
+                    .plus(mapOf("Retry-After" to "1"))
+            }
+            afterAdmission?.also { afterAdmission = null; it() }
+            return null
+        }
+        internal fun allowLargeResult(): Boolean = listener == null || ticket?.allowLargeResult() == true
+        internal fun allowWait(session: String): Boolean = listener == null ||
+            (ticket?.allowWait(HttpAdmission.Session(checkNotNull(auth).token.id, session)) == true)
+
         /** Who connected: loopback (this phone) or a tailnet peer. */
         @Volatile var peer: InetAddress? = null
         @Volatile internal var sock: Socket? = null
+        internal var deferredCaller: DeferredCaller? = null
         @Volatile var auth: Auth? = null
         /** 2.0.0-beta7 (7.7): true when handled by [PublicServer] via Funnel; never treated as tailnet even if X-VScreen-Tailnet is present. */
         @Volatile var viaPublic: Boolean = false
@@ -575,7 +611,6 @@ class ApiServer(private val ctx: Context) {
     }
 
     private fun serve(s: Socket) {
-        var afterSend: (() -> Unit)? = null
         s.use { sock ->
             runCatching {
                 // 1.2: the request must arrive promptly and be of sane size: a client that opens a connection and
@@ -590,15 +625,21 @@ class ApiServer(private val ctx: Context) {
                 req.peer = sock.inetAddress
                 req.sock = sock
                 sock.soTimeout = 0 // a command (act --watch, events --wait) may take minutes
-                val resp = try { route(req) } catch (t: Throwable) {
-                    AppLogger.error(TAG, "route ${req.path}", t)
-                    Resp.err(500, "INTERNAL_ERROR", "${t.javaClass.simpleName}: ${t.message}")
+                req.onConnection(listenerBudget) {
+                    val resp = try { route(req) } catch (t: Throwable) {
+                        AppLogger.error(TAG, "route ${req.path}", t)
+                        Resp.err(500, "INTERNAL_ERROR", "${t.javaClass.simpleName}: ${t.message}")
+                    }
+                    try {
+                        write(out, resp)
+                    } finally {
+                        // --hold and similar hooks run only after flushing/closing. They still occupy this worker.
+                        quiet("http-response-close") { sock.close() }
+                        resp.afterSend?.let { quiet("http-after-send") { it() } }
+                    }
                 }
-                afterSend = resp.afterSend
-                write(out, resp)
             }.onFailure { if (it !is SocketException && it !is java.io.IOException) AppLogger.warning(TAG, "serve: ${it.message}") }
         }
-        afterSend?.let { quiet("http-after-send") { it() } }
     }
 
     private fun write(out: OutputStream, r: Resp) = HttpCore.writeResponse(out, r, cliVersion())
@@ -632,6 +673,10 @@ class ApiServer(private val ctx: Context) {
             }
         }
         requests++
+        if (r.path in HEALTH_PATHS || r.path in OPEN_PATHS) {
+            val lane = if (r.method == "GET" && r.path in HEALTH_PATHS) HttpAdmission.Lane.CONTROL else HttpAdmission.Lane.NORMAL
+            r.admit(lane)?.let { return it }
+        }
         when (r.path) {
             "/", "/v1/ping", "/v2/ping" -> return Resp.json(JSONObject().put("ok", true).put("app", "agent-vscreen")
                 // 1.4.0-beta15: proof that this instance holds the caller's token (the CLI looks along the port span and
@@ -644,7 +689,7 @@ class ApiServer(private val ctx: Context) {
                 // 1.3: ready + the codes of what blocks (no details before the token is checked).
                 .also { o -> quiet("ping-ready") { val items = com.kilon.agentvscreen.host.Readiness.now(ctx)
                     o.put("ready", com.kilon.agentvscreen.host.Readiness.ready(items)).put("blocking", JSONArray(items.filter { it.blocking }.map { it.code })) } }
-                .put("endpoints", JSONArray(listOf("/v2/run", "/v2/pair/exchange", "/v2/shot/<name>", "/v2/events", "/v2/help", "/v2/codes", "/mcp", "/cli"))))
+                .put("endpoints", JSONArray(listOf("/v2/run", "/v2/ready", "/v2/pair/exchange", "/v2/shot/<name>", "/v2/events", "/v2/help", "/v2/codes", "/mcp", "/cli"))))
             "/v1/help", "/v2/help" -> return langOf(r) { Resp.text(VScreenOffloadHandler.HELP + "\n") }
             "/v2/codes" -> return langOf(r) { Resp.json(JSONObject().put("codes", JSONArray(com.kilon.agentvscreen.cmd.Codes.all.map { JSONObject().put("code", it.name).put("next", it.next.key).put("text", it.text) }))) }
             "/cli" -> { if (r.q("via") == "install") AgentLedger.installed(r.q("id")?.takeIf { id -> Tokens.list.value.any { it.id == id } } ?: Tokens.MAIN); return Resp.text(cliScript()) }
@@ -656,27 +701,55 @@ class ApiServer(private val ctx: Context) {
         Mcp.preAuthCheck(r)?.let { return it }
         val auth = when (val a = authenticate(r)) { is Auth -> a; is Resp -> return a; else -> return Resp.err(401, "BAD_TOKEN", "?") }
         r.auth = auth
+        // Passive, authenticated connection metadata/downloads never wake the service or run a command.
+        if (r.path == "/v2/ready" || r.path == "/v2/cli") {
+            val result = langOf(r) {
+                if (r.method != "GET") Resp.err(405, "METHOD", "GET")
+                else if (r.path == "/v2/cli") {
+                    if (com.kilon.agentvscreen.host.ThermalGuard.locked)
+                        Resp.err(503, "THERMAL_STOP", com.kilon.agentvscreen.host.ThermalGuard.reason(), com.kilon.agentvscreen.host.ThermalGuard.thermalErrorData())
+                    else r.admit(HttpAdmission.Lane.NORMAL) ?: Resp.text(cliScript())
+                }
+                else r.admit(HttpAdmission.Lane.CONTROL) ?: run {
+                    val hot = com.kilon.agentvscreen.host.ThermalGuard.locked
+                    val items = com.kilon.agentvscreen.host.Readiness.now(ctx)
+                    Resp.json(JSONObject().put("ok", true)
+                        .put("ready", !hot && com.kilon.agentvscreen.host.Readiness.ready(items))
+                        .put("blocking", JSONArray(items.filter { it.blocking }.map { it.code } + if (hot) listOf("thermal_stop") else emptyList())))
+                }
+            }
+            return withProof(auth, result)
+        }
         Tokens.used(auth.token.id)
         if (com.kilon.agentvscreen.host.ThermalGuard.locked) return Resp.err(503, "THERMAL_STOP", com.kilon.agentvscreen.host.ThermalGuard.reason(), com.kilon.agentvscreen.host.ThermalGuard.thermalErrorData())
         // 1.4.0-beta5: on demand, the server stays up in the app's process while the service sleeps (no notification,
         // no foreground service). A signed request is the agent needing the phone: wake the service and wait for it,
         // so any client (curl, Operit, MCP) wakes it, not only one with Android's `am` at hand.
-        if (!com.kilon.agentvscreen.host.HostService.isAlive) com.kilon.agentvscreen.host.HostService.wakeFor(ctx, "agent request")
+        r.afterAdmission = {
+            if (!com.kilon.agentvscreen.host.HostService.isAlive) com.kilon.agentvscreen.host.HostService.wakeFor(ctx, "agent request")
+        }
         lastClient = r.headers["user-agent"]?.take(60)
         lastCaller = r.caller
-        val resp = langOf(r) { when {
-            r.path == "/v2/run" -> if (r.method == "POST") run(r, auth, v2 = true) else Resp.err(405, "METHOD", "POST")
-            r.path == "/v1/run" -> if (r.method == "POST") run(r, auth, v2 = false) else Resp.err(405, "METHOD", "POST")
-            r.path.startsWith("/v1/shot/") || r.path.startsWith("/v2/shot/") -> shot(r.path.substringAfterLast('/'))
-            r.path == "/v1/events" || r.path == "/v2/events" -> events(r, auth)
-            r.path == "/v2/cli" -> Resp.text(cliScript())
-            r.path == "/mcp" -> Mcp.handle(this, r)
-            else -> Resp.err(404, "NOT_FOUND", r.path)
-        } }
+        val resp = langOf(r) {
+            val specialized = r.path == "/mcp" || r.path == "/v1/events" || r.path == "/v2/events" ||
+                (r.method == "POST" && (r.path == "/v1/run" || r.path == "/v2/run"))
+            if (!specialized) r.admit(HttpAdmission.Lane.NORMAL)?.let { return@langOf it }
+            when {
+                r.path == "/v2/run" -> if (r.method == "POST") run(r, auth, v2 = true) else Resp.err(405, "METHOD", "POST")
+                r.path == "/v1/run" -> if (r.method == "POST") run(r, auth, v2 = false) else Resp.err(405, "METHOD", "POST")
+                r.path.startsWith("/v1/shot/") || r.path.startsWith("/v2/shot/") -> shot(r.path.substringAfterLast('/'))
+                r.path == "/v1/events" || r.path == "/v2/events" -> events(r, auth)
+                r.path == "/mcp" -> Mcp.handle(this, r)
+                else -> Resp.err(404, "NOT_FOUND", r.path)
+            }
+        }
         // 1.2: a signed request gets a signed answer, so the caller knows the reply (and a CLI update) came from this
         // phone and was not changed on the way.
-        return if (auth.signed && auth.nonce != null && resp.stream == null) resp.plus(mapOf("X-VScreen-Proof" to proof(auth.token.key, auth.nonce, resp.body))) else resp
+        return withProof(auth, resp)
     }
+
+    private fun withProof(auth: Auth, resp: Resp): Resp =
+        if (auth.signed && auth.nonce != null && resp.stream == null) resp.plus(mapOf("X-VScreen-Proof" to proof(auth.token.key, auth.nonce, resp.body))) else resp
 
     private fun <T> langOf(r: Req, block: () -> T): T = com.kilon.agentvscreen.I18n.with((r.headers["x-vscreen-lang"] ?: r.q("lang") ?: com.kilon.agentvscreen.I18n.agentDefault())?.lowercase()?.take(2), block)
     internal fun <T> withLang(r: Req, block: () -> T): T = langOf(r, block)
@@ -797,13 +870,31 @@ class ApiServer(private val ctx: Context) {
 
     // ── running a command ────────────────────────────────────────────────
 
+    /** Collect the phone's recorded answer, not the original argv. No command dispatch (including --again). */
+    internal fun collectPhoneAnswer(ask: com.kilon.agentvscreen.host.UserAsk.Ask, argv: List<String>): NativeOffloadResult {
+        val sub = argv.firstOrNull()
+        return try {
+            when {
+                sub == "ask" && ask.kind !in setOf(com.kilon.agentvscreen.host.UserAsk.Kind.TEACH, com.kilon.agentvscreen.host.UserAsk.Kind.CONFIRM) -> {
+                    val args = com.kilon.agentvscreen.cmd.VScreenOptions.args(sub, com.kilon.agentvscreen.cmd.VScreenOptions.normalize(sub, argv.drop(1)))
+                    handler.collectedAsk(ask, args)
+                }
+                else -> NativeOffloadResult(0, tr(S.mcp_tasks_completed), "OK", JSONObject().put("answer", ask.reply ?: JSONObject()))
+            }
+        } catch (e: com.kilon.agentvscreen.core.BackgroundOperation.ActionError) {
+            handler.err(e.code, e.message ?: e.code, data = e.data)
+        } catch (_: Exception) {
+            NativeOffloadResult(1, "INTERNAL_ERROR", "INTERNAL_ERROR")
+        }
+    }
+
     /** A command in flight or just finished, by request id: a retry of the same request gets the same result, not a second run. */
-    private class Flight(val call: Call, val at: Long) {
+    private class Flight(val call: Call, val at: Long, override val run: RunBook.Run) : RunBook.Handle {
         val done = CountDownLatch(1)
         @Volatile var res: NativeOffloadResult? = null
         val waiters = AtomicInteger(0)
     }
-    private val flights = LinkedHashMap<String, Flight>()
+    private val flights = RunBook.Space<Flight>()
     @Volatile internal var idemClockMs: () -> Long = { System.currentTimeMillis() }
     @Volatile internal var idemMax: Int = IDEM_MAX
     @Volatile internal var execOverride: ((List<String>, String) -> NativeOffloadResult)? = null
@@ -875,7 +966,12 @@ class ApiServer(private val ctx: Context) {
     ): Pair<NativeOffloadResult, Boolean> {
         val auth = r.auth ?: return NativeOffloadResult(1, "", "BAD_TOKEN") to false
         if (com.kilon.agentvscreen.host.ThermalGuard.locked) return NativeOffloadResult(1, tr(S.api_server_thermal_stop) + com.kilon.agentvscreen.host.ThermalGuard.reason(), "THERMAL_STOP", data = com.kilon.agentvscreen.host.ThermalGuard.thermalErrorData()) to false
-        val t = Tokens.byId(auth.token.id) ?: auth.token
+        val deferred = r.deferredCaller
+        val t = if (deferred != null) deferred.liveToken() ?: return NativeOffloadResult(1, "BAD_TOKEN", "BAD_TOKEN") to false
+            else Tokens.byId(auth.token.id) ?: auth.token
+        // A batch is admitted as ordinary. Decide on actual argv/session before invoking a possibly blocking tool.
+        if (HttpAdmission.command(argv) == HttpAdmission.Lane.WAIT && !r.allowWait(session))
+            return NativeOffloadResult(1, "Request capacity reached; retry shortly.", "SERVER_BUSY") to false
         val via = when {
             r.path.startsWith("/mcp") -> Abilities.Via.MCP
             r.headers["x-vscreen-client"] == "cli" -> Abilities.Via.CLI
@@ -890,40 +986,55 @@ class ApiServer(private val ctx: Context) {
             .let { s -> if (r.viaPublic && r.publicScope != "operate") s.intersect(setOf("look")) else s } else t.scopes
         val call = Call(session, t.id, t.name, scopes, r.peerName, requestId, com.kilon.agentvscreen.I18n.code, t.trustUntil, via, source,
             srcAddr = if (r.viaPublic) r.headers["x-avs-public-src"]?.trim()?.take(64)?.takeIf { it.isNotEmpty() } else null)
+        call.runOwner = r.publicGrantId ?: t.id
+        call.runReceipt = RunBook.Run(t.id, call.runOwner, session, argv.firstOrNull()?.takeIf { com.kilon.agentvscreen.cmd.CommandSpec.of(it) != null || it in com.kilon.agentvscreen.cmd.CommandSpec.TRANSPORT_WORDS } ?: "unknown",
+            com.kilon.agentvscreen.cmd.CommandSpec.isPassiveReadOnly(argv))
         call.progress = onStep
         onCallCreated?.invoke(call)
-        val key = requestId?.let { "${t.id}:$it" }
+        val key = requestId?.let { "${if (deferred == null) "caller" else "continuation"}:${call.runOwner}:${t.id}:$it" }
         var mine: Flight? = null
         if (key != null) {
             val other = synchronized(flights) {
                 val now = idemClockMs()
-                flights.entries.removeAll { it.value.res != null && now - it.value.at > IDEM_MS }
+                flights.removeIf { it.res != null && now - it.at > IDEM_MS }
                 // Look up the caller's key FIRST so an in-TTL retry of the oldest entry is never evicted.
                 flights[key] ?: run {
                     val limit = idemMax.coerceAtLeast(1)
                     while (flights.size >= limit) {
-                        val finishedKey = flights.entries.firstOrNull { it.value.res != null }?.key ?: break
+                        val finishedKey = flights.firstKey { it.res != null } ?: break
                         flights.remove(finishedKey)
                     }
-                    mine = Flight(call, now).also { flights[key] = it }
+                    mine = Flight(call, now, requireNotNull(call.runReceipt)).also { flights[key] = it }
                     null
                 }
             }
             if (other != null) {
                 // The same request again (the caller's connection broke and it retried): wait for the first run.
+                // A retry can name a long-running request even if its new argv says "status".
+                // Charge the original session before joining the latch or returning a potentially large replay.
+                val allowed = if (other.done.count == 0L) r.allowLargeResult() else r.allowWait(other.call.session)
+                if (!allowed) return NativeOffloadResult(1, "Retry the same request shortly.", "SERVER_BUSY") to false
                 other.waiters.incrementAndGet()
                 val watch = watchDisconnect(r, other)
                 try { other.done.await(15, TimeUnit.MINUTES) } finally { watch.interrupt() }
                 return (other.res ?: NativeOffloadResult(1, "", "CANCELLED")) to true
             }
         }
-        val flight = mine ?: Flight(call, idemClockMs())
+        val flight = mine ?: Flight(call, idemClockMs(), requireNotNull(call.runReceipt))
+        if (key == null) RunBook.remember(flight.run)
         flight.waiters.incrementAndGet()
         val watch = watchDisconnect(r, flight)
         try {
-            val res = Call.with(call) { execOverride?.invoke(argv, session) ?: exec(argv, session) }
+            flight.run.begin()
+            val raw = Call.with(call) { execOverride?.invoke(argv, session) ?: exec(argv, session) }
+            flight.run.finish(raw.codeOrDefault, raw.exitCode == 0, raw.data)
+            val res = raw.also { it.runReceipt = flight.run }
             flight.res = res
             return res to false
+        } catch (t: Throwable) {
+            flight.run.finish("INTERNAL_ERROR", false, null)
+            flight.res = NativeOffloadResult(1, "INTERNAL_ERROR", "INTERNAL_ERROR")
+            throw t
         } finally { flight.done.countDown(); watch.interrupt() }
     }
 
@@ -977,7 +1088,9 @@ class ApiServer(private val ctx: Context) {
         }
         val session = sessionOf(r, json)
         val requestId = (json?.optString("request_id")?.takeIf { it.isNotBlank() } ?: r.q("request_id") ?: r.headers["x-vscreen-request-id"])?.take(64)
-        if (v2 && r.accepts("text/event-stream")) return Resp.sse { em ->
+        val streaming = v2 && r.accepts("text/event-stream")
+        r.admit(if (streaming) HttpAdmission.Lane.WAIT else HttpAdmission.command(argv), session)?.let { return it }
+        if (streaming) return Resp.sse { em ->
             val (res, replayed) = runFor(r, argv, session, requestId, onStep = { line -> quiet("sse-step") { em.send("step", line) } })
             quiet("sse-result") { em.send("result", envelope(res, session, requestId, replayed, r, true).toString()) }
             res.afterSend?.let { quiet("sse-after-send") { it() } }
@@ -1013,10 +1126,8 @@ class ApiServer(private val ctx: Context) {
         )
         val exit = if (!v2 && res.softFail) 0 else res.exitCode
         val code = if (!v2 && res.softFail) "OK" else res.codeOrDefault
-        val o = JSONObject()
-        if (v2) res.data?.let { d -> for (k in d.keys()) o.put(k, d.get(k)) }
-        else o.put("data", text.trim().takeIf { it.startsWith("{") }?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject.NULL)
-        if (v2) fixShots(o, r)
+        val o = if (v2) res.data?.let { projectShotRefs(it) { name -> shotUrl(name, r) } } ?: JSONObject()
+        else JSONObject().put("data", text.trim().takeIf { it.startsWith("{") }?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject.NULL)
         o.put("ok", exit == 0).put("exit", exit).put("code", if (v2 || exit != 0) code else JSONObject.NULL).put("session", session).put("text", text)
             .put("images", JSONArray(shots.map { n -> JSONObject().put("name", n).put("full_url", shotUrl(n, r, v2))
                 .put("url", if (cli || !v2) shotUrl(n, r, v2) else shotUrl(ImagePolicy.sendName(ctx, res, n), r, v2)) }))
@@ -1030,14 +1141,6 @@ class ApiServer(private val ctx: Context) {
         return o
     }
 
-    /** Picture references inside the structured data become URLs too. */
-    private fun fixShots(o: JSONObject, r: Req) {
-        for (k in o.keys().asSequence().toList()) when (val v = o.opt(k)) {
-            is String -> if (v.startsWith(ShotStore.REF)) o.put(k, shotUrl(v.removePrefix(ShotStore.REF), r))
-            is JSONObject -> fixShots(v, r)
-        }
-    }
-
     private fun shot(name: String): Resp {
         val f = ShotStore.file(ctx, name) ?: return Resp.err(404, "NO_SHOT", tr(S.api_server_no_such_picture_only_the, name))
         return Resp(200, "image/jpeg", f.readBytes())
@@ -1045,7 +1148,9 @@ class ApiServer(private val ctx: Context) {
 
     private fun events(r: Req, @Suppress("UNUSED_PARAMETER") auth: Auth): Resp {
         val wait = r.q("wait")?.let { com.kilon.agentvscreen.cmd.VScreenOptions.durationMs(it) } ?: 0L
-        val evs = EventHub.take(sessionOf(r), wait, r.q("again") in setOf("1", "true"))
+        val session = sessionOf(r)
+        r.admit(if (wait > 0) HttpAdmission.Lane.WAIT else HttpAdmission.Lane.NORMAL, session)?.let { return it }
+        val evs = EventHub.take(session, wait, r.q("again") in setOf("1", "true"))
         return Resp.json(JSONObject().put("ok", true).put("events", JSONArray(evs)))
     }
 
@@ -1079,6 +1184,8 @@ class ApiServer(private val ctx: Context) {
             val head = before.joinToString("") { it + "\n" }
             return if (hint == null) head + output else head + output.trimEnd() + "\n\n" + hint + "\n"
         }
+        private val HEALTH_PATHS = setOf("/", "/v1/ping", "/v2/ping")
+        private val OPEN_PATHS = setOf("/v1/help", "/v2/help", "/v2/codes", "/cli", "/skill", "/memory", "/v2/pair/exchange")
         const val MAX_CONN = HttpCore.MAX_CONN
         const val MAX_HEAD = HttpCore.MAX_HEAD
         const val MAX_BODY = HttpCore.MAX_BODY

@@ -1,0 +1,9 @@
+# HTTP capacity and retries
+
+Loopback/tailnet and each existing public ingress keep their existing 24-worker pools. After a request has arrived, each pool dispatches at most 22 ordinary or waiting requests, leaving two of the 24 places available for short controls. These are capacity reservations, not two extra threads. GET ping, a single MCP ping, status, task cancel, and an active MCP tasks/get can use the reserve. A whole batch, timeline, diagnostic, full task result or SSE is not a short control.
+
+Across those listeners, at most 8 concurrent connections can perform long waits, including at most 2 for one authenticated token and resolved session. This covers screen-queued commands, explicit task/event waits, streaming tool calls, and joining an in-flight request ID. A checked MCP tasks/result waiting for replay uses the stored task session, not the polling request's header. Counted resources are returned on completion or failed write, including streaming and post-response hooks. Background jobs are governed separately; these limits govern HTTP workers.
+
+On a full dispatch or wait budget, a request refused before dispatch receives HTTP 503 / SERVER_BUSY with Retry-After: 1. A batched RPC, terminal tasks/get, replay wait, or other wait discovered during execution can instead receive SERVER_BUSY in its command/RPC result. Retry that request (preserving its request ID); do not repeat earlier successful items of a batch.
+
+The reserve begins at dispatch, after the wire request is parsed; protected controls still require the same credentials and checks. Incomplete sockets remain subject to the existing request-read deadlines and oldest-reader eviction. A slow reader, cold service wake or already-running control can still delay another control: this is not an end-to-end latency guarantee.

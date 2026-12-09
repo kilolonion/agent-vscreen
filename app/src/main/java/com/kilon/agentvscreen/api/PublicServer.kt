@@ -53,6 +53,7 @@ class PublicServer(
         TimeUnit.SECONDS,
         SynchronousQueue(),
     ) { r -> Thread(r, "vscreen-pub-http").apply { isDaemon = true } }
+    private val listenerBudget = apiServer.admission.Listener(HttpCore.MAX_CONN)
     private val reading = LinkedHashMap<Socket, Long>()
     private val bindLock = Any()
 
@@ -129,7 +130,6 @@ class PublicServer(
     }
 
     private fun serve(s: Socket) {
-        var afterSend: (() -> Unit)? = null
         s.use { sock ->
             runCatching {
                 sock.soTimeout = 5_000
@@ -157,17 +157,23 @@ class PublicServer(
                 req.peer = sock.inetAddress
                 req.sock = sock
                 sock.soTimeout = 0
-                val resp = try {
-                    route(req)
-                } catch (t: Throwable) {
-                    AppLogger.error(TAG, "route ${req.path}", t)
-                    ApiServer.Resp.err(500, "INTERNAL_ERROR", tr(S.public_server_internal_server_error_please_retry))
+                req.onConnection(listenerBudget) {
+                    val resp = try {
+                        route(req)
+                    } catch (t: Throwable) {
+                        AppLogger.error(TAG, "route ${req.path}", t)
+                        ApiServer.Resp.err(500, "INTERNAL_ERROR", tr(S.public_server_internal_server_error_please_retry))
+                    }
+                    try {
+                        HttpCore.writeResponse(out, resp, apiServer.cliVersion())
+                    } finally {
+                        // --hold and similar hooks run only after flushing/closing. They still occupy this worker.
+                        quiet("pub-response-close") { sock.close() }
+                        resp.afterSend?.let { quiet("pub-after-send") { it() } }
+                    }
                 }
-                afterSend = resp.afterSend
-                HttpCore.writeResponse(out, resp, apiServer.cliVersion())
             }.onFailure { if (it !is SocketException && it !is java.io.IOException) AppLogger.warning(TAG, "serve: ${it.message}") }
         }
-        afterSend?.let { quiet("pub-after-send") { it() } }
     }
 
     /** A request that came through the Cloudflare tunnel, as if the bridge had forwarded it (see [cloudflareOrigin]). */
@@ -190,6 +196,7 @@ class PublicServer(
 
         // 7.7: mark public BEFORE any downstream logic so X-VScreen-Tailnet can NEVER elevate this request.
         r.viaPublic = true
+        if (r.path != "/mcp") r.admit(HttpAdmission.Lane.NORMAL)?.let { return it }
         val base = baseOverride ?: PublicOAuth.publicBase(r, baseProvider())
 
         return when (r.path) {
@@ -285,7 +292,7 @@ class PublicServer(
         r.publicScope = access.scope
         r.auth = ApiServer.Auth(access.token, signed = false, nonce = null)
         Tokens.used(access.token.id)
-        wakeService()
+        r.afterAdmission = wakeService
         apiServer.notePublicCaller(r)
         return apiServer.withLang(r) { Mcp.handle(apiServer, r) }
     }

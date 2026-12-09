@@ -21,6 +21,7 @@ data class NativeOffloadResult(val exitCode: Int, val output: String, val code: 
                                val data: org.json.JSONObject? = null, val softFail: Boolean = false,
                                /** 2.0.0-beta5 (5.6): callback run right after the HTTP/MCP reply is flushed (e.g. --hold freeze). */
                                val afterSend: (() -> Unit)? = null) {
+    internal var runReceipt: RunBook.Run? = null
     val codeOrDefault: String get() = code ?: when (exitCode) { 0 -> "OK"; 2 -> "INVALID_ARGS"; else -> "OPERATION_FAILED" }
 }
 
@@ -46,6 +47,10 @@ class Call(val session: String, val tokenId: String = "main", val tokenName: Str
     }
     /** Set when the caller went away or cancelled the task: the command stops before its next step. */
     @Volatile var cancelled = false
+    /** For an approved deferred command only: cross the screen queue before rechecking the original page and authority. */
+    internal var runReceipt: RunBook.Run? = null
+    internal var runOwner: String = tokenId
+    internal var deferredCheck: (() -> String?)? = null
     /**
      * 1.4.2-beta6: the control epoch the call arrived in ([com.kilon.agentvscreen.core.Control]). Once the user takes
      * over, stops, or hands back after it arrived, nothing it planned may change the screen any more.

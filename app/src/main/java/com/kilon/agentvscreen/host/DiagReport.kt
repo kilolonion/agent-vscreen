@@ -27,6 +27,24 @@ enum class FeedbackTopic(val key: String) {
     }
 }
 
+/** A report is a passive snapshot unless the caller explicitly asks to rerun the OCR test. */
+data class DiagRequest(val topic: FeedbackTopic? = null, val rerunOcr: Boolean = false) {
+    init { require(topic == null || !rerunOcr) }
+
+    fun includes(topics: Set<FeedbackTopic>): Boolean = topic == null || topic in topics
+
+    fun <T> ocr(cached: () -> T, rerun: () -> T): T? =
+        when {
+            !includes(RECOGNITION) -> null
+            rerunOcr -> rerun()
+            else -> cached()
+        }
+
+    companion object {
+        val RECOGNITION = setOf(FeedbackTopic.ACTION, FeedbackTopic.CRASH, FeedbackTopic.OTHER)
+    }
+}
+
 data class DiagSection(
     val key: String,
     val title: String,
@@ -36,7 +54,7 @@ data class DiagSection(
 )
 
 class DiagReport(val sections: List<DiagSection>) {
-    /** Everything, for copy / share / `vscreen diag`. */
+    /** The detailed sections collected for this request, for copy / share / `vscreen diag`. */
     val full: String get() = sections.joinToString("\n\n") { s -> if (s.title.isEmpty()) s.full.trimEnd() else "${s.title}:\n${s.full.trimEnd()}" } + "\n"
 
     /** The sections that help with [topic], briefs only, at most [max] characters (whole sections are dropped from the end first). */

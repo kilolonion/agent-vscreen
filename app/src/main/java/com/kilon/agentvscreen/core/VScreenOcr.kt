@@ -152,8 +152,10 @@ internal object VScreenOcr {
     private const val KEY_RUNNING = "running"
     private const val KEY_MLKIT_STATUS = "mlkit_status"
     private const val KEY_MLKIT_LINE = "mlkit_line"
+    private const val KEY_MLKIT_AT = "mlkit_reported_at"
     private const val KEY_PADDLE_STATUS = "paddle_status"
     private const val KEY_PADDLE_LINE = "paddle_line"
+    private const val KEY_PADDLE_AT = "paddle_reported_at"
     const val ENGINE_MLKIT = "mlkit"
     const val ENGINE_PADDLE = "paddle"
 
@@ -329,6 +331,27 @@ internal object VScreenOcr {
         return true
     }
 
+    /** Read only: reports must not run an engine, clear a crash mark or try to recover an interrupted test. */
+    fun cachedSelfTestReport(ctx: android.content.Context): String {
+        val prefs = selfTestPrefs(ctx).all
+        val version = versionCodeProvider()
+        if (prefs[KEY_VER] != version) return "cached build $version: no result"
+        fun line(key: String, atKey: String): String? {
+            val result = prefs[key] as? String ?: return null
+            val at = (prefs[atKey] as? Long)?.takeIf { it > 0L }
+            return "$result [${at?.let { java.time.Instant.ofEpochMilli(it).toString() } ?: "test time unknown"}]"
+        }
+        val lines = listOfNotNull(line(KEY_PADDLE_LINE, KEY_PADDLE_AT), line(KEY_MLKIT_LINE, KEY_MLKIT_AT))
+        val state = when {
+            selfTestActive -> "running"
+            prefs[KEY_RUNNING] is String -> "previous run interrupted"
+            lines.size == 2 -> "saved"
+            lines.size == 1 -> "partial"
+            else -> "no result"
+        }
+        return (listOf("cached build $version: $state") + lines).joinToString("\n")
+    }
+
     fun selfTest(ctx: android.content.Context): String {
         val app = ctx.applicationContext
         synchronized(selfTestLock) { selfTestActive = true }
@@ -364,14 +387,16 @@ internal object VScreenOcr {
             synchronized(selfTestLock) { selfTestState = "running"; selfTestEngine = ENGINE_MLKIT }
             p.edit().putInt(KEY_VER, ver).putString(KEY_RUNNING, "$ENGINE_MLKIT@$ver").commit()
             val (status, line) = mlkitSelfTestRunner(ctx)
-            p.edit().remove(KEY_RUNNING).putString(KEY_MLKIT_STATUS, status).putString(KEY_MLKIT_LINE, line).commit()
+            p.edit().remove(KEY_RUNNING).putString(KEY_MLKIT_STATUS, status).putString(KEY_MLKIT_LINE, line)
+                .putLong(KEY_MLKIT_AT, System.currentTimeMillis()).commit()
         }
 
         if (manual || p.getString(KEY_PADDLE_STATUS, null) == null) {
             synchronized(selfTestLock) { selfTestState = "running"; selfTestEngine = ENGINE_PADDLE }
             p.edit().putInt(KEY_VER, ver).putString(KEY_RUNNING, "$ENGINE_PADDLE@$ver").commit()
             val (status, line) = paddleSelfTestRunner(ctx)
-            p.edit().remove(KEY_RUNNING).putString(KEY_PADDLE_STATUS, status).putString(KEY_PADDLE_LINE, line).commit()
+            p.edit().remove(KEY_RUNNING).putString(KEY_PADDLE_STATUS, status).putString(KEY_PADDLE_LINE, line)
+                .putLong(KEY_PADDLE_AT, System.currentTimeMillis()).commit()
         }
 
         val report = synchronized(selfTestLock) {

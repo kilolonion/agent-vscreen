@@ -168,6 +168,8 @@ object StrongConfirm {
         /** Sanitized button/element label read from a third-party app screen, shown explicitly attributed on the card. */
         val screenLabel: String? = null,
     ) {
+        internal val bridgeClaim = java.util.concurrent.atomic.AtomicBoolean(false)
+        @Volatile internal var decisionDelivered = false
         @Volatile var answer: Boolean? = null
         @Volatile var answeredBy: String? = null
         @Volatile var answeredAt: Long = 0L
@@ -934,7 +936,7 @@ object StrongConfirm {
         var holdRefusedRisk: String? = null
         var levelChange: Pair<String, String>? = null
         val req = synchronized(lock) {
-            val r = requests.firstOrNull { it.id == id && it.answer == null } ?: return false
+            val r = requests.firstOrNull { it.id == id && it.liveAt(now) } ?: return false
             if ((by == BY_HOLD && !r.allowHold) || (by == BY_TAP && r.strength != Risk.Strength.TAP)) {
                 holdRefusedRisk = r.risk.name
                 return@synchronized null
@@ -998,6 +1000,8 @@ object StrongConfirm {
         } else {
             runCatching { req.onApprove?.invoke() }.onFailure { AppLogger.warning("StrongConfirm", "onApprove failed: ${it.message}") }
         }
+        req.decisionDelivered = true
+        com.kilon.agentvscreen.api.McpTasks.phoneDecision("cfm_${req.id}")
         if (req.pairingCode != null) refreshPublicPairingNotification(ctx) else cancelNotification(ctx, req.id)
         return true
     }
@@ -1023,6 +1027,8 @@ object StrongConfirm {
             Audit.consent(req.tokenName, "-", "${req.commandName} — ${req.detail}", "denied")
         }
         runCatching { req.onDeny?.invoke() }.onFailure { AppLogger.warning("StrongConfirm", "onDeny failed: ${it.message}") }
+        req.decisionDelivered = true
+        com.kilon.agentvscreen.api.McpTasks.phoneDecision("cfm_${req.id}")
         if (req.pairingCode != null) refreshPublicPairingNotification(ctx) else cancelNotification(ctx, req.id)
         return true
     }

@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import com.kilon.agentvscreen.cmd.NativeOffloadResult
 import com.kilon.agentvscreen.cmd.ShotStore
 import com.kilon.agentvscreen.tr
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 /**
@@ -74,4 +76,23 @@ object ImagePolicy {
             if (out.length() >= src.length()) { out.delete(); name } else cname
         }.getOrDefault(name)
     }
+}
+
+
+/** Project full screenshot references while copying JSON so transport formatting cannot mutate a replayed result. */
+internal fun projectShotRefs(data: JSONObject, toWire: (String) -> Any): JSONObject {
+    fun project(value: Any): Any = when (value) {
+        is JSONObject -> JSONObject().also { out ->
+            for (key in value.keys()) out.put(key, project(value.get(key)))
+        }
+        is JSONArray -> JSONArray().also { out ->
+            for (i in 0 until value.length()) out.put(project(value.opt(i) ?: JSONObject.NULL))
+        }
+        is String -> {
+            val name = value.removePrefix(ShotStore.REF)
+            if (name != value && ShotStore.NAME.matches(name)) toWire(name) else value
+        }
+        else -> value
+    }
+    return project(data) as JSONObject
 }

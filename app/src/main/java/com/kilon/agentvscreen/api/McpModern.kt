@@ -113,10 +113,12 @@ internal object McpModern {
                 val a = p.optJSONObject("arguments") ?: JSONObject()
                 val session = server.sessionOf(r, a)
                 val reqId = p.optJSONObject("_meta")?.optString("requestId")?.trim()?.takeIf { it.isNotEmpty() }?.take(64)
+                val generation = server.continuationGeneration
+                val epoch = com.kilon.agentvscreen.core.Control.epoch
                 val (res, replayed) = server.runFor(r, argv, session, reqId, onStep)
                 onAfterSend?.invoke(res.afterSend)
                 if (McpProtocol.clientSupportsTasks(m)) {
-                    McpTasks.maybeWrap(r, argv, session, res)?.let { taskWrap ->
+                    McpTasks.maybeWrap(server, r, argv, session, res, epoch, replayed, generation)?.let { taskWrap ->
                         return McpProtocol.jsonRpcResult(id, taskWrap)
                     }
                 }
