@@ -2,6 +2,15 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.4-beta2 (versionCode 88)
+
+- **Connection status on the Connect page** (#108): service, port, permission, pairing and background screen readiness, each tappable when not ready; `vscreen --check` and install messages come from the shared text table (Chinese and English).
+- **Pages update when their data changes** (#107): Overview, Records and Schedules follow change signals instead of 2 s / 4 s polling and stop refreshing while not on screen; a 30 s pulse remains for settings without change callbacks.
+- **Clock changes no longer bend waits** (#106): screen queue, confirmations, asks, async tasks, MCP tasks, pairing window and OAuth codes measure elapsed time; dates on the wire and on disk stay wall time.
+- **Multi-session and continuation fixes** (#105): CLI pictures per connection and session; REST/MCP turn nested picture references into URLs / attachments; a phone approval starts the continuation; two connection slots reserved for control commands and per-session limits on long waits; `task runs`.
+- **Event journal** (#108, #109): append-only journal with snapshots instead of rewriting `events.json`; same delivery rules; an unreadable store is quarantined and rebuilt.
+- **Task lifecycle in one table** (#108): retention, capacity and cancellation for idempotent requests, async tasks and MCP tasks.
+
 ## 2.0.4-beta1 (versionCode 87)
 
 - **Change the agent port in the app** (#102): Connect › On this phone edits the port (1024–65526, fallback span may not touch the internal 18775–18789 ranges); a running server and built-in Tailscale move to it at once. Agents already connected need the connect message copied again.
