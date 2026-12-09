@@ -38,6 +38,22 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 89,
+            versionName = "2.0.4-beta3",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.USER, "接入页更简洁",
+                    "接入状态收成一行：正常时只显示“正常”，有问题才列出需要处理的项；全部检查和手动验证在点进去的“接入状态”页。",
+                    "A cleaner Connect page",
+                    "Connection status is now one row: it says Normal when all is well and lists only what needs attention otherwise; every check and the manual checks are on the Connection status page behind it.",
+                    null),
+                Item(Kind.IMPROVED, Audience.USER, "记录页筛选与标题对齐",
+                    "“所有 agent”筛选和“记录”标题在同一行，滚动后移到顶栏。",
+                    "Records filter sits beside the title",
+                    "The agent filter is on the same line as the Records title and moves into the top bar when you scroll.",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 88,
             versionName = "2.0.4-beta2",
             items = listOf(

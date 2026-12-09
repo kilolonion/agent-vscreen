@@ -2,6 +2,12 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.4-beta3 (versionCode 89)
+
+- **Cleaner Connect page** (#111): connection checks fold into one status row (Normal / Waiting for an agent / N need attention) and only checks that need the user are listed; every check, the manual checks and Check again move to a Connection status page. Short settings-style states; the always-true app installation row is gone.
+- **Records filter beside the title** (#111): list pages take a `titleEnd` control on the large title's line that moves into the bar when it folds; the agent filter uses it.
+- **Smaller fixes** (#111): agents that never connected no longer show progress chips; generated task titles space Latin app names from Chinese text; consistent "agent" wording.
+
 ## 2.0.4-beta2 (versionCode 88)
 
 - **Connection status on the Connect page** (#108): service, port, permission, pairing and background screen readiness, each tappable when not ready; `vscreen --check` and install messages come from the shared text table (Chinese and English).
