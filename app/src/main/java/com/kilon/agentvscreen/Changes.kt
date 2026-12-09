@@ -38,6 +38,37 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 88,
+            versionName = "2.0.4-beta2",
+            items = listOf(
+                Item(Kind.NEW, Audience.USER, "接入页显示连接状态",
+                    "接入页多了一组连接状态：服务、端口、权限、配对和副屏各自是否就绪，没就绪的一项可以点进去处理。",
+                    "Connection status on the Connect page",
+                    "The Connect page now lists whether the service, port, permission, pairing and background screen are ready; tap an item that is not to fix it.",
+                    null),
+                Item(Kind.IMPROVED, Audience.USER, "页面随数据变化刷新",
+                    "首页、记录页和预约页在任务、盯守或预约变化时立即更新，不再每隔几秒重读；不在前台的页面不做刷新。",
+                    "Pages update when their data changes",
+                    "Overview, Records and Schedules update as soon as a task, watch or booking changes instead of re-reading every few seconds; pages not on screen do no refresh work.",
+                    null),
+                Item(Kind.IMPROVED, Audience.BOTH, "改手机时间不影响等待和超时",
+                    "排队、确认倒计时、异步任务保留等都按开机后的真实经过时间计算，手机自动校时或手动改时间不再让它们提前结束或拖长。",
+                    "Changing the phone's clock no longer bends waits",
+                    "Queue waits, confirmation countdowns and task retention count real elapsed time, so automatic time sync or a manual clock change no longer cuts them short or stretches them.",
+                    null),
+                Item(Kind.IMPROVED, Audience.AGENT, "多会话与确认后续跑更稳",
+                    "截图按会话分开保存，done/release 只清本会话的图；手机上批准后由批准本身触发续跑，不必再轮询；停止、接管等控制命令始终有连接可用；task runs 列出本会话近期命令及其状态。",
+                    "Steadier multi-session use and continuation",
+                    "Pictures are kept per session and done/release clears only this session's; an approval on the phone starts the continuation itself, no polling needed; stop and takeover always get a connection; task runs lists this session's recent commands and their state.",
+                    null),
+                Item(Kind.IMPROVED, Audience.AGENT, "事件存储更可靠",
+                    "事件改为追加写日志，写到一半断电不会丢已交出的事件；存储损坏时自动隔离并重建，事件功能不会一直不可用。",
+                    "More reliable event storage",
+                    "Events are written to an append-only journal, so power loss mid-write does not lose handed-out events; a damaged store is set aside and rebuilt instead of leaving events unavailable.",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 87,
             versionName = "2.0.4-beta1",
             items = listOf(
