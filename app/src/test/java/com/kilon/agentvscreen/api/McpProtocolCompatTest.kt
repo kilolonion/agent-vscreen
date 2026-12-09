@@ -346,6 +346,10 @@ class McpProtocolCompatTest {
         assertEquals("2026-07-28", err3.getJSONObject("data").getJSONArray("supported").getString(0))
     }
 
+    private fun safeTail(session: String) = JSONObject().put("kind", "act").put("session", session)
+        .put("safe_resume", true).put("prior_steps_done", 0).put("resume_steps", "tap Pay")
+        .put("display_generation", 7).put("activity", "example/.Checkout")
+
     // ── Fix 05: Full standard ext-tasks client lifecycle (flat CreateTaskResult + tasks/get inline result) ──
 
     @Test
@@ -369,7 +373,8 @@ class McpProtocolCompatTest {
         )
 
         var stepRuns = 0
-        server.execOverride = { argv, _ ->
+        McpTasks.continuationPageVerifier = { _, _, _ -> null }
+        server.execOverride = { argv, sid ->
             stepRuns++
             if (stepRuns == 1) {
                 NativeOffloadResult(
@@ -377,7 +382,7 @@ class McpProtocolCompatTest {
                     output = "pending\n",
                     code = "CONFIRM_PENDING",
                     data = JSONObject()
-                        .put("confirm", JSONObject().put("id", cfmReq.id))
+                        .put("confirm", JSONObject().put("id", cfmReq.id)).put("continuation", safeTail(sid))
                         .put("user_action", JSONObject().put("tell_user", "Confirm on phone")),
                 )
             } else {
@@ -472,7 +477,7 @@ class McpProtocolCompatTest {
             code = "ASK_PENDING",
             data = JSONObject().put("ask", JSONObject().put("id", ask.id)),
         )
-        val askWrapped = McpTasks.maybeWrap(mcpReq("{}", tok = mainTok), listOf("help", "codes"), "s1", askRes)!!
+        val askWrapped = McpTasks.maybeWrap(server, mcpReq("{}", tok = mainTok), listOf("help", "codes"), "s1", askRes)!!
         val askTaskId = validateOfficialCreateTaskResult(askWrapped)
         assertEquals("ask_${ask.id}", askTaskId)
         assertEquals("working", askWrapped.getString("status"))
@@ -643,7 +648,7 @@ class McpProtocolCompatTest {
                 ),
         )
         val driftTaskId = validateOfficialCreateTaskResult(
-            McpTasks.maybeWrap(mcpReq("{}", tok = mainTok), listOf("act", "tap Plus; tap Pay"), "s1", driftRes)!!,
+            McpTasks.maybeWrap(server, mcpReq("{}", tok = mainTok), listOf("act", "tap Plus; tap Pay"), "s1", driftRes)!!,
         )
         McpTasks.continuationPageVerifier = { _, _, _ -> "foreground page changed" }
         assertTrue(StrongConfirm.approve(ctx, cfmDrift.id, by = "biometric"))
@@ -681,7 +686,7 @@ class McpProtocolCompatTest {
                 ),
         )
         val nestedTaskId = validateOfficialCreateTaskResult(
-            McpTasks.maybeWrap(mcpReq("{}", tok = mainTok), listOf("act", "repeat 2 { tap Plus; tap Pay }"), "s1", nestedRes)!!,
+            McpTasks.maybeWrap(server, mcpReq("{}", tok = mainTok), listOf("act", "repeat 2 { tap Plus; tap Pay }"), "s1", nestedRes)!!,
         )
         assertTrue(StrongConfirm.approve(ctx, cfmNested.id, by = "biometric"))
         val nestedDone = pollTaskUntilDone(nestedTaskId, tok = mainTok)
@@ -709,6 +714,7 @@ class McpProtocolCompatTest {
         )
         val denyTaskId = validateOfficialCreateTaskResult(
             McpTasks.maybeWrap(
+                server,
                 mcpReq("{}", tok = mainTok),
                 listOf("act", "tap Pay"),
                 "s1",
@@ -740,6 +746,7 @@ class McpProtocolCompatTest {
         )
         val expTaskId = validateOfficialCreateTaskResult(
             McpTasks.maybeWrap(
+                server,
                 mcpReq("{}", tok = mainTok),
                 listOf("act", "tap Pay"),
                 "s1",
@@ -799,6 +806,7 @@ class McpProtocolCompatTest {
         )
         val tid1 = validateOfficialCreateTaskResult(
             McpTasks.maybeWrap(
+                server,
                 mcpReq("{}", tok = mainTok),
                 listOf("act", "tap Pay"),
                 "s1",
@@ -811,6 +819,7 @@ class McpProtocolCompatTest {
         assertEquals("cancelled", afterApprove.getString("status"))
         assertEquals("Cancelled task must never start replay", 0, runs1.get())
 
+        McpTasks.continuationPageVerifier = { _, _, _ -> null }
         // Case 2: Cancel while REPLAYING -> reports working (honest), signals Call.cancelled, settles to ONE terminal state.
         val enteredReplay = CountDownLatch(1)
         val releaseReplay = CountDownLatch(1)
@@ -839,24 +848,15 @@ class McpProtocolCompatTest {
         )
         val tid2 = validateOfficialCreateTaskResult(
             McpTasks.maybeWrap(
+                server,
                 mcpReq("{}", tok = mainTok),
                 listOf("act", "tap Pay"),
                 "s1",
-                NativeOffloadResult(1, "confirm\n", "CONFIRM_PENDING", data = JSONObject().put("confirm", JSONObject().put("id", cfm2.id))),
+                NativeOffloadResult(1, "confirm\n", "CONFIRM_PENDING", data = JSONObject().put("confirm", JSONObject().put("id", cfm2.id)).put("continuation", safeTail("s1"))),
             )!!,
         )
         assertTrue(StrongConfirm.approve(ctx, cfm2.id, by = "biometric"))
-        // Kick off replay via first tasks/get
-        val kickBody = JSONObject()
-            .put("jsonrpc", "2.0")
-            .put("id", 41)
-            .put("method", "tasks/get")
-            .put("params", JSONObject().put("taskId", tid2).put("_meta", tasksMeta()))
-            .toString()
-        Mcp.handle(
-            server,
-            mcpReq(kickBody, mapOf("MCP-Protocol-Version" to "2026-07-28", "Mcp-Method" to "tasks/get", "Mcp-Name" to tid2), tok = mainTok),
-        )
+        // No tasks/get, result, or list call is made: the phone decision starts the worker.
         assertTrue("Replay thread must enter execOverride", enteredReplay.await(3, TimeUnit.SECONDS))
 
         // Cancel while actively replaying: MUST report "working" rather than falsely claiming "cancelled".
@@ -887,10 +887,11 @@ class McpProtocolCompatTest {
         )
         val tid3 = validateOfficialCreateTaskResult(
             McpTasks.maybeWrap(
+                server,
                 mcpReq("{}", tok = mainTok),
                 listOf("act", "tap Pay"),
                 "s1",
-                NativeOffloadResult(1, "confirm\n", "CONFIRM_PENDING", data = JSONObject().put("confirm", JSONObject().put("id", cfm3.id))),
+                NativeOffloadResult(1, "confirm\n", "CONFIRM_PENDING", data = JSONObject().put("confirm", JSONObject().put("id", cfm3.id)).put("continuation", safeTail("s1"))),
             )!!,
         )
         assertTrue(StrongConfirm.approve(ctx, cfm3.id, by = "biometric"))
@@ -900,6 +901,73 @@ class McpProtocolCompatTest {
         val getAfterCancel = pollTaskUntilDone(tid3, tok = mainTok)
         assertEquals("completed", getAfterCancel.getString("status"))
         assertTrue(getAfterCancel.has("result"))
+    }
+
+    @Test
+    fun approvalBeforeRegistrationAndUnverifiedContinuationBoundaries() {
+        val tok = Tokens.create("deferred-test", Tokens.FREE).first
+        val executed = AtomicInteger()
+        val entered = CountDownLatch(1)
+        server.execOverride = { _, _ -> executed.incrementAndGet(); entered.countDown(); NativeOffloadResult(0, "done") }
+        McpTasks.continuationPageVerifier = { _, _, _ -> null }
+        fun prompt(suffix: String) = StrongConfirm.getOrCreateRequest(
+            risk = Risk.HIGH_RISK, key = "fixture:${tok.id}:$suffix", tokenId = tok.id,
+            tokenName = tok.name, tokenScope = "operate", client = Risk.CLIENT_LOCAL, commandName = "open",
+            detail = "unit fixture", validMs = 60_000, reusable = false, allowHold = true,
+            nowMs = System.currentTimeMillis()).first
+        fun register(id: String, tail: JSONObject?, epoch: Long = com.kilon.agentvscreen.core.Control.epoch): String {
+            val data = JSONObject().put("confirm", JSONObject().put("id", id))
+            tail?.let { data.put("continuation", it) }
+            return McpTasks.maybeWrap(server, mcpReq("{}", tok = tok), listOf("act", "tap Pay"), "s1",
+                NativeOffloadResult(1, "pending", "CONFIRM_PENDING", data), epoch)!!.getString("taskId")
+        }
+        val early = prompt("early")
+        assertTrue(StrongConfirm.approve(ctx, early.id, "biometric"))
+        val okId = register(early.id, safeTail("s1"))
+        assertTrue(entered.await(3, TimeUnit.SECONDS))
+        assertEquals("completed", pollTaskUntilDone(okId, tok).getString("status"))
+
+        val unknown = prompt("unknown")
+        val noId = register(unknown.id, null)
+        assertTrue(StrongConfirm.approve(ctx, unknown.id, "biometric"))
+        assertTrue(pollTaskUntilDone(noId, tok).getJSONObject("result").getJSONObject("structuredContent").getBoolean("continuation_skipped"))
+
+        val stale = prompt("epoch")
+        val staleId = register(stale.id, safeTail("s1"), com.kilon.agentvscreen.core.Control.epoch - 1)
+        assertTrue(StrongConfirm.approve(ctx, stale.id, "biometric"))
+        assertEquals("CONTROL_CHANGED", pollTaskUntilDone(staleId, tok).getJSONObject("result").getJSONObject("structuredContent").getString("code"))
+
+        val stopped = prompt("stopped-listener")
+        val stoppedId = register(stopped.id, safeTail("s1"))
+        server.stop()
+        assertTrue(StrongConfirm.approve(ctx, stopped.id, "biometric"))
+        assertEquals("cancelled", pollTaskUntilDone(stoppedId, tok).getString("status"))
+
+        val revoked = prompt("revoked")
+        val revokedId = register(revoked.id, safeTail("s1"))
+        Tokens.revoke(tok.id)
+        assertTrue(StrongConfirm.approve(ctx, revoked.id, "biometric"))
+        // This direct unit-only read uses the previous identity to inspect the refusal; an HTTP request no longer authenticates.
+        assertEquals("BAD_TOKEN", pollTaskUntilDone(revokedId, tok).getJSONObject("result").getJSONObject("structuredContent").getString("code"))
+        assertEquals(1, executed.get())
+    }
+
+    @Test
+    fun boundedBridgeDoesNotEvictAnEarlierLiveHandle() {
+        val tok = Tokens.byId(Tokens.MAIN)!!
+        fun req(n: Int) = StrongConfirm.getOrCreateRequest(
+            risk = Risk.RATE, key = "fixture:bounded:$n", tokenId = tok.id, tokenName = tok.name,
+            tokenScope = "operate", client = Risk.CLIENT_LOCAL, commandName = "open", detail = "fixture",
+            validMs = 60_000, reusable = false, allowHold = true, nowMs = System.currentTimeMillis()).first
+        fun wrap(id: String) = McpTasks.maybeWrap(server, mcpReq("{}", tok = tok), listOf("act", "tap Open"), "s1",
+            NativeOffloadResult(1, "pending", "CONFIRM_PENDING", JSONObject().put("confirm", JSONObject().put("id", id))))
+        val requests = (0 until 65).map(::req)
+        for (p in requests.take(64)) assertNotNull(wrap(p.id))
+        assertNull("Return the original pending result; do not silently orphan a live handle", wrap(requests.last().id))
+        val first = requests.first()
+        assertTrue(StrongConfirm.deny(ctx, first.id))
+        assertEquals("USER_DENIED", pollTaskUntilDone("cfm_${first.id}", tok).getJSONObject("result").getJSONObject("structuredContent").getString("code"))
+        assertNotNull("A completed handle can yield capacity", wrap(requests.last().id))
     }
 
     // ── Fix 09: Idempotency cache lookup-before-eviction under full/hit/in-flight/TTL ──

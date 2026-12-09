@@ -84,7 +84,9 @@ vscreen done
 - 传入 `VSCREEN_CODE=avc_...`（或参数为 `avc_` 开头）时，安装脚本会先探测本机有效端口，再通过 `POST /v2/pair/exchange` 的 JSON 请求体一次性兑换长期令牌并写入私有配置文件（不把接入码或令牌放进 URL 查询串或进程参数）。
 - 需要 `curl`。有 `sha256sum`、`shasum` 或 `openssl` 之一时，命令行给每个请求签名，令牌本身不发送，回复也校验（见 7.2）。都没有时退回到发送令牌，这种方式只在本机可用。
 - 退出码：0 整段按预期做完；1 停在某一步或被拒绝；2 命令写错，什么都没执行；3 连不上或回复校验失败。
-- 截图下载到 `$VSCREEN_SHOT_DIR`（默认 `$TMPDIR/vscreen-shots`），文字里是本地路径。完整输出另存为同目录的 `last.txt`。
+- 安装时可选 `install --strict <令牌或接入码> [目录]`；使用 `VSCREEN_CODE` 时则执行 `install --strict [目录]`。严格安装先验证签名、被动就绪检查及客户端下载，再覆盖旧文件。普通安装仍支持旧 App；若 App 不提供就绪接口，只报告已证实的阶段，不假装就绪。若一次性码已兑换但未保存令牌，CLI 会明确提示，不会自动再兑换。
+- `vscreen --check` 分开报告可达、认证和数据链路就绪；不启动手机服务、不执行命令、不读取副屏或个人内容。`DATA_READY=true` 仅表示被动检查未发现阻断，不代表已实读屏；`SCREEN_CONTENT=not_checked` 总会保留。命令发出后若连接中断或 App 重启，CLI 会报告结果未知和 `request_id`，不会自行重发；请先核对任务收据或当前状态。
+- 截图保存在 `$VSCREEN_SHOT_DIR`（默认 `$TMPDIR/vscreen-shots`）下各连接与会话的子目录，回复里是本地图片路径。运行 `vscreen --shot-dir` 可直接取得当前目录；完整输出在其中的 `last.txt`。仅在成功 `done` / `release` 后清理该会话图片。
 - 每条命令带一个请求号。连接中途断了，命令行用同一个请求号重试一次，拿到的是第一次执行的结果，不会执行两遍。
 - App 更新后命令行会自己换成新版。新脚本通过签名请求取回并校验，校验不过不会安装。第一次安装的那一行 `curl … | sh` 没有校验可做，它信任的是你当时连的那个地址。
 - 环境变量：`VSCREEN_URL`、`VSCREEN_TOKEN`、`VSCREEN_CODE`、`VSCREEN_SESSION`、`VSCREEN_SHOT_DIR`、`VSCREEN_SHOTS=none`、`VSCREEN_NO_UPDATE`。
@@ -98,7 +100,7 @@ vscreen done
   - **`io.modelcontextprotocol/tasks` 扩展**：仅当请求 `_meta["io.modelcontextprotocol/clientCapabilities"].extensions` 显式声明 `"io.modelcontextprotocol/tasks"` 时，异步任务（`bg_<id>`）、手机提问（`ask_<id>`）、手机强确认（`cfm_<id>`）与后台盯守（`keep_<name>`）返回扁平 `CreateTaskResult`（顶层 `resultType: "task"`、`taskId`、`ttlMs`、`pollIntervalMs`）；按配对授权实例 `(grantId ?: tokenId, taskId)` 严格隔离权限。`tasks/get` 在 `status == "completed"` 时直接内联 `"result"`（包含 `isError: true` 的工具拒绝/过期结果），仅内部执行异常才进入 `status == "failed"`；`ask_*` 与 `cfm_*` 等待期间始终报告 `working`（不用 `input_required`），并禁止 `tasks/update`（强确认永不经 MCP 批准）。多步 `act` 强确认批准后仅从经页态校验的安全续执行点继续（无法安全续跑或页面已变时停住不重放已生效前置步骤）；任务取消与续跑使用统一原子状态机，不覆写终态。
   - **Legacy 路径（`2025-06-18` / `2025-03-26` / `2024-11-05`）**：完整保留传统 `initialize` 握手与 `Mcp-Session-Id` 兼容。
 - **工具与 Schema**：`vscreen`（参数 `command` 是一整条命令行）和按命令分开的 `vscreen_launch`、`vscreen_act`、`vscreen_status` 等。Schema 遵循 JSON Schema 2020-12（可重复选项如 `--on` 声明 `oneOf: [string, string[]]`）并附完整工具注解（`readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`）。
-- **结果与防注入隔离**：`content` 是文字和截图；`structuredContent` 是结构化结果（`ok`、`code`、`next`、`steps`、`screen`、`notes`）；`isError` 跟随结果代码。来自第三方应用的屏幕文字在文本回复中经 `<screen-data>` 围栏与引号清洗，与系统段落隔离；`notes[].system_text` 不含屏幕摘录（摘录在 `screen_excerpts`）。
+- **结果与防注入隔离**：`content` 是文字和截图；`structuredContent` 是结构化结果（`ok`、`code`、`next`、`steps`、`screen`、`notes`）；其中的图片字段（包括 `frames[].image`）指向这条回复里的编号附图，未附上的图片为 `null`，并不是一个公网取图 URL。`isError` 跟随结果代码。来自第三方应用的屏幕文字在文本回复中经 `<screen-data>` 围栏与引号清洗，与系统段落隔离；`notes[].system_text` 不含屏幕摘录（摘录在 `screen_excerpts`）。
 - **进度与请求号**：调用带 `_meta.progressToken` 且请求头 `Accept` 含 `text/event-stream` 时，通过标准 `Transfer-Encoding: chunked` SSE 流每步发送 `notifications/progress`。传入的 `requestId` 超过 64 字符自动截断，并由服务端幂等去重表保活（锁内先命中既有 key、仅插入新 key 时淘汰最老已完成项且绝不驱逐执行中请求）。
 - **取消**：断开这次请求的连接，这段操作会在当前这一步之后停下。
 - MCP 客户端不会签名。内置 Tailscale 接受令牌，无需关掉“只接受签名请求”；其它直接接入方式默认要求签名，见 7.2。
@@ -140,7 +142,7 @@ Authorization: Bearer <令牌>            （本机；其它设备见 7.2 的签
 - **一次性接入码兑换（仅本机与 Tailnet `ApiServer`，永不暴露于公网 `PublicServer`）**：
   - `POST /v2/pair/exchange`，请求体 `{"code": "avc_..."}`，成功返回 `200` 及 `{"ok": true, "token": "avs_...", "token_id": "...", "name": "...", "level": "..."}` 并原子激活待兑换令牌。
   - 仅接受 `POST`（非 POST 返回 `405`），拒绝 URL 查询参数 `?code=`（返回 `400 BAD_REQUEST`，不消耗接入码）与浏览器 `Origin`（返回 `403 BROWSER_REFUSED`）；无效、已过期（10 分钟）或重复使用的接入码返回 `401 CODE_INVALID_OR_EXPIRED`。
-- 其它地址：`GET /v2/ping`（不要令牌，含手机时间）、`GET /v2/help`、`GET /v2/codes`、`GET /v2/shot/<名字>`、`GET /v2/events?session=&wait=30s&again=1`。
+- 其它地址：`GET /v2/ping`（不要令牌，含手机时间）、`GET /v2/ready`（需要令牌；只返回 `ok`、`ready` 和阻断代码，不唤醒、不读屏；不对公网 MCP 开放）、`GET /v2/help`、`GET /v2/codes`、`GET /v2/shot/<名字>`、`GET /v2/events?session=&wait=30s&again=1`。
 - 服务端与 HTTP 解析限制（`HttpCore`）：同时最多 24 个连接（超出返回 503 `SERVER_BUSY`），请求头 16 KB，请求体 1 MB；读头 10 秒、读体 20 秒均以单调时钟严格收紧 socket 截止，防慢速连接占池；拒绝 `Content-Length` 与 `Transfer-Encoding` 并存、冲突 `Content-Length`、带符号/溢出 chunk 长度与超限 trailer；带 `Origin` 的请求（网页发起）一律拒绝；远程鉴权失败按通道独立计数封禁（键表上限 500 条），绝不在工作线程 `sleep`。
 
 ### 2.4 让其它设备连进来（默认关闭）
@@ -514,6 +516,15 @@ X-VScreen-Sign:  sha256hex( K \n Time \n Nonce \n METHOD \n 路径和查询串 \
 
 ## 命令行的完整输出（1.1.5）
 
-每次命令的完整输出都会另存为截图目录（`$VSCREEN_SHOT_DIR`，默认 `$TMPDIR/vscreen-shots`）下的 `last.txt`。输出很长时，可以用 `head`、`sed -n` 分段读。
+每次命令的完整输出保存在当前会话目录中的 `last.txt`。输出太长时，可用 `head "$(vscreen --shot-dir)/last.txt"` 或 `sed -n` 分段读。若调用时指定了 `VSCREEN_SESSION`、`VSCREEN_URL` 或 `VSCREEN_SHOT_DIR`，取目录时使用同样的设置。更新不会移走或删除旧版留在根目录的文件。
 
 有些沙箱（如 proot）在把很长的输出用 `>` 重定向到文件时，会把进程杀掉（signal 9）。这是沙箱的限制，改读 `last.txt` 就行。
+
+### 近期运行（task runs）
+
+`vscreen task runs` 列出当前令牌、当前会话最近 30 分钟内执行过的命令：进程内 `id`、命令名（不含参数）、`state`（queued / running / waiting_phone / completed / failed / cancelled）和 `updated_at`。只保存在内存里，App 重启后清空。它只说明命令走到哪一步，不代表画面上的目标一定完成；要确认结果，看命令自己的返回或重新看一眼。
+
+An MCP confirmation task advances from the phone decision, not from polling. The original
+credential and control epoch must still be valid. Only an explicitly captured, page-bound
+safe tail can run; uncertain partial effects, nested/rule execution and sensitive labeled
+screen actions stop and require a fresh, deliberate request after checking the device.

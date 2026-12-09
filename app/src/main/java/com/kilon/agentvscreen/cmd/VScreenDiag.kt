@@ -7,6 +7,7 @@ import com.kilon.agentvscreen.core.Vendor
 import com.kilon.agentvscreen.core.VScreenDisplayService
 import com.kilon.agentvscreen.host.AppLogger
 import com.kilon.agentvscreen.host.DiagReport
+import com.kilon.agentvscreen.host.DiagRequest
 import com.kilon.agentvscreen.host.DiagSection
 import com.kilon.agentvscreen.host.FeedbackTopic
 import com.kilon.agentvscreen.host.LogDigest
@@ -23,9 +24,9 @@ import java.util.Locale
  * commands (codes and timings only: the audit log already redacts typed text), exceptions that were swallowed, and the
  * end of the app log. No screenshots, no typed text, no tokens.
  */
-internal fun VScreenOffloadHandler.diagCmd(@Suppress("UNUSED_PARAMETER") sid: String?): NativeOffloadResult = NativeOffloadResult(0, diagText(context) + "\n", "OK")
+internal fun VScreenOffloadHandler.diagCmd(@Suppress("UNUSED_PARAMETER") sid: String?): NativeOffloadResult = NativeOffloadResult(0, diagText(context, DiagRequest(rerunOcr = true)) + "\n", "OK")
 
-internal fun diagText(context: android.content.Context): String = diagReport(context).full
+internal fun diagText(context: android.content.Context, request: DiagRequest = DiagRequest()): String = diagReport(context, request).full
 
 /**
  * 2.0.4 (issue #100): the same facts as before, as [DiagReport] sections, plus what a power or "did nothing" report
@@ -33,7 +34,7 @@ internal fun diagText(context: android.content.Context): String = diagReport(con
  * Commands are listed without their arguments and log text is scrubbed ([LogDigest.scrub]): the report is meant to
  * be pasted into a public issue.
  */
-internal fun diagReport(context: android.content.Context): DiagReport {
+internal fun diagReport(context: android.content.Context, request: DiagRequest = DiagRequest()): DiagReport {
     val st = BackgroundOperation.state.value
     val dev = Vendor.device
     val fmt = SimpleDateFormat("MM-dd HH:mm:ss", Locale.ROOT)
@@ -47,81 +48,106 @@ internal fun diagReport(context: android.content.Context): DiagReport {
     })
 
     // What uses the CPU and the battery: the first thing a power report needs.
-    val load = buildString {
-        val ownPkg = context.packageName
-        val ps = runCatching { com.kilon.agentvscreen.core.VScreenShell.run(ProcLoad.PS_ARGV, 3_000L) }.getOrNull()
-        val procs = ps?.takeIf { it.exitCode == 0 }?.let { ProcLoad.parse(it.stdout) }.orEmpty()
-        if (procs.isNotEmpty()) {
-            val ownUser = procs.firstOrNull { it.pid == android.os.Process.myPid() }?.user
-            appendLine("processes (ours, busy, or started by shell/root):")
-            appendLine(ProcLoad.format(ProcLoad.rows(procs, ownPkg, ownUser)).prependIndent("  "))
-        } else {
-            val cpu = runCatching { ProcLoad.selfCpuSeconds(java.io.File("/proc/self/stat").readText(), android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK)) }.getOrNull()
-            val age = (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()) / 1000
-            appendLine("processes: not readable (${ps?.stderr?.trim()?.take(80) ?: "no privileged service"}); app process cpu ${cpu ?: "?"} s over $age s")
+    val loadTopics = setOf(FeedbackTopic.POWER, FeedbackTopic.OTHER)
+    if (request.includes(loadTopics)) {
+        val load = buildString {
+            val ownPkg = context.packageName
+            val ps = runCatching { com.kilon.agentvscreen.core.VScreenShell.run(ProcLoad.PS_ARGV, 3_000L) }.getOrNull()
+            val procs = ps?.takeIf { it.exitCode == 0 }?.let { ProcLoad.parse(it.stdout) }.orEmpty()
+            if (procs.isNotEmpty()) {
+                val ownUser = procs.firstOrNull { it.pid == android.os.Process.myPid() }?.user
+                appendLine("processes (ours, busy, or started by shell/root):")
+                appendLine(ProcLoad.format(ProcLoad.rows(procs, ownPkg, ownUser)).prependIndent("  "))
+            } else {
+                val cpu = runCatching { ProcLoad.selfCpuSeconds(java.io.File("/proc/self/stat").readText(), android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK)) }.getOrNull()
+                val age = (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()) / 1000
+                appendLine("processes: not readable (${ps?.stderr?.trim()?.take(80) ?: "no privileged service"}); app process cpu ${cpu ?: "?"} s over $age s")
+            }
+            appendLine("battery: " + batteryLine(context))
+            appendLine("thermal: ${com.kilon.agentvscreen.host.ThermalGuard.thermalJson()}")
+            BackgroundOperation.currentDisplay()?.let { appendLine("frame pump: ${it.frameWork()}") }
+            val screenMode = com.kilon.agentvscreen.core.VScreenStore.phoneScreenMode.value
+            appendLine("keep screen on: mode=${screenMode.key}, enabled=${com.kilon.agentvscreen.core.VScreenStore.keepScreenOnEnabled}, held=${com.kilon.agentvscreen.core.VScreenAwake.screenLockHeld}, woke=${com.kilon.agentvscreen.core.VScreenAwake.screenWokeCount}")
+            append("app heap: managed_used_kib=${(Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / 1024}, " +
+                "native_allocated_kib=${android.os.Debug.getNativeHeapAllocatedSize() / 1024}")
         }
-        appendLine("battery: " + batteryLine(context))
-        appendLine("thermal: ${com.kilon.agentvscreen.host.ThermalGuard.thermalJson()}")
-        BackgroundOperation.currentDisplay()?.let { appendLine("frame pump: ${it.frameWork()}") }
-        val screenMode = com.kilon.agentvscreen.core.VScreenStore.phoneScreenMode.value
-        appendLine("keep screen on: mode=${screenMode.key}, enabled=${com.kilon.agentvscreen.core.VScreenStore.keepScreenOnEnabled}, held=${com.kilon.agentvscreen.core.VScreenAwake.screenLockHeld}, woke=${com.kilon.agentvscreen.core.VScreenAwake.screenWokeCount}")
-        append("app heap: managed_used_kib=${(Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / 1024}, " +
-            "native_allocated_kib=${android.os.Debug.getNativeHeapAllocatedSize() / 1024}")
+        out += DiagSection("load", "load", load, topics = loadTopics)
     }
-    out += DiagSection("load", "load", load, topics = setOf(FeedbackTopic.POWER, FeedbackTopic.OTHER))
 
     // 2.0.0 (issue #48): which display flags the screen got, which were refused and why, and whether it stays awake alone.
-    out += DiagSection("screen", "screen", buildString {
-        BackgroundOperation.currentDisplay()?.let { d ->
-            appendLine("display flags: ${VScreenDisplayService.flagNames(d.flags).joinToString("|")}, shell_owned=${d.shellOwned}, own_power_group=${com.kilon.agentvscreen.core.VScreenAwake.canWakeAlone(d)}")
-        }
-        com.kilon.agentvscreen.core.VScreenDisplay.lastRemoteError?.let { appendLine("screen service error: $it") }
-        com.kilon.agentvscreen.core.VScreenRemoteDisplay.rejectedFlags.forEach { appendLine("display flags refused: $it") }
-        appendLine("input reach: ${com.kilon.agentvscreen.core.InputReach.diagSummary(st.displayId)}")
-        append("hold: ${ActHold.diagSummary()}")
-    }, topics = setOf(FeedbackTopic.ACTION, FeedbackTopic.POWER, FeedbackTopic.OTHER))
+    val screenTopics = setOf(FeedbackTopic.ACTION, FeedbackTopic.POWER, FeedbackTopic.OTHER)
+    if (request.includes(screenTopics)) {
+        out += DiagSection("screen", "screen", buildString {
+            BackgroundOperation.currentDisplay()?.let { d ->
+                appendLine("display flags: ${VScreenDisplayService.flagNames(d.flags).joinToString("|")}, shell_owned=${d.shellOwned}, own_power_group=${com.kilon.agentvscreen.core.VScreenAwake.canWakeAlone(d)}")
+            }
+            com.kilon.agentvscreen.core.VScreenDisplay.lastRemoteError?.let { appendLine("screen service error: $it") }
+            com.kilon.agentvscreen.core.VScreenRemoteDisplay.rejectedFlags.forEach { appendLine("display flags refused: $it") }
+            appendLine("input reach: ${com.kilon.agentvscreen.core.InputReach.diagSummary(st.displayId)}")
+            append("hold: ${ActHold.diagSummary()}")
+        }, topics = screenTopics)
+    }
 
-    val gate = com.kilon.agentvscreen.host.Liveness.gateJson()
-    out += DiagSection("privileged", "privileged", com.kilon.agentvscreen.host.Privileged.diagnostics(context).trimEnd() + "\ngate: ${gate?.toString() ?: "off"}",
-        brief = com.kilon.agentvscreen.host.Privileged.diagnostics(context).trimEnd() + "\ngate: " + gateBrief(gate),
-        topics = setOf(FeedbackTopic.CONNECT, FeedbackTopic.ACTION, FeedbackTopic.CRASH, FeedbackTopic.OTHER))
+    val privilegedTopics = setOf(FeedbackTopic.CONNECT, FeedbackTopic.ACTION, FeedbackTopic.CRASH, FeedbackTopic.OTHER)
+    if (request.includes(privilegedTopics)) {
+        val gate = com.kilon.agentvscreen.host.Liveness.gateJson()
+        val privileged = com.kilon.agentvscreen.host.Privileged.diagnostics(context).trimEnd()
+        out += DiagSection("privileged", "privileged", "$privileged\ngate: ${gate?.toString() ?: "off"}",
+            brief = "$privileged\ngate: " + gateBrief(gate), topics = privilegedTopics)
+    }
 
-    val wd = com.kilon.agentvscreen.core.LoopWatchdog.process
-    val bad = wd.unhealthyCriticalNames()
-    out += DiagSection("watchdogs", "watchdogs", wd.summary(),
-        brief = if (bad.isEmpty()) null else "unhealthy: " + bad.joinToString(", "),
-        topics = setOf(FeedbackTopic.CONNECT, FeedbackTopic.CRASH, FeedbackTopic.OTHER))
+    val watchdogTopics = setOf(FeedbackTopic.CONNECT, FeedbackTopic.CRASH, FeedbackTopic.OTHER)
+    if (request.includes(watchdogTopics)) {
+        val wd = com.kilon.agentvscreen.core.LoopWatchdog.process
+        val bad = wd.unhealthyCriticalNames()
+        out += DiagSection("watchdogs", "watchdogs", wd.summary(),
+            brief = if (bad.isEmpty()) null else "unhealthy: " + bad.joinToString(", "), topics = watchdogTopics)
+    }
 
-    val ocr = runCatching { com.kilon.agentvscreen.core.VScreenOcr.selfTest(context) }.getOrElse { "self-test crashed: ${it.javaClass.simpleName}: ${it.message}" }
-    out += DiagSection("recognition", "recognition", buildString {
-        appendLine("detector: ${com.kilon.agentvscreen.core.VScreenDetector.status(context)}")
-        appendLine("onnx: ${com.kilon.agentvscreen.core.OnnxRuntime.summary(context)}")
-        appendLine(tr(S.vscreen_diag_text_recognition_self_test_a) + ":")
-        appendLine(ocr.prependIndent("  "))
-        appendLine(tr(S.vscreen_diag_recent_onnx_inferences_up_to) + ":")
-        append(com.kilon.agentvscreen.core.OnnxRuntime.formatRecent(com.kilon.agentvscreen.core.OnnxRuntime.MAX_RECORDS))
-    }, brief = "detector: ${com.kilon.agentvscreen.core.VScreenDetector.status(context)}\nocr self-test: " + ocr.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim(),
-        topics = setOf(FeedbackTopic.ACTION, FeedbackTopic.OTHER))
+    val ocr = request.ocr(
+        cached = { com.kilon.agentvscreen.core.VScreenOcr.cachedSelfTestReport(context) },
+        rerun = {
+            runCatching { com.kilon.agentvscreen.core.VScreenOcr.selfTest(context) }
+                .getOrElse { "self-test crashed: ${it.javaClass.simpleName}: ${it.message}" }
+        },
+    )
+    if (ocr != null) {
+        val detector = com.kilon.agentvscreen.core.VScreenDetector.status(context)
+        out += DiagSection("recognition", "recognition", buildString {
+            appendLine("detector: $detector")
+            appendLine("onnx: ${com.kilon.agentvscreen.core.OnnxRuntime.summary(context)}")
+            appendLine(tr(S.vscreen_diag_text_recognition_self_test_a) + ":")
+            appendLine(ocr.prependIndent("  "))
+            appendLine(tr(S.vscreen_diag_recent_onnx_inferences_up_to) + ":")
+            append(com.kilon.agentvscreen.core.OnnxRuntime.formatRecent(com.kilon.agentvscreen.core.OnnxRuntime.MAX_RECORDS))
+        }, brief = "detector: $detector\nocr self-test: " + ocr.trim().replace("\n", "; ").take(380),
+            topics = DiagRequest.RECOGNITION)
+    }
 
     val cmds = Audit.tail(80).filter { it.optString("kind") == "command" }.map { o ->
         LogDigest.Cmd(o.optLong("at"), LogDigest.verb(o.optString("cmd")), o.optString("code"), o.optLong("ms"), o.optString("source").let { it.isNotEmpty() && it != "local" })
     }
     out += DiagSection("commands", tr(S.vscreen_diag_recent_commands_typed_text_not),
         full = LogDigest.commandSummary(cmds, System.currentTimeMillis(), { fmt.format(Date(it)) }) + "\n" +
-            cmds.takeLast(40).joinToString("\n") { c -> "  ${fmt.format(Date(c.at))} ${c.verb} → ${c.code.ifEmpty { "-" }} ${c.ms}ms" + if (c.remote) " (remote)" else "" },
+            cmds.take(40).joinToString("\n") { c -> "  ${fmt.format(Date(c.at))} ${c.verb} → ${c.code.ifEmpty { "-" }} ${c.ms}ms" + if (c.remote) " (remote)" else "" },
         brief = LogDigest.commandSummary(cmds, System.currentTimeMillis(), { fmt.format(Date(it)) }))
 
-    val problems = LogDigest.problems(AppLogger.tail(600))
+    val log = AppLogger.tail(600)
+    val problems = LogDigest.problems(log)
     out += DiagSection("problems", "warnings and errors", LogDigest.formatProblems(problems, 40), brief = LogDigest.formatProblems(problems, 15))
 
-    val sw = Swallowed.snapshot().sortedByDescending { it.second.count }
-    fun swLine(tag: String, e: Swallowed.Entry) = "$tag ×${e.count}  ${fmt.format(Date(e.at))}  ${LogDigest.scrub(e.last).take(160)}"
-    out += DiagSection("swallowed", tr(S.vscreen_diag_swallowed_exceptions_count_per_site),
-        full = if (sw.isEmpty()) tr(S.vscreen_diag_none) else sw.take(30).joinToString("\n") { (t, e) -> "  " + swLine(t, e) },
-        brief = sw.take(5).joinToString("\n") { (t, e) -> swLine(t, e) }.ifEmpty { null },
-        topics = setOf(FeedbackTopic.CRASH, FeedbackTopic.CONNECT, FeedbackTopic.OTHER))
-
-    out += DiagSection("log", tr(S.vscreen_diag_app_log_last_150_lines), LogDigest.scrub(AppLogger.tail(150)), brief = null)
+    if (request.includes(watchdogTopics)) {
+        val sw = Swallowed.snapshot().sortedByDescending { it.second.count }
+        fun swLine(tag: String, e: Swallowed.Entry) = "$tag ×${e.count}  ${fmt.format(Date(e.at))}  ${LogDigest.scrub(e.last).take(160)}"
+        out += DiagSection("swallowed", tr(S.vscreen_diag_swallowed_exceptions_count_per_site),
+            full = if (sw.isEmpty()) tr(S.vscreen_diag_none) else sw.take(30).joinToString("\n") { (t, e) -> "  " + swLine(t, e) },
+            brief = sw.take(5).joinToString("\n") { (t, e) -> swLine(t, e) }.ifEmpty { null },
+            topics = watchdogTopics)
+    }
+    if (request.topic == null) {
+        val last = log.lines().takeLast(150).joinToString("\n")
+        out += DiagSection("log", tr(S.vscreen_diag_app_log_last_150_lines), LogDigest.scrub(last), brief = null)
+    }
     return DiagReport(out)
 }
 
@@ -150,5 +176,5 @@ internal fun gateBrief(g: org.json.JSONObject?): String {
 /** For the app's own "copy diagnostics" button. */
 object Diag {
     fun text(context: android.content.Context): String = diagText(context)
-    fun report(context: android.content.Context): DiagReport = diagReport(context)
+    fun report(context: android.content.Context, request: DiagRequest = DiagRequest()): DiagReport = diagReport(context, request)
 }

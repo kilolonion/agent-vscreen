@@ -1,11 +1,13 @@
 package com.kilon.agentvscreen.api
 
 import com.kilon.agentvscreen.S
+import com.kilon.agentvscreen.cmd.RunBook
 import com.kilon.agentvscreen.cmd.Call
 import com.kilon.agentvscreen.cmd.CommandSpec
 import com.kilon.agentvscreen.cmd.NativeOffloadResult
 import com.kilon.agentvscreen.cmd.OffloadOutput
 import com.kilon.agentvscreen.cmd.Tasks
+import com.kilon.agentvscreen.core.Control
 import com.kilon.agentvscreen.core.BackgroundOperation
 import com.kilon.agentvscreen.core.VScreenRules
 import com.kilon.agentvscreen.core.VScreenShell
@@ -71,14 +73,34 @@ internal object McpTasks {
         val continuation: ContinuationPlan,
         val createdAt: Long,
         val waitStatusMessage: String,
-    ) {
+        val server: ApiServer,
+        val caller: DeferredCaller,
+        val epoch: Long,
+        val generation: Int,
+        override val run: RunBook.Run,
+    ) : RunBook.Handle {
         val lock = Object()
         var phase: Phase = Phase.WAITING_PHONE
+            set(value) {
+                field = value
+                when (value) {
+                    Phase.REPLAYING -> run.begin()
+                    Phase.CANCELLED -> run.stop("cancelled")
+                    Phase.FAILED -> run.finish("INTERNAL_ERROR", false, null)
+                    Phase.COMPLETED, Phase.WAITING_PHONE -> Unit
+                }
+            }
         var cancelRequested: Boolean = false
         var activeCall: Call? = null
         var statusMessage: String = waitStatusMessage
         var lastUpdatedAt: Long = createdAt
         var finalResult: NativeOffloadResult? = null
+            set(value) {
+                if (value != null && value.runReceipt !== run) {
+                    run.stop(if (value.exitCode == 0) "completed" else "failed")
+                }
+                field = value
+            }
         var protocolError: JSONObject? = null
         var completedAt: Long = 0L
 
@@ -104,7 +126,7 @@ internal object McpTasks {
     )
 
     private val lock = Object()
-    private val bridged = LinkedHashMap<String, BridgedTask>()
+    private val bridged = RunBook.Space<BridgedTask>()
     private val cancelledKeeps = HashSet<String>()
 
     /**
@@ -133,8 +155,8 @@ internal object McpTasks {
         }
         if (expectedAct != null) {
             val actNow = runCatching { VScreenShell.topActivity(d.displayId) }.getOrNull()
-            if (actNow != null && actNow != expectedAct) {
-                return tr(S.mcp_tasks_foreground_page_changed_from_to, expectedAct, actNow)
+            if (actNow != expectedAct) {
+                return tr(S.mcp_tasks_foreground_page_changed_from_to, expectedAct, actNow ?: "?")
             }
         }
         return null
@@ -144,15 +166,37 @@ internal object McpTasks {
         r.publicGrantId?.takeIf { it.isNotBlank() } ?: r.auth?.token?.id
 
     private fun pruneLocked(now: Long) {
-        val it = bridged.entries.iterator()
-        while (it.hasNext()) {
-            val t = it.next().value
-            val refTime = synchronized(t.lock) { if (t.completedAt > 0L) t.completedAt else t.createdAt }
-            if (now - refTime > TTL_MS) it.remove()
+        bridged.removeIf { t ->
+            synchronized(t.lock) {
+                val refTime = if (t.completedAt > 0L) t.completedAt else t.createdAt
+                t.phase != Phase.REPLAYING && now - refTime > TTL_MS
+            }
         }
-        while (bridged.size > MAX_BRIDGED) {
-            val firstKey = bridged.keys.firstOrNull() ?: break
-            bridged.remove(firstKey)
+    }
+
+    /** No live handle may be silently evicted while able to execute later. If all are live, return the
+     * original synchronous pending result rather than promising a task which cannot be retained. */
+    private fun canRegisterLocked(): Boolean {
+        if (bridged.size < MAX_BRIDGED) return true
+        val done = bridged.firstKey { synchronized(it.lock) { it.isTerminalLocked() } } ?: return false
+        bridged.remove(done)
+        return true
+    }
+
+    /** The user stopped this listener. Already admitted work cancels cooperatively; no new tail may start. */
+    internal fun serverStopped(server: ApiServer) {
+        val entries = synchronized(lock) { bridged.values.filter { it.server === server } }
+        for (e in entries) synchronized(e.lock) {
+            if (e.isTerminalLocked()) return@synchronized
+            e.cancelRequested = true
+            e.activeCall?.cancelled = true
+            if (e.phase == Phase.WAITING_PHONE) {
+                e.phase = Phase.CANCELLED
+                e.completedAt = System.currentTimeMillis()
+                e.lastUpdatedAt = e.completedAt
+                e.statusMessage = tr(S.mcp_tasks_task_cancelled)
+            }
+            e.lock.notifyAll()
         }
     }
 
@@ -241,38 +285,17 @@ internal object McpTasks {
         return out
     }
 
-    private fun parseContinuationPlan(argv: List<String>, res: NativeOffloadResult): ContinuationPlan {
-        val cont = res.data?.optJSONObject("continuation")
-            ?: return ContinuationPlan(
-                priorDoneCount = 0,
-                safeResume = true,
-                resumeArgv = argv.toList(),
-                expectedGeneration = null,
-                expectedActivity = null,
-            )
-        val priorDone = cont.optInt("prior_steps_done", 0).coerceAtLeast(0)
-        val safeFlag = cont.optBoolean("safe_resume", false)
-        val resumeSteps = cont.optString("resume_steps").takeIf { it.isNotBlank() && !cont.isNull("resume_steps") }
-        val addBare = cont.optBoolean("add_bare", false)
-        val expectedGen = if (cont.has("display_generation") && !cont.isNull("display_generation")) {
-            cont.optLong("display_generation", -1L).takeIf { it >= 0L }
-        } else null
-        val expectedAct = cont.optString("activity").takeIf { it.isNotBlank() && !cont.isNull("activity") }
-
-        if (!safeFlag) {
-            return ContinuationPlan(priorDone, safeResume = false, resumeArgv = null, expectedGen, expectedAct)
-        }
-        if (argv.firstOrNull() == "act") {
-            if (resumeSteps != null) {
-                val rewritten = rewriteActArgvForContinuation(argv, resumeSteps, addBare, priorDone)
-                return ContinuationPlan(priorDone, safeResume = true, resumeArgv = rewritten, expectedGen, expectedAct)
-            }
-            if (priorDone > 0) {
-                // Never fall back to full original argv once prior steps already produced side effects.
-                return ContinuationPlan(priorDone, safeResume = false, resumeArgv = null, expectedGen, expectedAct)
-            }
-        }
-        return ContinuationPlan(priorDone, safeResume = true, resumeArgv = argv.toList(), expectedGen, expectedAct)
+    private fun parseContinuationPlan(argv: List<String>, session: String, res: NativeOffloadResult): ContinuationPlan {
+        val c = res.data?.optJSONObject("continuation")
+        val prior = c?.optInt("prior_steps_done", -1) ?: -1
+        val stop = ContinuationPlan(prior, false, null, null, null)
+        if (c == null || prior < 0 || !c.optBoolean("safe_resume") ||
+            argv.firstOrNull() != "act" || c.optString("kind") != "act" || c.optString("session") != session) return stop
+        val tail = c.optString("resume_steps").takeIf { !c.isNull("resume_steps") && it.isNotBlank() } ?: return stop
+        val gen = c.optLong("display_generation", -1).takeIf { it >= 0 } ?: return stop
+        val activity = c.optString("activity").takeIf { !c.isNull("activity") && it.isNotBlank() } ?: return stop
+        return ContinuationPlan(prior, true,
+            rewriteActArgvForContinuation(argv, tail, c.optBoolean("add_bare"), prior), gen, activity)
     }
 
     /**
@@ -283,10 +306,14 @@ internal object McpTasks {
      * the one-shot continuation state machine).
      */
     fun maybeWrap(
+        server: ApiServer,
         r: ApiServer.Req,
         argv: List<String>,
         session: String,
         res: NativeOffloadResult,
+        epoch: Long = Control.epoch,
+        replayed: Boolean = false,
+        generation: Int = server.continuationGeneration,
     ): JSONObject? {
         val tokenId = r.auth?.token?.id ?: return null
         val ownerKey = ownerKeyOf(r) ?: return null
@@ -308,10 +335,12 @@ internal object McpTasks {
             val msg = tellUser ?: tr(S.mcp_tasks_waiting_for_the_user_to)
             val entry = synchronized(lock) {
                 pruneLocked(now)
-                val existing = bridged[tid]?.takeIf { it.ownerKey == ownerKey && it.tokenId == tokenId }
+                val existing = bridged[tid]
+                if (existing != null && (existing.ownerKey != ownerKey || existing.tokenId != tokenId)) return null
                 if (existing != null) {
                     existing
                 } else {
+                    if (replayed || generation != server.continuationGeneration || !canRegisterLocked()) return null
                     BridgedTask(
                         taskId = tid,
                         kind = "ask",
@@ -324,15 +353,18 @@ internal object McpTasks {
                         continuation = ContinuationPlan(0, safeResume = true, resumeArgv = argv.toList(), null, null),
                         createdAt = now,
                         waitStatusMessage = msg,
+                        server = server, caller = DeferredCaller(r), epoch = epoch, generation = generation,
+                        run = res.runReceipt ?: RunBook.Run(tokenId, ownerKey, session, argv.firstOrNull()?.takeIf { CommandSpec.of(it) != null } ?: "unknown", false)
+                            .also { it.finish(res.codeOrDefault, false, res.data) },
                     ).also {
                         bridged[tid] = it
                         pruneLocked(now)
                     }
                 }
             }
-            val snap = snapshotBridged(entry)
+            val snap = refreshDecision(entry, fromDecision = true) // the phone may have answered before registration
             return taskDescriptor(tid, snap.wireStatus, snap.statusMessage, snap.createdAt, snap.lastUpdatedAt, POLL_FAST_MS)
-                .put("resultType", "task")
+                .put("resultType", "task").withRun(entry.run)
         }
 
         if (code == "CONFIRM_PENDING" || code == "NEEDS_CONFIRM") {
@@ -341,11 +373,13 @@ internal object McpTasks {
             val msg = tellUser ?: tr(S.mcp_tasks_waiting_for_the_user_to_2)
             val entry = synchronized(lock) {
                 pruneLocked(now)
-                val existing = bridged[tid]?.takeIf { it.ownerKey == ownerKey && it.tokenId == tokenId }
+                val existing = bridged[tid]
+                if (existing != null && (existing.ownerKey != ownerKey || existing.tokenId != tokenId)) return null
                 if (existing != null) {
                     existing
                 } else {
-                    val plan = parseContinuationPlan(argv, res)
+                    val plan = parseContinuationPlan(argv, session, res)
+                    if (replayed || generation != server.continuationGeneration || !canRegisterLocked()) return null
                     BridgedTask(
                         taskId = tid,
                         kind = "cfm",
@@ -358,15 +392,18 @@ internal object McpTasks {
                         continuation = plan,
                         createdAt = now,
                         waitStatusMessage = msg,
+                        server = server, caller = DeferredCaller(r), epoch = epoch, generation = generation,
+                        run = res.runReceipt ?: RunBook.Run(tokenId, ownerKey, session, argv.firstOrNull()?.takeIf { CommandSpec.of(it) != null } ?: "unknown", false)
+                            .also { it.finish(res.codeOrDefault, false, res.data) },
                     ).also {
                         bridged[tid] = it
                         pruneLocked(now)
                     }
                 }
             }
-            val snap = snapshotBridged(entry)
+            val snap = refreshDecision(entry, fromDecision = true) // the phone may have answered before registration
             return taskDescriptor(tid, snap.wireStatus, snap.statusMessage, snap.createdAt, snap.lastUpdatedAt, POLL_FAST_MS)
-                .put("resultType", "task")
+                .put("resultType", "task").withRun(entry.run)
         }
 
         if (res.exitCode == 0) {
@@ -397,8 +434,14 @@ internal object McpTasks {
         val ownerKey = ownerKeyOf(r) ?: return McpProtocol.jsonRpcError(id, -32602, "missing auth")
         val taskId = params.optString("taskId").trim()
         if (taskId.isEmpty()) return McpProtocol.jsonRpcError(id, -32602, "missing taskId")
-        val detailed = describeTask(server, r, ownerKey, tokenId, taskId, includePayload = true, toToolResult = toToolResult)
-            ?: return McpProtocol.jsonRpcError(id, -32602, "TASK_NOT_FOUND: $taskId")
+        // Active status is small; a terminal tasks/get may instead render full-size media.
+        // Only make that transition after ownership and the current task state are known.
+        var busy = false
+        val detailed = describeTask(server, r, ownerKey, tokenId, taskId, includePayload = true) { srv, result, replayed, session ->
+            if (r.allowLargeResult()) toToolResult(srv, result, replayed, session)
+            else { busy = true; JSONObject() }
+        } ?: return McpProtocol.jsonRpcError(id, -32602, "TASK_NOT_FOUND: $taskId")
+        if (busy) return McpProtocol.jsonRpcError(id, -32000, "SERVER_BUSY: retry tasks/get shortly")
         return McpProtocol.jsonRpcResult(id, detailed.put("resultType", "complete"))
     }
 
@@ -429,8 +472,11 @@ internal object McpTasks {
             taskId.startsWith(PREFIX_ASK) || taskId.startsWith(PREFIX_CFM) -> {
                 val entry = findBridged(ownerKey, tokenId, taskId)
                     ?: return McpProtocol.jsonRpcError(id, -32602, "TASK_NOT_FOUND: $taskId")
-                advanceBridged(server, r, entry)
+                refreshDecision(entry)
                 synchronized(entry.lock) {
+                    // The task owner was checked above: charge its session, not a header supplied by the poller.
+                    if (entry.phase == Phase.REPLAYING && !r.allowWait(entry.session))
+                        return McpProtocol.jsonRpcError(id, -32000, "SERVER_BUSY: retry tasks/result shortly")
                     val deadline = System.currentTimeMillis() + 5_000L
                     while (entry.phase == Phase.REPLAYING && System.currentTimeMillis() < deadline) {
                         val rem = (deadline - System.currentTimeMillis()).coerceAtMost(200L)
@@ -500,7 +546,7 @@ internal object McpTasks {
                     "completed" -> tr(S.mcp_tasks_task_already_completed)
                     else -> tr(S.mcp_tasks_cancellation_requested)
                 }
-                val desc = taskDescriptor(taskId, status, msg, t.startedAt, if (t.endedAt > 0L) t.endedAt else now, POLL_FAST_MS)
+                val desc = taskDescriptor(taskId, status, msg, t.startedAt, if (t.endedAt > 0L) t.endedAt else now, POLL_FAST_MS).withRun(t.run)
                 McpProtocol.jsonRpcResult(id, desc.put("resultType", "complete"))
             }
             taskId.startsWith(PREFIX_ASK) || taskId.startsWith(PREFIX_CFM) -> {
@@ -542,7 +588,7 @@ internal object McpTasks {
                         UserAsk.withdraw(server.ctxFiles(), ask)
                     }
                 }
-                val desc = taskDescriptor(taskId, snap.wireStatus, snap.statusMessage, snap.createdAt, snap.lastUpdatedAt, POLL_FAST_MS)
+                val desc = taskDescriptor(taskId, snap.wireStatus, snap.statusMessage, snap.createdAt, snap.lastUpdatedAt, POLL_FAST_MS).withRun(entry.run)
                 McpProtocol.jsonRpcResult(id, desc.put("resultType", "complete"))
             }
             taskId.startsWith(PREFIX_KEEP) -> {
@@ -580,8 +626,8 @@ internal object McpTasks {
             bridged.values.filter { it.ownerKey == ownerKey && it.tokenId == tokenId }.toList()
         }
         for (e in entries) {
-            val snap = advanceBridged(server, r, e)
-            arr.put(taskDescriptor(e.taskId, snap.wireStatus, snap.statusMessage, snap.createdAt, snap.lastUpdatedAt, POLL_FAST_MS))
+            val snap = refreshDecision(e)
+            arr.put(taskDescriptor(e.taskId, snap.wireStatus, snap.statusMessage, snap.createdAt, snap.lastUpdatedAt, POLL_FAST_MS).withRun(e.run))
         }
         for (live in VScreenRules.list().filter { it.spec.agentId == tokenId }) {
             arr.put(describeKeep(server, ownerKey, live, includePayload = false, toToolResult = null))
@@ -614,8 +660,8 @@ internal object McpTasks {
             }
         taskId.startsWith(PREFIX_ASK) || taskId.startsWith(PREFIX_CFM) ->
             findBridged(ownerKey, tokenId, taskId)?.let { entry ->
-                val snap = advanceBridged(server, r, entry)
-                val out = taskDescriptor(entry.taskId, snap.wireStatus, snap.statusMessage, snap.createdAt, snap.lastUpdatedAt, POLL_FAST_MS)
+                val snap = refreshDecision(entry)
+                val out = taskDescriptor(entry.taskId, snap.wireStatus, snap.statusMessage, snap.createdAt, snap.lastUpdatedAt, POLL_FAST_MS).withRun(entry.run)
                 if (includePayload) {
                     when (snap.phase) {
                         Phase.COMPLETED -> snap.finalResult?.let { res ->
@@ -649,7 +695,7 @@ internal object McpTasks {
             // Per ext-tasks 2026-07-28: tool results with isError=true still complete with status="completed" + inline result.
             else -> "completed" to res.codeOrDefault
         }
-        val out = taskDescriptor(tid, status, msg, t.startedAt, updated, POLL_FAST_MS)
+        val out = taskDescriptor(tid, status, msg, t.startedAt, updated, POLL_FAST_MS).withRun(t.run)
         if (includePayload && status == "completed" && res != null && toToolResult != null) {
             out.put("result", toToolResult(server, res, false, t.session))
         }
@@ -707,12 +753,13 @@ internal object McpTasks {
         val priorData = entry.initialResult.data?.let { JSONObject(it.toString()) } ?: JSONObject()
         priorData.put("confirmed", true)
         priorData.put("continuation_skipped", true)
-        priorData.put("prior_steps_done", entry.continuation.priorDoneCount)
-        val msg = tr(S.mcp_tasks_user_approved_confirmation_on_the, entry.continuation.priorDoneCount)
+        if (entry.continuation.priorDoneCount >= 0) priorData.put("prior_steps_done", entry.continuation.priorDoneCount)
+        priorData.put("fresh_request_required", true)
+        val msg = if (entry.continuation.priorDoneCount >= 0) tr(S.mcp_tasks_user_approved_confirmation_on_the, entry.continuation.priorDoneCount) else tr(S.mcp_tasks_approved_stopped_safely_without_replayin)
         return NativeOffloadResult(
-            exitCode = 0,
+            exitCode = 1,
             output = msg,
-            code = "OK",
+            code = "CONTINUATION_SKIPPED",
             data = priorData,
         )
     }
@@ -731,7 +778,13 @@ internal object McpTasks {
         )
     }
 
-    private fun advanceBridged(server: ApiServer, r: ApiServer.Req, entry: BridgedTask): Snapshot {
+    internal fun phoneDecision(taskId: String) {
+        val entry = synchronized(lock) { bridged[taskId] } ?: return
+        refreshDecision(entry, fromDecision = true)
+    }
+
+    /** Readers may discover expiry or denial. Only phone delivery (including registration after delivery) can dispatch. */
+    private fun refreshDecision(entry: BridgedTask, fromDecision: Boolean = false): Snapshot {
         val now = System.currentTimeMillis()
         var launchReplay: List<String>? = null
         val snap = synchronized(entry.lock) {
@@ -749,9 +802,7 @@ internal object McpTasks {
                         entry.lastUpdatedAt = now
                         entry.lock.notifyAll()
                     }
-                    ask.answer == null -> {
-                        entry.lastUpdatedAt = now
-                    }
+                    ask.answer == null -> Unit
                     ask.answer == false -> {
                         entry.phase = Phase.COMPLETED
                         entry.finalResult = NativeOffloadResult(1, tr(S.mcp_tasks_the_user_declined_to_answer), "ASK_DECLINED")
@@ -760,11 +811,17 @@ internal object McpTasks {
                         entry.lastUpdatedAt = now
                         entry.lock.notifyAll()
                     }
-                    ask.answer == true -> {
-                        entry.phase = Phase.REPLAYING
-                        entry.statusMessage = tr(S.mcp_tasks_user_answered_collecting_result)
+                    ask.answer == true && ask.decisionDelivered && fromDecision -> {
+                        // Collect the recorded answer, never re-invoke the original tool (e.g. teach --again).
+                        val res = if (ask.session != entry.session || entry.caller.liveToken() == null)
+                            NativeOffloadResult(1, "BAD_TOKEN", "BAD_TOKEN")
+                        else entry.server.collectPhoneAnswer(ask, entry.continuation.resumeArgv.orEmpty())
+                        entry.finalResult = res
+                        entry.phase = Phase.COMPLETED
+                        entry.statusMessage = if (res.exitCode == 0) tr(S.mcp_tasks_user_answered_collected_result) else res.codeOrDefault
                         entry.lastUpdatedAt = now
-                        launchReplay = entry.continuation.resumeArgv
+                        entry.completedAt = now
+                        entry.lock.notifyAll()
                     }
                 }
                 return@synchronized snapshotBridgedLocked(entry)
@@ -781,9 +838,7 @@ internal object McpTasks {
                     entry.lastUpdatedAt = now
                     entry.lock.notifyAll()
                 }
-                req.answer == null -> {
-                    entry.lastUpdatedAt = now
-                }
+                req.answer == null -> Unit
                 req.answer == false -> {
                     entry.phase = Phase.COMPLETED
                     entry.finalResult = NativeOffloadResult(1, tr(S.mcp_tasks_the_user_denied_confirmation_on), "USER_DENIED")
@@ -792,8 +847,8 @@ internal object McpTasks {
                     entry.lastUpdatedAt = now
                     entry.lock.notifyAll()
                 }
-                req.answer == true -> {
-                    if (!entry.continuation.safeResume || entry.continuation.resumeArgv == null) {
+                req.answer == true && req.decisionDelivered && fromDecision -> {
+                    if (!req.bridgeClaim.compareAndSet(false, true) || !entry.continuation.safeResume || entry.continuation.resumeArgv == null || req.used || req.screenLabel != null) {
                         entry.phase = Phase.COMPLETED
                         entry.finalResult = buildSafeStopAfterConfirmResult(entry)
                         entry.statusMessage = tr(S.mcp_tasks_approved_stopped_safely_without_replayin)
@@ -812,18 +867,15 @@ internal object McpTasks {
         }
 
         launchReplay?.let { resumeArgv ->
-            launchContinuationThread(server, r, entry, resumeArgv)
+            launchContinuationThread(entry, resumeArgv)
         }
         return snap
     }
 
     private fun launchContinuationThread(
-        server: ApiServer,
-        pollReq: ApiServer.Req,
         entry: BridgedTask,
         resumeArgv: List<String>,
     ) {
-        val detached = detachedReq(pollReq)
         Thread({
             // Abort before side effects if cancelled before thread even started.
             val cancelledEarly = synchronized(entry.lock) {
@@ -840,12 +892,27 @@ internal object McpTasks {
             }
             if (cancelledEarly) return@Thread
 
-            if (entry.kind == "cfm" && entry.continuation.priorDoneCount > 0) {
-                val drift = continuationPageVerifier(
+            val detached = entry.caller.request()
+            if (detached == null || Control.epoch != entry.epoch || entry.server.continuationGeneration != entry.generation) {
+                synchronized(entry.lock) {
+                    if (entry.phase == Phase.REPLAYING) {
+                        entry.phase = Phase.COMPLETED
+                        val code = if (detached == null) "BAD_TOKEN" else "CONTROL_CHANGED"
+                        entry.finalResult = NativeOffloadResult(1, code, code, JSONObject().put("continuation_skipped", true))
+                        entry.statusMessage = code
+                        entry.completedAt = System.currentTimeMillis()
+                        entry.lastUpdatedAt = entry.completedAt
+                        entry.lock.notifyAll()
+                    }
+                }
+                return@Thread
+            }
+            if (entry.kind == "cfm") {
+                val drift = runCatching { continuationPageVerifier(
                     entry.session,
                     entry.continuation.expectedGeneration,
                     entry.continuation.expectedActivity,
-                )
+                ) }.getOrElse { "STALE_ELEMENT" }
                 if (drift != null) {
                     val driftRes = buildDriftStopResult(entry, drift)
                     synchronized(entry.lock) {
@@ -867,7 +934,7 @@ internal object McpTasks {
             var runResult: NativeOffloadResult? = null
             var runException: Throwable? = null
             try {
-                val (res, _) = server.runFor(
+                val (res, _) = entry.server.runFor(
                     detached,
                     resumeArgv,
                     entry.session,
@@ -875,6 +942,18 @@ internal object McpTasks {
                     onStep = null,
                     onCallCreated = { call ->
                         synchronized(entry.lock) {
+                            call.runReceipt = entry.run
+                            call.epoch = entry.epoch
+                            call.deferredCheck = {
+                                when {
+                                    call.cancelled -> "CANCELLED"
+                                    Control.epoch != entry.epoch || entry.server.continuationGeneration != entry.generation -> "CONTROL_CHANGED"
+                                    entry.caller.liveToken() == null -> "BAD_TOKEN"
+                                    StrongConfirm.byId(entry.confirmId)?.let { it.answer == true && !it.used } != true -> "CONFIRM_PENDING"
+                                    continuationPageVerifier(entry.session, entry.continuation.expectedGeneration, entry.continuation.expectedActivity) != null -> "STALE_ELEMENT"
+                                    else -> null
+                                }
+                            }
                             entry.activeCall = call
                             if (entry.cancelRequested) call.cancelled = true
                         }
@@ -908,7 +987,13 @@ internal object McpTasks {
                         entry.statusMessage = tr(S.mcp_tasks_task_cancelled)
                     }
                     else -> {
-                        val res = runResult!!
+                        val returned = runResult!!
+                        val res = if (returned.codeOrDefault in setOf("CONFIRM_PENDING", "NEEDS_CONFIRM", "ASK_PENDING")) {
+                            // This was a different prompt inside the approved tail. Don't chain another command or
+                            // advertise a live continuation which no longer has a bridge.
+                            val data = returned.data?.let { JSONObject(it.toString()) } ?: JSONObject()
+                            returned.copy(data = data.put("continuation_skipped", true).put("fresh_request_required", true))
+                        } else returned
                         entry.phase = Phase.COMPLETED
                         entry.finalResult = res
                         entry.statusMessage = if (res.exitCode == 0) tr(S.mcp_tasks_completed) else res.codeOrDefault
@@ -921,15 +1006,4 @@ internal object McpTasks {
         }, "vscreen-mcp-task").apply { isDaemon = true; start() }
     }
 
-    /** Copy authenticated caller context without the short-lived polling socket so background replay isn't cancelled. */
-    private fun detachedReq(r: ApiServer.Req): ApiServer.Req =
-        ApiServer.Req(r.method, r.target, r.query, r.headers, ByteArray(0)).apply {
-            peer = r.peer
-            auth = r.auth
-            viaPublic = r.viaPublic
-            publicClientId = r.publicClientId
-            publicGrantId = r.publicGrantId
-            publicScope = r.publicScope
-            sock = null
-        }
 }

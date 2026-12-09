@@ -71,6 +71,9 @@ internal object Mcp {
         val body = r.bodyText.trim()
         if (body.startsWith("[")) {
             val arr = runCatching { JSONArray(body) }.getOrElse { return ApiServer.Resp.json(error(null, -32700, "parse error"), 400) }
+            // A whole batch is never a short control. Individual commands acquire their
+            // verified session wait budget in runFor before they execute.
+            r.admit(HttpAdmission.Lane.NORMAL)?.let { return it }
             val anyModern = McpProtocol.isModernRequest(r, null) || (0 until arr.length()).any { McpProtocol.isModernRequest(r, arr.optJSONObject(it)) }
             if (anyModern) return McpModern.handleBatch(server, r, arr)
             val out = JSONArray()
@@ -80,6 +83,22 @@ internal object Mcp {
             return (if (out.length() == 0) ApiServer.Resp(202, "text/plain", ByteArray(0)) else ApiServer.Resp.json(out)).withAfterSend(after)
         }
         val msg = runCatching { JSONObject(body) }.getOrElse { return ApiServer.Resp.json(error(null, -32700, "parse error"), 400) }
+        val params = msg.optJSONObject("params")
+        val method = msg.optString("method")
+        val lane = when (method) {
+            "ping", "tasks/cancel", "tasks/get" -> HttpAdmission.Lane.CONTROL
+            "tools/call" -> {
+                val argv = params?.let(::resolveToolArgv)
+                when {
+                    argv == null -> HttpAdmission.Lane.NORMAL
+                    r.accepts("text/event-stream") && params?.optJSONObject("_meta")?.has("progressToken") == true -> HttpAdmission.Lane.WAIT
+                    else -> HttpAdmission.command(argv)
+                }
+            }
+            // tasks/get leaves the reserve before an inline terminal payload is rendered.
+            else -> HttpAdmission.Lane.NORMAL
+        }
+        r.admit(lane, if (lane == HttpAdmission.Lane.WAIT) server.sessionOf(r, params?.optJSONObject("arguments")) else null)?.let { return it }
         if (McpProtocol.isModernRequest(r, msg)) return McpModern.handleSingle(server, r, msg)
 
         // Legacy initialize-based MCP flow.
@@ -136,15 +155,20 @@ internal object Mcp {
     internal fun toolResult(server: ApiServer, res: NativeOffloadResult, replayed: Boolean, session: String?): JSONObject {
         val shots = ShotStore.refs(res.output)
         val sent = ImagePolicy.pick(res, shots)
-        var text = res.output
-        shots.forEachIndexed { _, n -> text = text.replace(ShotStore.REF + n, if (n in sent) tr(S.mcp_picture_attached, sent.indexOf(n) + 1) else ImagePolicy.leftOut()) }
-        val content = JSONArray().put(JSONObject().put("type", "text").put("text", text))
+        val content = JSONArray().put(JSONObject().put("type", "text"))
+        val attachment = LinkedHashMap<String, String>()
         for (n in sent) {
             val f = ShotStore.file(server.ctxFiles(), ImagePolicy.sendName(server.ctxFiles(), res, n)) ?: continue
-            content.put(JSONObject().put("type", "image").put("mimeType", "image/jpeg").put("data", Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)))
+            val bytes = runCatching { f.readBytes() }.getOrNull() ?: continue
+            // content[0] is the text, so the first attached image is content[1], i.e. picture 1.
+            attachment[n] = tr(S.mcp_picture_attached, content.length())
+            content.put(JSONObject().put("type", "image").put("mimeType", "image/jpeg").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
         }
-        val structured = JSONObject()
-        res.data?.let { d -> for (k in d.keys()) structured.put(k, d.get(k)) }
+        val text = ShotStore.IN_TEXT.replace(res.output) { attachment[it.groupValues[1]] ?: ImagePolicy.leftOut() }
+        content.getJSONObject(0).put("text", text)
+        // MCP already sends inline images, including on public servers without a /shot route. Reuse the actual
+        // attachment labels instead of leaking internal names, inventing URLs, or adding more image bytes.
+        val structured = res.data?.let { projectShotRefs(it) { name -> attachment[name] ?: JSONObject.NULL } } ?: JSONObject()
         structured.put("ok", res.exitCode == 0).put("code", res.codeOrDefault).put("exit", res.exitCode)
             .put("next", if (res.exitCode == 0) "none" else com.kilon.agentvscreen.cmd.Codes.next(res.codeOrDefault))
             .put("returned_at", res.data?.optLong("returned_at")?.takeIf { it > 0L } ?: System.currentTimeMillis())

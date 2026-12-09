@@ -125,7 +125,7 @@ class HostService : Service() {
             Thread({ quiet("server-heal") { ensureServer(app).heal(why) } }, "vscreen-server-heal").apply { isDaemon = true }.start()
         }
 
-        fun dropServer() = synchronized(this) { server?.onChange = null; server?.stop(); server = null }
+        fun dropServer() = synchronized(this) { server?.onChange = null; server?.stop(); server?.discardRunHandles(); server = null }
 
         /** A request arrived while the service sleeps: wake it and wait up to 8 s for it (false: off, or it did not come). */
         fun wakeFor(ctx: Context, why: String): Boolean {

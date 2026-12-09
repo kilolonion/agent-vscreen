@@ -33,6 +33,7 @@ internal object Codes {
         Code("NOT_READ", Next.LOOK, "等待期间读屏没跟上（文字识别忙或失败），没有读到动作后的画面；不能据此判断画面上有没有目标字，看截图或稍后再试。", "Screen reading could not keep up during the wait (OCR busy or failed), so no post-action reading was captured; do not assume the text is absent — inspect the screenshot or retry shortly."),
         Code("NOT_FOUND", Next.LOOK, "画面上没有你写的字、编号或段名。返回里列了相近的字和输入框的坐标。", "The text, number or segment you named is not there. The reply lists similar text and input boxes with their points."),
         Code("AMBIGUOUS", Next.FIX, "你写的字在画面上有好几处，没点。返回里列了每一处的坐标：改用坐标或 #N。", "The text you named is on the screen several times; nothing was tapped. The reply lists every place with its point: use coordinates or #N."),
+        Code("CONTINUATION_SKIPPED", Next.LOOK, "已在手机上批准，但没有安全的续跑依据。先核对当前结果，只发送仍需要的操作，不要重放原命令。", "Approved on the phone, but no safe continuation was available. Check the current result before requesting only the remaining action; do not replay the original command."),
         Code("STALE_ELEMENT", Next.LOOK, "#N 指的元素已经不在上次列表里的位置（页面变了）。没点。重新看一眼再用新的编号。", "The element #N pointed to is no longer where the last list had it (the page changed). Nothing was tapped. Look again and use the new numbers."),
         Code("OUT_OF_BOUNDS", Next.FIX, "坐标在副屏外面。", "The point is outside the screen."),
         Code("INVALID_STEP", Next.FIX, "步骤写法不对，整段没有执行。", "A step is written wrong; nothing in the stretch ran."),

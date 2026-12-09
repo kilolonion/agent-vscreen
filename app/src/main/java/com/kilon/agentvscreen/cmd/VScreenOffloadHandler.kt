@@ -152,6 +152,7 @@ class VScreenOffloadHandler(internal val context: Context) : NativeOffloadHandle
                 BackgroundOperation.refreshStatus()
                 if (sub == "look") BackgroundOperation.requireNotParked(sid)
                 enforceRules(sub)
+                Call.current()?.deferredCheck?.invoke()?.let { throw ActionError(it, it) }
                 dispatch(sub, args, sid)
             }.let { r ->
                 // 1.3 beta2: an option that was clamped is said by every command (collect, zoom … said nothing).
@@ -217,10 +218,10 @@ class VScreenOffloadHandler(internal val context: Context) : NativeOffloadHandle
     private fun queued(spec: CommandSpec.Cmd, sid: String, block: () -> NativeOffloadResult): NativeOffloadResult {
         if (!spec.screen || screenQueue.isHeldByCurrentThread) return block()
         val call = Call.current()
-        val deadline = System.currentTimeMillis() + QUEUE_WAIT_MS
+        val deadline = android.os.SystemClock.elapsedRealtime() + QUEUE_WAIT_MS
         while (!screenQueue.tryLock(200, TimeUnit.MILLISECONDS)) {
             if (call?.cancelled == true) throw ActionError("CANCELLED", tr(S.vscreen_offload_handler_the_caller_went_away_while))
-            if (System.currentTimeMillis() > deadline) throw ActionError("QUEUE_TIMEOUT", run { val h = queueHolder ?: "?"; tr(S.vscreen_offload_handler_the_screen_is_in_use, h, QUEUE_WAIT_MS / 1000) })
+            if (android.os.SystemClock.elapsedRealtime() >= deadline) throw ActionError("QUEUE_TIMEOUT", run { val h = queueHolder ?: "?"; tr(S.vscreen_offload_handler_the_screen_is_in_use, h, QUEUE_WAIT_MS / 1000) })
         }
         queueHolder = "${call?.tokenName ?: "main"}/$sid ${spec.name}"
         try { return block() } finally { queueHolder = null; screenQueue.unlock() }
