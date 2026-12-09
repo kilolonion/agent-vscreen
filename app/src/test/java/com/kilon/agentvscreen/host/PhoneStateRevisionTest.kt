@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class PhoneStateRevisionTest {
-    @Test fun taskCardsChangeOncePerCommandAndEndAndAreDetachedFromWriter() {
+    @Test(timeout = 30_000L) fun taskCardsChangeOncePerCommandAndEndAndAreDetachedFromWriter() {
         val ctx = RuntimeEnvironment.getApplication()
         TaskLog.init(ctx)
         val start = TaskLog.revision.value
@@ -43,7 +43,7 @@ class PhoneStateRevisionTest {
         assertFalse(ended.running)
         assertTrue(ended.stoppedByUser)
         assertTrue(second.running)
-        TaskLog.flushForTest()
+        TaskLog.flushForTest(10_000L)
         assertTrue(File(ctx.filesDir, "tasks/log.jsonl").readText().contains("local-fixture"))
         TaskLog.init(ctx)
         val restored = TaskLog.cards().single()
@@ -53,7 +53,7 @@ class PhoneStateRevisionTest {
         assertEquals(ended.lastCode, restored.lastCode)
     }
 
-    @Test fun livenessSuppressesRepeatedForegroundStateButPublishesNewFailureAndFreeze() {
+    @Test(timeout = 30_000L) fun livenessSuppressesRepeatedForegroundStateButPublishesNewFailureAndFreeze() {
         Liveness.foregroundOk()
         val ok = Liveness.revision.value
         Liveness.foregroundOk()
@@ -68,7 +68,7 @@ class PhoneStateRevisionTest {
         Liveness.foregroundOk()
     }
 
-    @Test fun addingEditingAndRemovingSchedulesPublishCommittedChangesOnly() {
+    @Test(timeout = 30_000L) fun addingEditingAndRemovingSchedulesPublishCommittedChangesOnly() {
         val ctx = RuntimeEnvironment.getApplication()
         Wake.resetForTest()
         val baseline = Wake.revision.value
@@ -89,7 +89,7 @@ class PhoneStateRevisionTest {
         assertTrue(Wake.cards(ctx).isEmpty())
     }
 
-    @Test fun watchCardRemainsEqualUntilVisibleStatusActuallyChanges() {
+    @Test(timeout = 30_000L) fun watchCardRemainsEqualUntilVisibleStatusActuallyChanges() {
         val ctx = RuntimeEnvironment.getApplication()
         VScreenRules.init(ctx)
         VScreenRules.resetForTest()

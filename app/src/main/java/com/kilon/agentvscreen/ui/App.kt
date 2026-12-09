@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kilon.agentvscreen.core.BackgroundOperation
 import com.kilon.agentvscreen.core.StateRevision
+import com.kilon.agentvscreen.core.refreshPulses
 import com.kilon.agentvscreen.host.HostService
 import com.kilon.agentvscreen.host.Liveness
 import com.kilon.agentvscreen.host.Prefs
@@ -75,7 +76,6 @@ import com.kilon.agentvscreen.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -215,8 +215,7 @@ fun AppRoot(host: AppHost, firstPage: Route?, snack: SnackbarHostState, firstTab
     val fallback = remember(scope) {
         // Some OEM settings changes have no reliable callbacks. One foreground pulse only
         // resamples each visible source; unchanged snapshots do not invalidate any page.
-        flow { while (true) { delay(OEM_REFRESH_MS); emit(Unit) } }
-            .shareIn(scope, SharingStarted.WhileSubscribed())
+        refreshPulses(OEM_REFRESH_MS).shareIn(scope, SharingStarted.WhileSubscribed())
     }
     CompositionLocalProvider(LocalOemRefresh provides fallback) {
     val appPrefs = remember(ctx) { ctx.getSharedPreferences("agent_vscreen", android.content.Context.MODE_PRIVATE) }

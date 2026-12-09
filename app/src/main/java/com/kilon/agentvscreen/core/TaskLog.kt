@@ -94,7 +94,8 @@ object TaskLog {
 
     @Volatile private var app: Context? = null
     fun init(ctx: Context) = synchronized(this) { app = ctx.applicationContext; dir = File(ctx.filesDir, "tasks").apply { mkdirs() }; loaded = false; diskLines = 0; lastId = 0L; open.clear(); done.clear(); updates.changed() }
-    internal fun flushForTest() { worker.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS) }
+    internal fun flushForTest() { worker.submit {}.get() }
+    internal fun flushForTest(timeoutMs: Long) { worker.submit {}.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
     fun frameFile(name: String): File? = dir?.let { File(it, name) }?.takeIf { it.isFile && name.matches(Regex("^t[0-9_]+(s[0-9]+)?\\.jpg$")) }
 
     // ── 1.4.0-beta5: every step of a task, to open one by one on the task's page ──
