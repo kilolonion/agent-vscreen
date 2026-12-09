@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="probe_name">手势测试</string>
+    <string name="reset">重置</string>
+    <string name="trace_freeze">冻结记录显示</string>
+    <string name="config">系统长按 %1$d 毫秒 · 触摸容差 %2$d 像素</string>
+    <string name="press_target">长按区</string>
+    <string name="overview">概览</string>
+    <string name="suggestions">推荐</string>
+    <string name="shown_overview">当前页面：概览（A）</string>
+    <string name="shown_suggestions">当前页面：推荐（B）</string>
+    <string name="counts">短按 %1$d · 长按 %2$d · 标签切换 %3$d</string>
+    <string name="scroll_list">惯性列表</string>
+    <string name="row">列表第 %1$d 项</string>
+    <string name="scroll_fling">惯性滚动</string>
+    <string name="scroll_touch">手指拖动</string>
+    <string name="scroll_idle">已静止</string>
+    <string name="scrolled">%1$d · 列表：%2$s · 首项 %3$d</string>
+    <string name="log_hint">触摸记录：最多 32 条，最新在前</string>
+    <string name="click_callback">短按回调</string>
+    <string name="hold_callback">长按回调</string>
+    <string name="tab_callback">%1$d · 标签点击：%2$s · %3$s</string>
+    <string name="unchanged">选中项没变</string>
+    <string name="switched">选中项已改变</string>
+    <string name="reset_callback">测试已重置</string>
+    <string name="callback">%1$d · 回调：%2$s</string>
+    <string name="other">其他区域</string>
+    <string name="raw_event">%1$s · %9$s\n按下 %2$d · 事件 %3$d · 送达差 %4$d 毫秒 · 指针 %5$d/%6$d · (%7$.1f, %8$.1f)</string>
+    <string name="sequence_summary">%1$d 毫秒 · 最大 %2$.1f 像素（横 %3$.1f / 纵 %4$.1f）· MOVE %5$d，历史样本 %6$d</string>
+</resources>

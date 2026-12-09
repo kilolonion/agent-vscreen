@@ -47,6 +47,10 @@ import com.kilon.agentvscreen.api.AgentGuide
 import com.kilon.agentvscreen.api.AgentLedger
 import com.kilon.agentvscreen.api.ApiConfig
 import com.kilon.agentvscreen.host.HostService
+import com.kilon.agentvscreen.host.Readiness
+import com.kilon.agentvscreen.host.Privileged
+import com.kilon.agentvscreen.host.RootBackend
+import com.kilon.agentvscreen.api.Tokens
 import com.kilon.agentvscreen.host.ServiceControl
 import com.kilon.agentvscreen.host.Tailnet
 import com.kilon.agentvscreen.host.Tailnet.Phase as TsPhase
@@ -54,6 +58,8 @@ import com.kilon.agentvscreen.tr
 import kotlinx.coroutines.Dispatchers
 import com.kilon.agentvscreen.core.BackgroundOperation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -104,7 +110,40 @@ fun ConnectPage(tab: Boolean = false, bottom: androidx.compose.ui.unit.Dp = 0.dp
     val shown = remember(tokens, agents) { tokens.filter { t -> agents[t.id]?.used == true || t.id != com.kilon.agentvscreen.api.Tokens.MAIN }
         .sortedByDescending { t -> maxOf(t.lastUsedAt, t.createdAt, agents[t.id]?.lastCallAt ?: 0L) } }
     val fold = rememberFold(4)
+    var editPort by remember { mutableStateOf(false) }
+    var refreshed by remember { mutableIntStateOf(0) }
+    var portShown by remember { mutableIntStateOf(ApiConfig.port) }
+    var connectionHelp by remember { mutableStateOf<Readiness.Next?>(null) }
+    var steps by remember { mutableStateOf(emptyList<Readiness.Step>()) }
+    val displayChanges = remember {
+        BackgroundOperation.state.map { Triple(it.displayId, it.privilege, it.userStopped) }.distinctUntilChanged()
+    }
+    ObserveUiUpdates(ctx, refreshed, sources = listOf(HostService.alive, ServiceControl.state,
+        Privileged.snapshot, RootBackend.phaseFlow, displayChanges, Tokens.list, Readiness.pairingChanges)) {
+        steps = withContext(Dispatchers.IO) { Readiness.connectionSteps(ctx) }
+    }
     MiuixLazyPage(tr(S.app_connect), back = !tab, bottom = bottom) {
+        item(key = "connection-status") {
+            Group(tr(S.connection_status_title)) {
+                if (steps.isEmpty()) BasicComponent(title = tr(S.public_access_checking))
+                steps.forEach { step ->
+                    val next = step.next
+                    if (next == null) BasicComponent(title = tr(step.title), summary = tr(step.status))
+                    else ArrowPreference(title = tr(step.title), summary = tr(step.status), onClick = {
+                        when (next) {
+                            Readiness.Next.SERVICE -> nav.tab(0)
+                            Readiness.Next.THERMAL -> nav.go(Route.Thermal)
+                            Readiness.Next.PORT -> editPort = true
+                            Readiness.Next.ADD_AGENT -> nav.go(Route.NewAgent)
+                            Readiness.Next.PAIRING -> nav.go(Route.Tokens)
+                            Readiness.Next.PRIVILEGE -> nav.go(Route.Setup)
+                            Readiness.Next.SCREEN_HELP, Readiness.Next.PORT_HELP -> connectionHelp = next
+                        }
+                    }, endActions = { Value(tr(next.label)) })
+                }
+                ArrowPreference(title = tr(S.connection_status_recheck), onClick = { refreshed++ })
+            }
+        }
         // 2.0.0-beta11 (rainbow: left the wizard while the agent was still connecting; nothing showed here). A cloud agent
         // exists only once its pairing is approved, so a pairing still waiting is listed here, above the connected ones.
         if (pairings.isNotEmpty()) item(key = "pairing") {
@@ -134,8 +173,6 @@ fun ConnectPage(tab: Boolean = false, bottom: androidx.compose.ui.unit.Dp = 0.dp
                 ServiceControl.State.BLOCKED -> tr(S.automation_off)
             }
             // 2.0.4 (rainbow: 直接支持 app 内自定义端口): the row opens the port editor.
-            var editPort by remember { mutableStateOf(false) }
-            var portShown by remember { mutableIntStateOf(ApiConfig.port) }
             ArrowPreference(
                 title = tr(S.connect_on_this_phone),
                 summary = "127.0.0.1:$portShown",
@@ -144,7 +181,6 @@ fun ConnectPage(tab: Boolean = false, bottom: androidx.compose.ui.unit.Dp = 0.dp
                 },
                 onClick = { editPort = true },
             )
-            if (editPort) PortDialog(onDone = { editPort = false; portShown = ApiConfig.port })
             ArrowPreference(
                 title = tr(S.connect_other_devices_tailscale),
                 summary = remember(ts) { Tailnet.line(ctx) },
@@ -188,6 +224,16 @@ fun ConnectPage(tab: Boolean = false, bottom: androidx.compose.ui.unit.Dp = 0.dp
             ArrowPreference(title = tr(S.connect_tokens), onClick = { nav.go(Route.Tokens) })
         }
         } }
+    }
+    if (editPort) PortDialog(onDone = { editPort = false; portShown = ApiConfig.port; refreshed++ })
+    connectionHelp?.let { help ->
+        GlassDialog(
+            onDismissRequest = { connectionHelp = null },
+            title = { DialogTitle(tr(help.label)) },
+            text = { Text(tr(if (help == Readiness.Next.PORT_HELP) S.connection_status_port_help else S.connection_status_screen_help)) },
+            confirmButton = { LinkButton(onClick = { connectionHelp = null }) { Text(tr(S.connect_done)) } },
+            dismissButton = {},
+        )
     }
 }
 

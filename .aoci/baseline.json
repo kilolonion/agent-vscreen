@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T04:18:00Z",
-  "updated_at": "2026-12-09T09:36:02Z",
+  "updated_at": "2026-12-09T10:53:31Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -89,9 +89,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "9d339e86c9b285a25a1bea36374f131d629c433984d4ba11a4838b9e74eeb3b7",
-      "size": 193732,
-      "normalized_sha256": "9d339e86c9b285a25a1bea36374f131d629c433984d4ba11a4838b9e74eeb3b7"
+      "sha256": "3eb1402c7a6794bcb28cf6f066ecbe92df7ccb5fa259529862f58ba250af0d8c",
+      "size": 202689,
+      "normalized_sha256": "3eb1402c7a6794bcb28cf6f066ecbe92df7ccb5fa259529862f58ba250af0d8c"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -143,9 +143,9 @@
     },
     "app/src/main/assets/cli/vscreen.sh": {
       "role": "index",
-      "sha256": "b846d8967838071afdbcd6b4da8f59a1d8e6541d37608603568a4043d234a1e7",
-      "size": 33226,
-      "normalized_sha256": "b846d8967838071afdbcd6b4da8f59a1d8e6541d37608603568a4043d234a1e7"
+      "sha256": "d1bc9b4ad9d21d10fea4d50ceae1988d057552b7f25608c71ab14fa33f47f8bf",
+      "size": 37405,
+      "normalized_sha256": "d1bc9b4ad9d21d10fea4d50ceae1988d057552b7f25608c71ab14fa33f47f8bf"
     },
     "app/src/main/assets/vscreen-detector/LICENSE-AGPL-3.0.txt": {
       "role": "index",
@@ -200,9 +200,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/S.kt": {
       "role": "index",
-      "sha256": "1a6e3a9f8f4ed89adad1e23bc163e667565e7d6ab100de65d7f670dd8d20307a",
-      "size": 152731,
-      "normalized_sha256": "1a6e3a9f8f4ed89adad1e23bc163e667565e7d6ab100de65d7f670dd8d20307a"
+      "sha256": "a071d7f1b2f546dabe9f1f3a7eb6b1fe404485dacd4b02cb18a32b6ca8e3e82c",
+      "size": 156343,
+      "normalized_sha256": "a071d7f1b2f546dabe9f1f3a7eb6b1fe404485dacd4b02cb18a32b6ca8e3e82c"
     },
     "app/src/main/java/com/kilon/agentvscreen/api/Abilities.kt": {
       "role": "index",
@@ -242,9 +242,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/api/ApiServer.kt": {
       "role": "index",
-      "sha256": "6d0f1fcea1654a33b3e78191fe19793b830675bbc8bf9205d66a3b545afefff4",
-      "size": 77120,
-      "normalized_sha256": "6d0f1fcea1654a33b3e78191fe19793b830675bbc8bf9205d66a3b545afefff4"
+      "sha256": "99706f93e8185de534027c342ba7aab26f2b03b2c7baa364a0da803c2f2d8836",
+      "size": 77457,
+      "normalized_sha256": "99706f93e8185de534027c342ba7aab26f2b03b2c7baa364a0da803c2f2d8836"
     },
     "app/src/main/java/com/kilon/agentvscreen/api/CimdResolver.kt": {
       "role": "index",
@@ -260,9 +260,21 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/api/EventHub.kt": {
       "role": "index",
-      "sha256": "a89e34d8059765d55ee19b914f9e0524dafcfb9a341a9cd7b9c49e6dda4fa86a",
-      "size": 7085,
-      "normalized_sha256": "a89e34d8059765d55ee19b914f9e0524dafcfb9a341a9cd7b9c49e6dda4fa86a"
+      "sha256": "d9d9d96d30c07217dd3f6d89899e92e60895509588292902f24f01eb42124cb8",
+      "size": 5706,
+      "normalized_sha256": "d9d9d96d30c07217dd3f6d89899e92e60895509588292902f24f01eb42124cb8"
+    },
+    "app/src/main/java/com/kilon/agentvscreen/api/EventJournal.kt": {
+      "role": "index",
+      "sha256": "72a1ec30eb3c03e6dc1d712b78afe6df46deb6ce0c785e1c3f7f9c357702dc98",
+      "size": 8233,
+      "normalized_sha256": "72a1ec30eb3c03e6dc1d712b78afe6df46deb6ce0c785e1c3f7f9c357702dc98"
+    },
+    "app/src/main/java/com/kilon/agentvscreen/api/EventState.kt": {
+      "role": "index",
+      "sha256": "e6efd744776bc628786e0846b91b44bdc5a27ecb1afb9029f43214d170cf333e",
+      "size": 6383,
+      "normalized_sha256": "e6efd744776bc628786e0846b91b44bdc5a27ecb1afb9029f43214d170cf333e"
     },
     "app/src/main/java/com/kilon/agentvscreen/api/HttpAdmission.kt": {
       "role": "index",
@@ -290,9 +302,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/api/McpModern.kt": {
       "role": "index",
-      "sha256": "a27f2172310be8cc8a09ad0333d627472ef10da4cf1f6dc64e12214f59c2046d",
-      "size": 7515,
-      "normalized_sha256": "a27f2172310be8cc8a09ad0333d627472ef10da4cf1f6dc64e12214f59c2046d"
+      "sha256": "9957cffef2e33c22350c8df0c6dd87277e119d9733ece850d9b7f0c408831fb9",
+      "size": 7724,
+      "normalized_sha256": "9957cffef2e33c22350c8df0c6dd87277e119d9733ece850d9b7f0c408831fb9"
     },
     "app/src/main/java/com/kilon/agentvscreen/api/McpProtocol.kt": {
       "role": "index",
@@ -302,9 +314,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/api/McpTasks.kt": {
       "role": "index",
-      "sha256": "fb8cea2958a178dbfdc82194d84aab359165eb7802e97764002cf38718935038",
-      "size": 49035,
-      "normalized_sha256": "fb8cea2958a178dbfdc82194d84aab359165eb7802e97764002cf38718935038"
+      "sha256": "5acfa2d57e389f4aaadc8105c5d4ab2a1950a9769c0b8c24f4c317394bceecc4",
+      "size": 47660,
+      "normalized_sha256": "5acfa2d57e389f4aaadc8105c5d4ab2a1950a9769c0b8c24f4c317394bceecc4"
     },
     "app/src/main/java/com/kilon/agentvscreen/api/OnboardingCodes.kt": {
       "role": "index",
@@ -362,9 +374,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/cmd/CmdTypes.kt": {
       "role": "index",
-      "sha256": "81ac17d289af743aab7695e64dcaab9d2329d66b977722afc9a342a975fd6d20",
-      "size": 13041,
-      "normalized_sha256": "81ac17d289af743aab7695e64dcaab9d2329d66b977722afc9a342a975fd6d20"
+      "sha256": "ed7183e1ae24192c0a6e0d821984f994b7b93a5458f1ff7476c53239e33310c8",
+      "size": 14420,
+      "normalized_sha256": "ed7183e1ae24192c0a6e0d821984f994b7b93a5458f1ff7476c53239e33310c8"
     },
     "app/src/main/java/com/kilon/agentvscreen/cmd/Codes.kt": {
       "role": "index",
@@ -410,9 +422,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/cmd/RunBook.kt": {
       "role": "index",
-      "sha256": "2fe310a86ec7b54787a333d54ee18376892b76166e4e723673687d03244fec2c",
-      "size": 4405,
-      "normalized_sha256": "2fe310a86ec7b54787a333d54ee18376892b76166e4e723673687d03244fec2c"
+      "sha256": "f877c0dc4fbe7376455ba2ab8abf9796579a3dd6eab75a59079764c7f5f8bc79",
+      "size": 8544,
+      "normalized_sha256": "f877c0dc4fbe7376455ba2ab8abf9796579a3dd6eab75a59079764c7f5f8bc79"
     },
     "app/src/main/java/com/kilon/agentvscreen/cmd/ScreenText.kt": {
       "role": "index",
@@ -422,9 +434,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/cmd/Tasks.kt": {
       "role": "index",
-      "sha256": "669d58ad70859da1863fa88d485edada5bcb466e7b28d6129781d1b52acf5edf",
-      "size": 16170,
-      "normalized_sha256": "669d58ad70859da1863fa88d485edada5bcb466e7b28d6129781d1b52acf5edf"
+      "sha256": "1201019d54b8cc2b9c2fb99b3fe44afcd992227377dcb9896fca93fd48a172ca",
+      "size": 15556,
+      "normalized_sha256": "1201019d54b8cc2b9c2fb99b3fe44afcd992227377dcb9896fca93fd48a172ca"
     },
     "app/src/main/java/com/kilon/agentvscreen/cmd/UserWait.kt": {
       "role": "index",
@@ -500,9 +512,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/cmd/VScreenOffloadHandler.kt": {
       "role": "index",
-      "sha256": "7693e61ca84b4a5e327111274bbd8aba59e470713c90fabcc51f2c654cfa8a43",
-      "size": 21675,
-      "normalized_sha256": "7693e61ca84b4a5e327111274bbd8aba59e470713c90fabcc51f2c654cfa8a43"
+      "sha256": "aeba45362ebd0e5bb304b9624dab3d381a7e76c19ff3ff06c449a4a3fc59482a",
+      "size": 22017,
+      "normalized_sha256": "aeba45362ebd0e5bb304b9624dab3d381a7e76c19ff3ff06c449a4a3fc59482a"
     },
     "app/src/main/java/com/kilon/agentvscreen/cmd/VScreenOpenCommands.kt": {
       "role": "index",
@@ -968,9 +980,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/host/HostService.kt": {
       "role": "index",
-      "sha256": "d3dd632a84a192bb7fb5b0bc1fe1b995f75b6347051434a974a25edaed65476e",
-      "size": 24671,
-      "normalized_sha256": "d3dd632a84a192bb7fb5b0bc1fe1b995f75b6347051434a974a25edaed65476e"
+      "sha256": "2fa6b661c74e4906c34cf564533e87b3e3a834d62ab8db2ae5fc9e9077f95fd6",
+      "size": 24742,
+      "normalized_sha256": "2fa6b661c74e4906c34cf564533e87b3e3a834d62ab8db2ae5fc9e9077f95fd6"
     },
     "app/src/main/java/com/kilon/agentvscreen/host/Liveness.kt": {
       "role": "index",
@@ -1052,9 +1064,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/host/Readiness.kt": {
       "role": "index",
-      "sha256": "e3af43c5d33e83de7fe32f335b645cffd22fef3dc873783ee41fe81efbdcc1f6",
-      "size": 10716,
-      "normalized_sha256": "e3af43c5d33e83de7fe32f335b645cffd22fef3dc873783ee41fe81efbdcc1f6"
+      "sha256": "3ff3c5d18ac718b65c60c159532e9f23061abea8f6ea2377389786195027ebbe",
+      "size": 19051,
+      "normalized_sha256": "3ff3c5d18ac718b65c60c159532e9f23061abea8f6ea2377389786195027ebbe"
     },
     "app/src/main/java/com/kilon/agentvscreen/host/Risk.kt": {
       "role": "index",
@@ -1190,9 +1202,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/ui/Connect.kt": {
       "role": "index",
-      "sha256": "05f693d6e352389d2ce1e3f76ce91f0ed7c7cf60ab363b1564ad5b7f85288e58",
-      "size": 74827,
-      "normalized_sha256": "05f693d6e352389d2ce1e3f76ce91f0ed7c7cf60ab363b1564ad5b7f85288e58"
+      "sha256": "d0f5fed45680a64ac450eb57f6a35d89185a3448a06f2ec64567947a461141df",
+      "size": 77484,
+      "normalized_sha256": "d0f5fed45680a64ac450eb57f6a35d89185a3448a06f2ec64567947a461141df"
     },
     "app/src/main/java/com/kilon/agentvscreen/ui/Detector.kt": {
       "role": "index",
@@ -1238,9 +1250,9 @@
     },
     "app/src/main/java/com/kilon/agentvscreen/ui/MainActivity.kt": {
       "role": "index",
-      "sha256": "ec69429f4d2d43221df86ba7a69d721239c86956cb0188726b4befaa5c3891af",
-      "size": 9902,
-      "normalized_sha256": "ec69429f4d2d43221df86ba7a69d721239c86956cb0188726b4befaa5c3891af"
+      "sha256": "ae9a0ba98f082627a328073fc1978afa4800c04e42a70a8db5a80dbf457b5fe2",
+      "size": 10109,
+      "normalized_sha256": "ae9a0ba98f082627a328073fc1978afa4800c04e42a70a8db5a80dbf457b5fe2"
     },
     "app/src/main/java/com/kilon/agentvscreen/ui/MainDisplay.kt": {
       "role": "index",
@@ -1454,9 +1466,9 @@
     },
     "app/src/main/resources/i18n/strings.tsv": {
       "role": "index",
-      "sha256": "a9d1c393fdabf2a2748ec323bbbf1b33dedba33c3a74d0dba02f693dbfd6b14f",
-      "size": 532261,
-      "normalized_sha256": "a9d1c393fdabf2a2748ec323bbbf1b33dedba33c3a74d0dba02f693dbfd6b14f"
+      "sha256": "9898340428fd4d4f67a2dc025724873a14fcc310424980451eb0bc4af25d112f",
+      "size": 547169,
+      "normalized_sha256": "9898340428fd4d4f67a2dc025724873a14fcc310424980451eb0bc4af25d112f"
     },
     "app/src/test/AndroidManifest.xml": {
       "role": "index",
@@ -1490,9 +1502,9 @@
     },
     "app/src/test/java/com/kilon/agentvscreen/api/ApiReadinessTest.kt": {
       "role": "index",
-      "sha256": "844cc8851c6f4f0b5f70741786abfdc743a77b0f5c9cdf2317880f83c6ad3fa1",
-      "size": 1881,
-      "normalized_sha256": "844cc8851c6f4f0b5f70741786abfdc743a77b0f5c9cdf2317880f83c6ad3fa1"
+      "sha256": "3cd809e324af09db532026aca201363aacb78b905bfc8a15b961c4e9de17f7e7",
+      "size": 2731,
+      "normalized_sha256": "3cd809e324af09db532026aca201363aacb78b905bfc8a15b961c4e9de17f7e7"
     },
     "app/src/test/java/com/kilon/agentvscreen/api/CimdResolverTest.kt": {
       "role": "index",
@@ -1518,6 +1530,18 @@
       "size": 5204,
       "normalized_sha256": "8105cbacd083b4451ccfa7637432c79a1b756f691eb05cc0b78fad737a6ef0b4"
     },
+    "app/src/test/java/com/kilon/agentvscreen/api/EventHubDeliveryTest.kt": {
+      "role": "index",
+      "sha256": "2318e254853e693fbf44118f52c6813d97245b10ea601f52c972203ad2d6376a",
+      "size": 4697,
+      "normalized_sha256": "2318e254853e693fbf44118f52c6813d97245b10ea601f52c972203ad2d6376a"
+    },
+    "app/src/test/java/com/kilon/agentvscreen/api/EventJournalTest.kt": {
+      "role": "index",
+      "sha256": "978041e804692f52e9ca6c4630216c7eff742c78ceacec273ae26a8ea4b1b8a6",
+      "size": 11004,
+      "normalized_sha256": "978041e804692f52e9ca6c4630216c7eff742c78ceacec273ae26a8ea4b1b8a6"
+    },
     "app/src/test/java/com/kilon/agentvscreen/api/HttpAdmissionTest.kt": {
       "role": "index",
       "sha256": "921c41472a68554dbd08133d4d311898265e47640fe82e04c63b02bccf7460d2",
@@ -1532,9 +1556,9 @@
     },
     "app/src/test/java/com/kilon/agentvscreen/api/McpProtocolCompatTest.kt": {
       "role": "index",
-      "sha256": "c1769b36009f36c019f96fa725b9feaf7076155ec935db11c05eec0e856306b6",
-      "size": 57239,
-      "normalized_sha256": "c1769b36009f36c019f96fa725b9feaf7076155ec935db11c05eec0e856306b6"
+      "sha256": "c5c6987cb735ee2e9a4dcbb05c4b13764b0ee9dd0745c3f4f4276ec0e38baa76",
+      "size": 63074,
+      "normalized_sha256": "c5c6987cb735ee2e9a4dcbb05c4b13764b0ee9dd0745c3f4f4276ec0e38baa76"
     },
     "app/src/test/java/com/kilon/agentvscreen/api/OnboardingCodesTest.kt": {
       "role": "index",
@@ -1584,6 +1608,12 @@
       "size": 1910,
       "normalized_sha256": "79aad268fb1f58093e3f371137cbe70b3002d04174a69cb52c36bf9831bd3993"
     },
+    "app/src/test/java/com/kilon/agentvscreen/cmd/AsyncRunCallerTest.kt": {
+      "role": "index",
+      "sha256": "0eace6918b1d497fb5a8e794b93e275e0d08e356743a41e6bb8cfafce388e541",
+      "size": 2234,
+      "normalized_sha256": "0eace6918b1d497fb5a8e794b93e275e0d08e356743a41e6bb8cfafce388e541"
+    },
     "app/src/test/java/com/kilon/agentvscreen/cmd/Beta2Test.kt": {
       "role": "index",
       "sha256": "cfb8a0a46a958351905a738cc2659da086090af7af6609df8e95de997091260c",
@@ -1626,11 +1656,17 @@
       "size": 2853,
       "normalized_sha256": "f1bfb46fdde7bb01dbd0f0179cab01a8af2b3325ac4a9f287490223cfb644049"
     },
+    "app/src/test/java/com/kilon/agentvscreen/cmd/RunBookLifecycleTest.kt": {
+      "role": "index",
+      "sha256": "632dca0c42d1b50152319052a2814f1ec448f93e32bcdac33d45ef0dc932e77b",
+      "size": 6318,
+      "normalized_sha256": "632dca0c42d1b50152319052a2814f1ec448f93e32bcdac33d45ef0dc932e77b"
+    },
     "app/src/test/java/com/kilon/agentvscreen/cmd/RunBookTest.kt": {
       "role": "index",
-      "sha256": "48d3f96d23bc0434e9a24e792c3bedbbccf734d212cf8f8255fdd5a8663ad95e",
-      "size": 2496,
-      "normalized_sha256": "48d3f96d23bc0434e9a24e792c3bedbbccf734d212cf8f8255fdd5a8663ad95e"
+      "sha256": "ccf16a9edd99224ed1d6a122d504ac5e7d1316733617377d29ff34746ab7e4cb",
+      "size": 3062,
+      "normalized_sha256": "ccf16a9edd99224ed1d6a122d504ac5e7d1316733617377d29ff34746ab7e4cb"
     },
     "app/src/test/java/com/kilon/agentvscreen/cmd/RunClockTest.kt": {
       "role": "index",
@@ -1670,9 +1706,9 @@
     },
     "app/src/test/java/com/kilon/agentvscreen/cmd/V130Beta17Test.kt": {
       "role": "index",
-      "sha256": "a5cb86dff5e0b6c2c029a20baed2349cbf0d76feb5becf3ed9f59efe0d3c5b6d",
-      "size": 4405,
-      "normalized_sha256": "a5cb86dff5e0b6c2c029a20baed2349cbf0d76feb5becf3ed9f59efe0d3c5b6d"
+      "sha256": "b62a23897d911af7ef92993424044f05599cefac5d697d922525961f816d571e",
+      "size": 4730,
+      "normalized_sha256": "b62a23897d911af7ef92993424044f05599cefac5d697d922525961f816d571e"
     },
     "app/src/test/java/com/kilon/agentvscreen/cmd/V130Beta18ScriptTest.kt": {
       "role": "index",
@@ -1862,15 +1898,15 @@
     },
     "app/src/test/java/com/kilon/agentvscreen/cmd/V200Beta1Test.kt": {
       "role": "index",
-      "sha256": "fed045a95be0b70580eb72acf2710416211b16ad1b1e83de54ccebd1848ef6a3",
-      "size": 10813,
-      "normalized_sha256": "fed045a95be0b70580eb72acf2710416211b16ad1b1e83de54ccebd1848ef6a3"
+      "sha256": "4a78d450a41d0fea2e404f4ff3b9947d12adfb380ec16df1abea38e31a2b0e24",
+      "size": 10754,
+      "normalized_sha256": "4a78d450a41d0fea2e404f4ff3b9947d12adfb380ec16df1abea38e31a2b0e24"
     },
     "app/src/test/java/com/kilon/agentvscreen/cmd/V200Beta2Test.kt": {
       "role": "index",
-      "sha256": "7354f7699a64a2e49873d635461cfe46a8478bbd4cafb3caa53042c2bef9149d",
-      "size": 53902,
-      "normalized_sha256": "7354f7699a64a2e49873d635461cfe46a8478bbd4cafb3caa53042c2bef9149d"
+      "sha256": "26dfc4f20512cf029f13a3e5a4a95769c18be816b12610b25a75341ccdc091fd",
+      "size": 53843,
+      "normalized_sha256": "26dfc4f20512cf029f13a3e5a4a95769c18be816b12610b25a75341ccdc091fd"
     },
     "app/src/test/java/com/kilon/agentvscreen/cmd/V200Beta3Test.kt": {
       "role": "index",
@@ -2075,6 +2111,12 @@
       "sha256": "e671d85093f22fcab6e6939f8603bae41638f3f39121cc41b476ec602a1ebfa8",
       "size": 13105,
       "normalized_sha256": "e671d85093f22fcab6e6939f8603bae41638f3f39121cc41b476ec602a1ebfa8"
+    },
+    "app/src/test/java/com/kilon/agentvscreen/host/ConnectionChecklistTest.kt": {
+      "role": "index",
+      "sha256": "b89fc51b3943b2a0e658c3302c57cd616e92e2581ebb986cf3385a7407cd7624",
+      "size": 5749,
+      "normalized_sha256": "b89fc51b3943b2a0e658c3302c57cd616e92e2581ebb986cf3385a7407cd7624"
     },
     "app/src/test/java/com/kilon/agentvscreen/host/DiagRequestTest.kt": {
       "role": "index",
@@ -2542,9 +2584,9 @@
     },
     "tools/cli/test_vscreen_connection.py": {
       "role": "observe",
-      "sha256": "eccfa139e58a2921a4e5660d959aec54d7208b8295209c1d12858830c23b0202",
-      "size": 11693,
-      "normalized_sha256": "eccfa139e58a2921a4e5660d959aec54d7208b8295209c1d12858830c23b0202"
+      "sha256": "65a1155dc89d02bf5d7b5818599174d0a5518a4c6b6afddae53354ab02144a42",
+      "size": 14921,
+      "normalized_sha256": "65a1155dc89d02bf5d7b5818599174d0a5518a4c6b6afddae53354ab02144a42"
     },
     "tools/cli/test_vscreen_shots.py": {
       "role": "observe",
@@ -2812,9 +2854,9 @@
     },
     "tools/i18n/strings.py": {
       "role": "index",
-      "sha256": "d6ecabc89c51f61c1d3f0f2aa9a4d9946f4ab2c9e1ae4044b9fa9b72cd9a56f4",
-      "size": 5490,
-      "normalized_sha256": "d6ecabc89c51f61c1d3f0f2aa9a4d9946f4ab2c9e1ae4044b9fa9b72cd9a56f4"
+      "sha256": "2c5fa7e56b8559c1185ad7244b5e97e4864ba724eb15f019e1cb6ac42cdd7f6f",
+      "size": 7423,
+      "normalized_sha256": "2c5fa7e56b8559c1185ad7244b5e97e4864ba724eb15f019e1cb6ac42cdd7f6f"
     },
     "tools/ocr-bench/bench.py": {
       "role": "index",
@@ -2851,6 +2893,78 @@
       "sha256": "bcd56794f7e43ec4793ec1c038133c56425a66d214a4e6343ffb13069b4cfea3",
       "size": 419,
       "normalized_sha256": "bcd56794f7e43ec4793ec1c038133c56425a66d214a4e6343ffb13069b4cfea3"
+    },
+    "torture/gesture-probe/.gitignore": {
+      "role": "index",
+      "sha256": "dae669029eee7f497e8a201991a5292e994f03487c79f6f964d02779f25f2bba",
+      "size": 33,
+      "normalized_sha256": "dae669029eee7f497e8a201991a5292e994f03487c79f6f964d02779f25f2bba"
+    },
+    "torture/gesture-probe/README.md": {
+      "role": "index",
+      "sha256": "5b2f05dd0e3b409ab0d39365cc3aa37afe96dcd9f42808ca5b5452e35aaac044",
+      "size": 5031,
+      "normalized_sha256": "5b2f05dd0e3b409ab0d39365cc3aa37afe96dcd9f42808ca5b5452e35aaac044"
+    },
+    "torture/gesture-probe/build.gradle.kts": {
+      "role": "index",
+      "sha256": "3a1b8c2aca261dca64490d8312ed9c137b0cacc554bd4c00dd4ea2b6d22e4902",
+      "size": 461,
+      "normalized_sha256": "3a1b8c2aca261dca64490d8312ed9c137b0cacc554bd4c00dd4ea2b6d22e4902"
+    },
+    "torture/gesture-probe/jvm-test/TouchTraceCheck.java": {
+      "role": "index",
+      "sha256": "10e9550b6542b6b7c542a02db53b76b7500f73ebc903dabf068035c63f517adb",
+      "size": 3210,
+      "normalized_sha256": "10e9550b6542b6b7c542a02db53b76b7500f73ebc903dabf068035c63f517adb"
+    },
+    "torture/gesture-probe/run-jvm-tests.sh": {
+      "role": "index",
+      "sha256": "0ad642d0707f084540b580ead0749144f75f1e721342b5e4f1081c0d08750d47",
+      "size": 433,
+      "normalized_sha256": "0ad642d0707f084540b580ead0749144f75f1e721342b5e4f1081c0d08750d47"
+    },
+    "torture/gesture-probe/settings.gradle.kts": {
+      "role": "index",
+      "sha256": "b33a7b8da8a39af2e4f9e1e82d805762ca7e4018897a193ef2574ac8898bea60",
+      "size": 266,
+      "normalized_sha256": "b33a7b8da8a39af2e4f9e1e82d805762ca7e4018897a193ef2574ac8898bea60"
+    },
+    "torture/gesture-probe/src/main/AndroidManifest.xml": {
+      "role": "index",
+      "sha256": "f4e55f8b32066e4ec610f2fb2191da2a8aedfcd3deda08e3300f0505d70f59c9",
+      "size": 596,
+      "normalized_sha256": "f4e55f8b32066e4ec610f2fb2191da2a8aedfcd3deda08e3300f0505d70f59c9"
+    },
+    "torture/gesture-probe/src/main/java/com/kilon/avstorture/gestureprobe/GestureProbeActivity.java": {
+      "role": "index",
+      "sha256": "94378847cc1b1e634655dcc10fe0d35a98b2a5c5b8625ba650a2cf8347b54774",
+      "size": 10949,
+      "normalized_sha256": "94378847cc1b1e634655dcc10fe0d35a98b2a5c5b8625ba650a2cf8347b54774"
+    },
+    "torture/gesture-probe/src/main/java/com/kilon/avstorture/gestureprobe/TouchTrace.java": {
+      "role": "index",
+      "sha256": "36bddf269d9adb47317640772eff8a50750a641c43e7418157c7c9fcbbfed9e0",
+      "size": 2608,
+      "normalized_sha256": "36bddf269d9adb47317640772eff8a50750a641c43e7418157c7c9fcbbfed9e0"
+    },
+    "torture/gesture-probe/src/main/res/values-ja/strings.xml": {
+      "role": "index",
+      "sha256": "37d1238034d73b1d877700a70a3f51daa4ac39c7b8e8169ae1cff021f6c44158",
+      "size": 1955,
+      "normalized_sha256": "37d1238034d73b1d877700a70a3f51daa4ac39c7b8e8169ae1cff021f6c44158"
+    },
+    "torture/gesture-probe/src/main/res/values-zh-rCN/strings.xml": {
+      "role": "index",
+      "sha256": "66f681c1b8d120c0747d602011af9de27d6cd791af3e9598218dac2bc42df1a8",
+      "size": 1843,
+      "normalized_sha256": "66f681c1b8d120c0747d602011af9de27d6cd791af3e9598218dac2bc42df1a8"
+    },
+    "torture/gesture-probe/src/main/res/values/strings.xml": {
+      "role": "index",
+      "sha256": "6986cd6fb398297385d57e89277720e61899dc39803477a084d23aefff492202",
+      "size": 1789,
+      "normalized_sha256": "6986cd6fb398297385d57e89277720e61899dc39803477a084d23aefff492202"
     },
     "torture/src/main/AndroidManifest.xml": {
       "role": "index",

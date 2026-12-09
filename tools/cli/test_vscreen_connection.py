@@ -71,14 +71,16 @@ class Phone(http.server.BaseHTTPRequestHandler):
             self.reply(200, json.dumps(body, separators=(",", ":")).encode())
         elif uri.path == "/v2/ready":
             self.record("ready")
-            if not self.server.has_ready:
-                self.reply(404, b"not found")
+            if self.server.ready_http != 200:
+                self.reply(self.server.ready_http, b"not ready")
             elif not self.allowed():
                 self.reply(401, b"invalid token")
             else:
                 ready = self.server.ready
-                body = json.dumps(dict(ok=True, ready=ready, blocking=[] if ready else ["no_privilege"]), separators=(",", ":"))
-                self.reply(200, body.encode(), signed=True)
+                body = self.server.ready_body
+                if body is None:
+                    body = json.dumps(dict(ok=True, ready=ready, blocking=[] if ready else self.server.blockers), separators=(",", ":")).encode()
+                self.reply(200, body, signed=True)
         elif uri.path in ("/cli", "/v2/cli"):
             self.record("signed_download" if uri.path == "/v2/cli" else "download")
             if uri.path == "/v2/cli" and not self.allowed():
@@ -119,7 +121,10 @@ def phone(port=0, token=TOKEN):
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.pid = 100
     srv.key = sha(token.encode())
-    srv.ready = srv.has_ready = True
+    srv.ready = True
+    srv.ready_http = 200
+    srv.ready_body = None
+    srv.blockers = ["no_privilege"]
     srv.bad_proof = False
     srv.trace = []
     srv.trace_lock = threading.Lock()
@@ -164,8 +169,11 @@ class ConnectionTest(unittest.TestCase):
     def strict_install(self):
         p = self.install("--strict", TOKEN, str(self.bin))
         self.assertEqual(0, p.returncode, p.stdout + p.stderr)
-        self.assertIn("FILE_WRITE=ok", p.stdout)
-        self.assertIn("AUTHORIZATION=ok DATA_READY=true SCREEN_CONTENT=not_checked", p.stdout)
+        self.assertIn("Installed:", p.stdout)
+        self.assertIn("authorization was verified", p.stdout)
+        self.assertIn("The phone is ready to receive commands.", p.stdout)
+        self.assertIn("Screen contents were not checked.", p.stdout)
+        self.assert_no_machine_text(p.stdout)
         self.assertEqual(["challenge", "ready", "signed_download"], self.srv.trace)
         self.assertEqual(0o600, self.cfg.stat().st_mode & 0o777)
 
@@ -178,17 +186,20 @@ class ConnectionTest(unittest.TestCase):
         self.assertEqual(["challenge", "/v2/run"] * 10, self.srv.trace)
 
     def test_status_check_and_legacy_install_stay_nonmutating(self):
-        self.srv.has_ready = False
+        self.srv.ready_http = 404
         p = self.install(TOKEN, str(self.bin))
         self.assertEqual(0, p.returncode, p.stdout + p.stderr)
-        self.assertIn("AUTHORIZATION=instance_proof DATA_READY=unknown", p.stdout)
+        self.assertIn("Connected: this app version does not support readiness checks.", p.stdout)
+        self.assert_no_machine_text(p.stdout)
         self.assertNotIn("/v2/run", self.srv.trace)
         previous = self.cfg.read_bytes()
-        self.srv.has_ready = True
+        self.srv.ready_http = 200
         self.srv.trace.clear()
         p = self.cli("--check")
         self.assertEqual(0, p.returncode, p.stdout + p.stderr)
-        self.assertIn("AUTHORIZATION=ok DATA_READY=true", p.stdout)
+        self.assertIn("authorization was verified", p.stdout)
+        self.assertIn("The phone is ready to receive commands.", p.stdout)
+        self.assert_no_machine_text(p.stdout)
         self.assertEqual(["challenge", "ready"], self.srv.trace)
         self.assertEqual(previous, self.cfg.read_bytes())
 
@@ -196,20 +207,21 @@ class ConnectionTest(unittest.TestCase):
         self.strict_install()
         old = ((self.bin / "vscreen").read_bytes(), self.cfg.read_bytes())
         for mode, token, expect in [
-            ("blocked", TOKEN, "DATA_READY=false"),
-            ("denied", "wrong", "AUTHORIZATION=denied"),
-            ("tampered", TOKEN, "AUTHORIZATION=unverified"),
-            ("old", TOKEN, "DATA_READY=unknown"),
+            ("blocked", TOKEN, "The phone is not ready."),
+            ("denied", "wrong", "The server refused authorization."),
+            ("tampered", TOKEN, "response signature could not be verified"),
+            ("old", TOKEN, "this app version does not support readiness checks"),
         ]:
             with self.subTest(mode):
                 self.srv.ready = mode != "blocked"
                 self.srv.bad_proof = mode == "tampered"
-                self.srv.has_ready = mode != "old"
+                self.srv.ready_http = 404 if mode == "old" else 200
                 self.srv.trace.clear()
                 p = self.install("--strict", token, str(self.bin))
-                self.assertNotEqual(0, p.returncode, p.stdout + p.stderr)
+                self.assertEqual(3, p.returncode, p.stdout + p.stderr)
                 self.assertIn(expect, p.stderr)
-                self.assertIn("FILE_WRITE=not_committed", p.stderr)
+                self.assertIn("Existing files were not replaced.", p.stderr)
+                self.assert_no_machine_text(p.stderr)
                 self.assertEqual(old, ((self.bin / "vscreen").read_bytes(), self.cfg.read_bytes()))
                 self.assertNotIn("signed_download", self.srv.trace)
                 self.assertNotIn("/v2/pair/exchange", self.srv.trace)
@@ -218,8 +230,9 @@ class ConnectionTest(unittest.TestCase):
         occupied = self.root / "not-dir"
         occupied.write_text("file")
         p = self.install("--strict", CODE, str(occupied))
-        self.assertNotEqual(0, p.returncode)
-        self.assertIn("FILE_WRITE=failed", p.stderr)
+        self.assertEqual(3, p.returncode)
+        self.assertIn("directory cannot be written", p.stderr)
+        self.assert_no_machine_text(p.stderr)
         self.assertEqual([], self.srv.trace)
         self.srv.ready = False
         p = self.install("--strict", CODE, str(self.bin))
@@ -235,8 +248,57 @@ class ConnectionTest(unittest.TestCase):
             not_a_server.bind(("127.0.0.1", 0))
             url = f"http://127.0.0.1:{not_a_server.getsockname()[1]}"
             p = self.cli("--check", VSCREEN_URL=url)
-        self.assertNotEqual(0, p.returncode)
-        self.assertIn("REACHABILITY=failed AUTHORIZATION=unknown", p.stdout)
+        self.assertEqual(2, p.returncode)
+        self.assertIn("The phone could not be reached. Authorization was not checked", p.stdout)
+        self.assert_no_machine_text(p.stdout)
+
+    def assert_no_machine_text(self, out):
+        self.assertNotRegex(out, r"\b(?:FILE_WRITE|REACHABILITY|AUTHORIZATION|DATA_READY|SCREEN_CONTENT|BLOCKING)=")
+
+    def test_check_distinguishes_blockers_unknown_readiness_and_missing_credentials(self):
+        self.strict_install()
+        self.srv.trace.clear()
+        self.srv.ready = False
+        self.srv.blockers = ["service_off", "no_privilege", "user_stopped", "thermal_stop", "unknown_private_detail"]
+        p = self.cli("--check")
+        self.assertEqual(1, p.returncode)
+        for expected in ["turned off", "Shizuku or Root", "stopped the agent", "Thermal protection"]:
+            self.assertIn(expected, p.stdout)
+        self.assertNotIn("unknown_private_detail", p.stdout)
+        self.assertIn("Screen contents were not checked.", p.stdout)
+        self.assert_no_machine_text(p.stdout)
+        self.assertEqual(["challenge", "ready"], self.srv.trace)
+
+        self.srv.trace.clear()
+        self.srv.ready_body = b'{"ok":true,"blocking":[]}'
+        p = self.cli("--check")
+        self.assertEqual(1, p.returncode)
+        self.assertIn("did not establish readiness", p.stdout)
+        self.assertEqual(["challenge", "ready"], self.srv.trace)
+        self.cfg.unlink()
+        self.srv.trace.clear()
+        p = self.cli("--check")
+        self.assertEqual(2, p.returncode)
+        self.assertIn("No access token is configured", p.stdout)
+        self.assertEqual([], self.srv.trace)
+        self.assert_no_machine_text(p.stdout)
+
+    def test_template_and_chinese_client_use_the_same_check_and_exit_status(self):
+        source = SOURCE.read_text().replace("@@PORT@@", str(self.srv.server_port)).replace("@@VERSION@@", VERSION)
+        self.bootstrap.write_text(source)
+        p = self.proc("sh", str(self.bootstrap), "--check", VSCREEN_TOKEN=TOKEN)
+        self.assertEqual(0, p.returncode, p.stderr)
+        self.assertIn("«手机已就绪，可接收命令。|The phone is ready to receive commands.»", p.stdout)
+        self.assert_no_machine_text(p.stdout)
+
+        cn = re.sub(r"«([^«»|]*)\|([^«»]*)»", r"\1", source)
+        self.bootstrap.write_text(cn)
+        self.srv.ready = False
+        p = self.proc("sh", str(self.bootstrap), "--check", VSCREEN_TOKEN=TOKEN)
+        self.assertEqual(1, p.returncode)
+        self.assertIn("Shizuku 或 Root 权限不可用", p.stdout)
+        self.assertNotIn("«", p.stdout)
+        self.assert_no_machine_text(p.stdout)
 
     def test_long_wait_and_mid_run_restart_do_not_resend(self):
         self.strict_install()

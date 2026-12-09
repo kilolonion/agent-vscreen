@@ -115,13 +115,14 @@ internal object McpModern {
                 val reqId = p.optJSONObject("_meta")?.optString("requestId")?.trim()?.takeIf { it.isNotEmpty() }?.take(64)
                 val generation = server.continuationGeneration
                 val epoch = com.kilon.agentvscreen.core.Control.epoch
-                val (res, replayed) = server.runFor(r, argv, session, reqId, onStep)
+                val canWrap = McpProtocol.clientSupportsTasks(m)
+                var wrapped: JSONObject? = null
+                val (res, replayed) = server.runFor(r, argv, session, reqId, onStep, onInitialResult = if (canWrap) {
+                    { first -> wrapped = McpTasks.maybeWrap(server, r, argv, session, first, epoch, false, generation) }
+                } else null)
                 onAfterSend?.invoke(res.afterSend)
-                if (McpProtocol.clientSupportsTasks(m)) {
-                    McpTasks.maybeWrap(server, r, argv, session, res, epoch, replayed, generation)?.let { taskWrap ->
-                        return McpProtocol.jsonRpcResult(id, taskWrap)
-                    }
-                }
+                if (canWrap && replayed) wrapped = McpTasks.maybeWrap(server, r, argv, session, res, epoch, true, generation)
+                wrapped?.let { return McpProtocol.jsonRpcResult(id, it) }
                 val tr = Mcp.toolResult(server, res, replayed, session).put("resultType", "complete")
                 McpProtocol.jsonRpcResult(id, tr)
             }

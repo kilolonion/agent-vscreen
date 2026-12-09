@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="probe_name">Gesture probe</string>
+    <string name="reset">Reset</string>
+    <string name="trace_freeze">Freeze readout</string>
+    <string name="config">System hold %1$d ms · touch slop %2$d px</string>
+    <string name="press_target">Touch and hold area</string>
+    <string name="overview">Overview</string>
+    <string name="suggestions">Recommendations</string>
+    <string name="shown_overview">Visible page: Overview (A)</string>
+    <string name="shown_suggestions">Visible page: Recommendations (B)</string>
+    <string name="counts">Short click %1$d · Long click %2$d · Tab switches %3$d</string>
+    <string name="scroll_list">Inertial list</string>
+    <string name="row">List row %1$d</string>
+    <string name="scroll_fling">fling</string>
+    <string name="scroll_touch">drag</string>
+    <string name="scroll_idle">idle</string>
+    <string name="scrolled">%1$d · List %2$s · first row %3$d</string>
+    <string name="log_hint">Touch trace: last 32 entries, newest first</string>
+    <string name="click_callback">short click</string>
+    <string name="hold_callback">long click</string>
+    <string name="tab_callback">%1$d · Tab click: %2$s · %3$s</string>
+    <string name="unchanged">selection unchanged</string>
+    <string name="switched">selection changed</string>
+    <string name="reset_callback">probe reset</string>
+    <string name="callback">%1$d · Callback: %2$s</string>
+    <string name="other">Other area</string>
+    <string name="raw_event">%1$s · %9$s\ndown %2$d · event %3$d · age %4$d ms · id %5$d/%6$d · (%7$.1f, %8$.1f)</string>
+    <string name="sequence_summary">%1$d ms · max %2$.1f px (x %3$.1f / y %4$.1f) · MOVE %5$d, historical %6$d</string>
+</resources>

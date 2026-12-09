@@ -1,13 +1,17 @@
 package com.kilon.agentvscreen.cmd
 
+import com.kilon.agentvscreen.core.Clock
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class RunBookTest {
-    private class H(override val run: RunBook.Run) : RunBook.Handle
+    private class H(override val run: RunBook.Run) : RunBook.Handle {
+        override val retention = RunBook.Retention(run, RunBook.Policy.HISTORY)
+    }
+    private fun withTime(test: () -> Unit) = Clock.withSourcesForTest({ 100L }, { 10_000L }, test)
 
-    @Test fun stateFollowsTheRunWithoutClaimingAnEffect() {
+    @Test fun stateFollowsTheRunWithoutClaimingAnEffect() = withTime {
         val run = RunBook.Run("t", "t", "s", "act", false)
         assertEquals("queued", run.json().getString("state"))
         run.begin(); assertEquals("running", run.json().getString("state"))
@@ -15,7 +19,7 @@ class RunBookTest {
         assertFalse(run.json().has("effect"))
     }
 
-    @Test fun pendingConfirmationAndAsyncStartAreNotTerminal() {
+    @Test fun pendingConfirmationAndAsyncStartAreNotTerminal() = withTime {
         val r = RunBook.Run("t", "t", "s", "act", false)
         r.begin(); r.finish("CONFIRM_PENDING", false, null)
         assertEquals("waiting_phone", r.json().getString("state"))
@@ -28,23 +32,29 @@ class RunBookTest {
         assertEquals("cancelled", t.json().getString("state"))
     }
 
-    @Test fun aliasesAreIsolatedAndListedOnlyOnceWithoutPayload() {
-        val a = RunBook.Space<H>(); val b = RunBook.Space<H>()
+    @Test fun aliasesAreIsolatedAndListedOnlyOnceWithoutPayload() = withTime {
+        val a = RunBook.Space<H>(RunBook.Policy.HISTORY); val b = RunBook.Space<H>(RunBook.Policy.HISTORY)
         val r = RunBook.Run("agent", "grant-a", "session#1", "act", false); val s = RunBook.Run("agent", "grant-b", "session#2", "ask", true)
         try {
-            a["same"] = H(r); b["same"] = H(s); b["alias"] = H(r)
+            a.admit("same") { H(r) }; b.admit("same") { H(s) }; b.admit("alias") { H(r) }
             assertSame(r, a["same"]!!.run); assertSame(s, b["same"]!!.run)
             assertEquals(listOf(r), RunBook.list("agent", "grant-a", "session#1"))
             assertTrue(RunBook.list("agent", "grant-b", "session#1").isEmpty())
             assertTrue(RunBook.list("other", "grant-a", "session#1").isEmpty())
             assertFalse(r.json().has("owner")); assertFalse(r.json().has("session"))
-            a.removeIf { it.run === r }; assertEquals(0, a.size); assertEquals(2, b.size)
+            a.clearForTests(); assertEquals(0, a.values.size); assertEquals(2, b.values.size)
             assertEquals(listOf(r), RunBook.list("agent", "grant-a", "session#1"))
-        } finally { a.clear(); b.clear() }
+        } finally { a.clearForTests(); b.clearForTests() }
     }
 
-    @Test fun ordinaryReceiptsStayBounded() {
-        repeat(70) { RunBook.remember(RunBook.Run("bounded", "bounded", "b", "act", false)) }
+    @Test fun ordinaryReceiptsStayBounded() = withTime {
+        repeat(70) {
+            val run = RunBook.Run("bounded", "bounded", "b", "act", false)
+            val retention = RunBook.Retention(run, RunBook.Policy.HISTORY)
+            RunBook.remember(run, retention)
+            run.finish("OK", true, null)
+            retention.complete()
+        }
         assertEquals(64, RunBook.list("bounded", "bounded", "b", 100).size)
     }
 }

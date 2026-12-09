@@ -105,6 +105,12 @@ class VScreenOffloadHandler(internal val context: Context) : NativeOffloadHandle
             ?: (tr(S.vscreen_offload_handler_there_is_no_command_called, cmd) + "\n\n" + CommandSpec.quickHelp())
     }
 
+    /** Async workers pass an explicit detached caller; install the context only at the command boundary. */
+    internal fun handleAs(request: NativeOffloadRequest, caller: Call): NativeOffloadResult = Call.with(caller) {
+        caller.deferredCheck?.invoke()?.let { return@with err(it, it) }
+        handle(request)
+    }
+
     /** Nothing a command does may take the app down: any throwable becomes an error result. Every call is audited. */
     override fun handle(request: NativeOffloadRequest): NativeOffloadResult {
         val t0 = android.os.SystemClock.elapsedRealtime()
@@ -163,7 +169,7 @@ class VScreenOffloadHandler(internal val context: Context) : NativeOffloadHandle
             val args = VScreenOptions.args(sub, rest)
             allowed(spec, spec.scopeFor(args))
             com.kilon.agentvscreen.host.Risk.check(context, Call.current(), spec, args)
-            if (spec.long && args.hasFlag("async")) return attachResumed(Tasks.start(this, sid, sub, argv.filter { it != "--async" }))
+            if (spec.long && args.hasFlag("async")) return attachResumed(Tasks.start(this, sid, sub, argv.filter { it != "--async" }, Call.current()))
             queued(spec, sid) {
                 BackgroundOperation.refreshStatus()
                 if (sub == "look") BackgroundOperation.requireNotParked(sid)

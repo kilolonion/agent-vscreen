@@ -372,7 +372,7 @@ class ApiServer(private val ctx: Context) {
 
     private val stopGeneration = AtomicInteger()
     internal val continuationGeneration: Int get() = stopGeneration.get()
-    internal fun discardRunHandles() = synchronized(flights) { flights.clear() }
+    internal fun discardRunHandles() = flights.retire()
 
     fun stop(stopGate: Boolean = true) {
         stopGeneration.incrementAndGet()
@@ -712,11 +712,10 @@ class ApiServer(private val ctx: Context) {
                     else r.admit(HttpAdmission.Lane.NORMAL) ?: Resp.text(cliScript())
                 }
                 else r.admit(HttpAdmission.Lane.CONTROL) ?: run {
-                    val hot = com.kilon.agentvscreen.host.ThermalGuard.locked
-                    val items = com.kilon.agentvscreen.host.Readiness.now(ctx)
-                    Resp.json(JSONObject().put("ok", true)
-                        .put("ready", !hot && com.kilon.agentvscreen.host.Readiness.ready(items))
-                        .put("blocking", JSONArray(items.filter { it.blocking }.map { it.code } + if (hot) listOf("thermal_stop") else emptyList())))
+                    val ready = com.kilon.agentvscreen.host.Readiness.passive(ctx)
+                    // Credential proof for the phone checklist, without counting this as agent activity.
+                    com.kilon.agentvscreen.host.Readiness.noteAuthenticatedCheck(auth.token)
+                    Resp.json(ready.json())
                 }
             }
             return withProof(auth, result)
@@ -891,12 +890,13 @@ class ApiServer(private val ctx: Context) {
     }
 
     /** A command in flight or just finished, by request id: a retry of the same request gets the same result, not a second run. */
-    private class Flight(val call: Call, val at: Long, override val run: RunBook.Run) : RunBook.Handle {
+    private class Flight(val call: Call, override val run: RunBook.Run, val indexed: Boolean, now: () -> Long) : RunBook.Handle {
+        override val retention = RunBook.Retention(run, if (indexed) RunBook.Policy.FLIGHT else RunBook.Policy.HISTORY, now = now)
         val done = CountDownLatch(1)
         @Volatile var res: NativeOffloadResult? = null
         val waiters = AtomicInteger(0)
     }
-    private val flights = RunBook.Space<Flight>()
+    private val flights = RunBook.Space<Flight>(RunBook.Policy.FLIGHT)
     @Volatile internal var idemClockMs: () -> Long = Clock::monoMs
     @Volatile internal var idemMax: Int = IDEM_MAX
     @Volatile internal var execOverride: ((List<String>, String) -> NativeOffloadResult)? = null
@@ -958,13 +958,16 @@ class ApiServer(private val ctx: Context) {
      * Run a command for the caller of [r]: with its identity ([Call]: token, scope, peer), cancelled when the caller
      * goes away, and at most once per request id. Returns the result and whether it was a replay of an earlier run.
      */
-    fun runFor(
+    internal class ContinuationExecution(val run: RunBook.Run, val epoch: Long, val check: (Call) -> String?)
+
+    internal fun runFor(
         r: Req,
         argv: List<String>,
         session: String,
         requestId: String?,
         onStep: ((String) -> Unit)? = null,
-        onCallCreated: ((Call) -> Unit)? = null,
+        continuation: ContinuationExecution? = null,
+        onInitialResult: ((NativeOffloadResult) -> Unit)? = null,
     ): Pair<NativeOffloadResult, Boolean> {
         val auth = r.auth ?: return NativeOffloadResult(1, "", "BAD_TOKEN") to false
         if (com.kilon.agentvscreen.host.ThermalGuard.locked) return NativeOffloadResult(1, tr(S.api_server_thermal_stop) + com.kilon.agentvscreen.host.ThermalGuard.reason(), "THERMAL_STOP", data = com.kilon.agentvscreen.host.ThermalGuard.thermalErrorData()) to false
@@ -988,42 +991,39 @@ class ApiServer(private val ctx: Context) {
             .let { s -> if (r.viaPublic && r.publicScope != "operate") s.intersect(setOf("look")) else s } else t.scopes
         val call = Call(session, t.id, t.name, scopes, r.peerName, requestId, com.kilon.agentvscreen.I18n.code, t.trustUntil.takeIf { t.trusted } ?: 0L, via, source,
             srcAddr = if (r.viaPublic) r.headers["x-avs-public-src"]?.trim()?.take(64)?.takeIf { it.isNotEmpty() } else null)
-        call.runOwner = r.publicGrantId ?: t.id
-        call.runReceipt = RunBook.Run(t.id, call.runOwner, session, argv.firstOrNull()?.takeIf { com.kilon.agentvscreen.cmd.CommandSpec.of(it) != null || it in com.kilon.agentvscreen.cmd.CommandSpec.TRANSPORT_WORDS } ?: "unknown",
+        call.runOwner = r.publicGrantId?.takeIf { it.isNotBlank() } ?: t.id
+        val receipt = continuation?.run ?: RunBook.Run(t.id, call.runOwner, session,
+            argv.firstOrNull()?.takeIf { com.kilon.agentvscreen.cmd.CommandSpec.of(it) != null || it in com.kilon.agentvscreen.cmd.CommandSpec.TRANSPORT_WORDS } ?: "unknown",
             com.kilon.agentvscreen.cmd.CommandSpec.isPassiveReadOnly(argv))
-        call.progress = onStep
-        onCallCreated?.invoke(call)
-        val key = requestId?.let { "${if (deferred == null) "caller" else "continuation"}:${call.runOwner}:${t.id}:$it" }
-        var mine: Flight? = null
-        if (key != null) {
-            val other = synchronized(flights) {
-                val now = idemClockMs()
-                flights.removeIf { it.res != null && now - it.at > IDEM_MS }
-                // Look up the caller's key FIRST so an in-TTL retry of the oldest entry is never evicted.
-                flights[key] ?: run {
-                    val limit = idemMax.coerceAtLeast(1)
-                    while (flights.size >= limit) {
-                        val finishedKey = flights.firstKey { it.res != null } ?: break
-                        flights.remove(finishedKey)
-                    }
-                    mine = Flight(call, now, requireNotNull(call.runReceipt)).also { flights[key] = it }
-                    null
-                }
-            }
-            if (other != null) {
-                // The same request again (the caller's connection broke and it retried): wait for the first run.
-                // A retry can name a long-running request even if its new argv says "status".
-                // Charge the original session before joining the latch or returning a potentially large replay.
-                val allowed = if (other.done.count == 0L) r.allowLargeResult() else r.allowWait(other.call.session)
-                if (!allowed) return NativeOffloadResult(1, "Retry the same request shortly.", "SERVER_BUSY") to false
-                other.waiters.incrementAndGet()
-                val watch = watchDisconnect(r, other)
-                try { other.done.await(15, TimeUnit.MINUTES) } finally { watch.interrupt() }
-                return (other.res ?: NativeOffloadResult(1, "", "CANCELLED")) to true
-            }
+        call.runReceipt = receipt
+        if (continuation != null) {
+            call.epoch = continuation.epoch
+            call.deferredCheck = { continuation.check(call) }
         }
-        val flight = mine ?: Flight(call, idemClockMs(), requireNotNull(call.runReceipt))
-        if (key == null) RunBook.remember(flight.run)
+        call.progress = onStep
+        val key = requestId?.let { "${if (deferred == null) "caller" else "continuation"}:${call.runOwner}:${t.id}:$it" }
+        val flight = if (key == null) {
+            Flight(call, receipt, false, Clock::monoMs).also { RunBook.remember(receipt, it.retention) }
+        } else {
+            val admission = flights.admit(key, idemMax) { Flight(call, receipt, true, idemClockMs) }
+            val admitted = admission.handle ?: return NativeOffloadResult(1,
+                tr(S.api_server_too_many_connections_at_once, idemMax), "SERVER_BUSY") to false
+            if (admission.existing) {
+                // Retrying an existing request joins its original session only after transport admission.
+                val allowed = if (admitted.done.count == 0L) r.allowLargeResult() else r.allowWait(admitted.call.session)
+                if (!allowed) return NativeOffloadResult(1, "Retry the same request shortly.", "SERVER_BUSY") to false
+                admitted.waiters.incrementAndGet()
+                val watch = watchDisconnect(r, admitted)
+                try { admitted.done.await(15, TimeUnit.MINUTES) } finally { watch.interrupt() }
+                return (admitted.res ?: NativeOffloadResult(1, "", "CANCELLED")) to true
+            }
+            admitted
+        }
+        call.captureAsyncAuthority = {
+            val authority = deferred ?: DeferredCaller(r)
+            val recheck: () -> Boolean = { authority.liveToken() != null }
+            recheck
+        }
         flight.waiters.incrementAndGet()
         val watch = watchDisconnect(r, flight)
         try {
@@ -1032,12 +1032,23 @@ class ApiServer(private val ctx: Context) {
             flight.run.finish(raw.codeOrDefault, raw.exitCode == 0, raw.data)
             val res = raw.also { it.runReceipt = flight.run }
             flight.res = res
+            // Bind any approved-tail alias while the origin still holds the run, even at capacity.
+            onInitialResult?.invoke(res)
             return res to false
         } catch (t: Throwable) {
-            flight.run.finish("INTERNAL_ERROR", false, null)
-            flight.res = NativeOffloadResult(1, "INTERNAL_ERROR", "INTERNAL_ERROR")
+            if (flight.res == null) {
+                flight.run.finish("INTERNAL_ERROR", false, null)
+                flight.res = NativeOffloadResult(1, "INTERNAL_ERROR", "INTERNAL_ERROR")
+            }
             throw t
-        } finally { flight.done.countDown(); watch.interrupt() }
+        } finally {
+            call.captureAsyncAuthority = null
+            call.deferredCheck = null
+            call.progress = null
+            flight.done.countDown()
+            flight.retention.complete()
+            watch.interrupt()
+        }
     }
 
     /**
@@ -1051,8 +1062,7 @@ class ApiServer(private val ctx: Context) {
         val left = f.waiters.decrementAndGet()
         if (f.call.requestId != null) { try { Thread.sleep(GRACE_MS) } catch (e: InterruptedException) { return@Thread } }
         if ((f.call.requestId == null || f.waiters.get() <= 0) && left <= 0 && f.res == null && f.done.count != 0L) {
-            f.call.cancelled = true
-            AppLogger.info(TAG, "caller went away: cancelling ${f.call.session}")
+            if (f.retention.cancel()) AppLogger.info(TAG, "caller went away: cancelling ${f.call.session}")
         }
     }, "vscreen-http-watch").apply { isDaemon = true; start() }
 
@@ -1197,8 +1207,8 @@ class ApiServer(private val ctx: Context) {
         const val MAX_FAILS = HttpCore.MAX_FAILS
         const val LOCK_MS = HttpCore.LOCK_MS
         const val GRACE_MS = 3_000L
-        const val IDEM_MS = 10 * 60_000L
-        const val IDEM_MAX = 200
+        const val IDEM_MS = RunBook.FLIGHT_TTL_MS
+        const val IDEM_MAX = RunBook.FLIGHT_LIMIT
 
         /** What a signed request signs. K = sha256hex(token secret). Pure. */
         fun signature(key: String, time: String, nonce: String, method: String, target: String, body: ByteArray): String =
