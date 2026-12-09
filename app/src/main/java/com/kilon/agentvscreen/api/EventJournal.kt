@@ -35,7 +35,8 @@ internal class EventJournal(
     private var records = 0
     private var broken = false
 
-    fun open(now: Long, replayAgeMs: Long) {
+    /** [seqFloor]: after a reset, new events continue numbering above what the quarantined store had used. */
+    fun open(now: Long, replayAgeMs: Long, seqFloor: Long = 0L) {
         if (dir.mkdir()) syncDirectory(requireNotNull(dir.parentFile))
         require(dir.isDirectory)
         if (checkpoint.exists()) {
@@ -50,6 +51,7 @@ internal class EventJournal(
             if (wal.exists()) throw IOException("events_checkpoint_missing")
             if (!staging.exists() && legacy.exists()) replaceName(legacy, staging)
             if (staging.exists()) state.readSnapshot(JSONObject(staging.readText()))
+            else if (seqFloor > 0L) state.seedSeq(seqFloor)
         }
         state.prepareRestart(now, replayAgeMs)
         // Persist restart conversion before accepting new posts/acks; redo remains safe after any interrupted rename.
@@ -194,6 +196,35 @@ internal class EventJournal(
     }
 
     companion object {
+        internal const val QUARANTINE = "events-quarantine"
+        internal const val QUARANTINE_KEEP = 3
+        private val SEQ = Regex("""\\?"seq\\?":(\d+)""")
+
+        /**
+         * Moves every events.* entry of [dir] into events-quarantine/<now>/ so a fresh store can start, keeping at most
+         * [QUARANTINE_KEEP] such folders. Returns the highest event number the moved files mention (best effort), so new
+         * events keep growing past numbers a caller may already have seen.
+         */
+        internal fun quarantine(dir: File, now: Long): Long {
+            val moved = dir.listFiles { f -> f.name.startsWith("events.") }.orEmpty()
+            var floor = 0L
+            for (f in moved) if (f.isFile && f.length() <= HARD_LIMIT_BYTES * 2) {
+                runCatching { SEQ.findAll(f.readText(Charsets.UTF_8)).forEach { m -> m.groupValues[1].toLongOrNull()?.let { floor = maxOf(floor, it) } } }
+            }
+            val root = File(dir, QUARANTINE)
+            if (!root.isDirectory && !root.mkdirs()) throw IOException("events_quarantine_unavailable")
+            var target = File(root, now.toString())
+            var n = 1
+            while (target.exists()) target = File(root, "$now-${n++}")
+            if (!target.mkdir()) throw IOException("events_quarantine_unavailable")
+            for (f in moved) Files.move(f.toPath(), File(target, f.name).toPath(), StandardCopyOption.ATOMIC_MOVE)
+            FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) }
+            root.listFiles { f -> f.isDirectory }.orEmpty()
+                .sortedWith(compareByDescending<File> { it.name.substringBefore('-').toLongOrNull() ?: 0L }.thenByDescending { it.name })
+                .drop(QUARANTINE_KEEP).forEach { it.deleteRecursively() }
+            return floor
+        }
+
         private const val COMPACT_RECORDS = 128
         private const val SOFT_LIMIT_BYTES = 256 * 1024L
         private const val HARD_LIMIT_BYTES = 4 * 1024 * 1024L
