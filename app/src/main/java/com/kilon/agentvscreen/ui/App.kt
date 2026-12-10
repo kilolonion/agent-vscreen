@@ -140,6 +140,7 @@ sealed interface Route : NavKey {
     @Serializable data object FloatingWindow : Route
     @Serializable data object Thermal : Route
     @Serializable data object Tokens : Route
+    @Serializable data object ConnectionStatus : Route
     @Serializable data object Rules : Route
     @Serializable data object Schedules : Route
     @Serializable data object Lessons : Route
@@ -281,6 +282,7 @@ fun AppRoot(host: AppHost, firstPage: Route?, snack: SnackbarHostState, firstTab
                 entry<Route.NewAgent>(swipeDismiss = swipe) { NewAgentPage() }
                 entry<Route.Agent>(swipeDismiss = swipe) { r -> AgentPage(r.id) }
                 entry<Route.Tokens>(swipeDismiss = swipe) { TokensPage() }
+                entry<Route.ConnectionStatus>(swipeDismiss = swipe) { ConnectionStatusPage() }
                 entry<Route.Rules>(swipeDismiss = swipe) { RulesPage() }
                 entry<Route.Schedules>(swipeDismiss = swipe) { SchedulesPage() }
                 entry<Route.Lessons>(swipeDismiss = swipe) { LessonsPage() }
@@ -578,6 +580,11 @@ fun MiuixLazyPage(
     back: Boolean = true,
     bottom: Dp = 0.dp,
     actions: @Composable RowScope.() -> Unit = {},
+    /**
+     * 2.0.4-beta3 (rainbow: the records page's agent picker floated above its title): a control that belongs to the
+     * title, such as a filter. It sits at the end of the large title's line and moves into the bar once that folds.
+     */
+    titleEnd: (@Composable () -> Unit)? = null,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     val nav = LocalNav.current
@@ -591,10 +598,12 @@ fun MiuixLazyPage(
         topBar = {
             Box(if (blurNow && backdrop != null) Modifier.textureBlur(backdrop = backdrop, shape = RectangleShape, blurRadius = 25f,
                 colors = BlurDefaults.blurColors(blendColors = listOf(BlendColorEntry(color = surface.copy(0.8f))))) else Modifier) {
-                TopAppBar(title = title, scrollBehavior = bar, color = if (blurNow) Color.Transparent else surface,
-                    navigationIcon = {
-                        if (back) IconButton(onClick = { nav.back() }, modifier = Modifier.padding(start = 16.dp)) { Icon(MiuixIcons.Back, tr(S.app_back)) }
-                    }, actions = actions)
+                val navigation: @Composable () -> Unit = {
+                    if (back) IconButton(onClick = { nav.back() }, modifier = Modifier.padding(start = 16.dp)) { Icon(MiuixIcons.Back, tr(S.app_back)) }
+                }
+                val barColor = if (blurNow) Color.Transparent else surface
+                if (titleEnd != null) TaskTitleBar(title, "", bar, barColor, navigation, actions, titleEnd)
+                else TopAppBar(title = title, scrollBehavior = bar, color = barColor, navigationIcon = navigation, actions = actions)
             }
         },
     ) { pad ->
@@ -680,6 +689,7 @@ internal fun TaskTitleBar(
     color: Color,
     navigation: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
+    titleEnd: (@Composable () -> Unit)? = null,
 ) {
     val state = scrollBehavior.state
     val collapsed by remember(state) { androidx.compose.runtime.derivedStateOf { state.collapsedFraction >= 0.5f } }
@@ -694,6 +704,7 @@ internal fun TaskTitleBar(
                     fontSize = styles.title3.fontSize, color = colors.onSurface, fontWeight = FontWeight.Medium)
             }
             Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+            if (titleEnd != null && collapsed) Box(Modifier.padding(end = Edge.text)) { titleEnd() }
         }
         // Keep the large slot measured while collapsed so it can expand again. Only the active title animates.
         Column(Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
@@ -707,14 +718,17 @@ internal fun TaskTitleBar(
         }.padding(horizontal = TopAppBarDefaults.TitlePadding).padding(bottom =
             if (subtitle.isEmpty()) TopAppBarDefaults.LargeTitleBottomPadding else TopAppBarDefaults.SubtitleBottomPadding)) {
             // Keep the same line height when hidden; empty "" drops CJK fallback font metrics and shrinks heightOffsetLimit.
-            Text(
-                title,
-                modifier = if (collapsed) Modifier.clearAndSetSemantics {} else Modifier.scrollIfLong(),
-                color = if (collapsed) Color.Transparent else colors.onSurface,
-                fontSize = styles.title1.fontSize,
-                maxLines = 1,
-                softWrap = false,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    modifier = Modifier.weight(1f).then(if (collapsed) Modifier.clearAndSetSemantics {} else Modifier.scrollIfLong()),
+                    color = if (collapsed) Color.Transparent else colors.onSurface,
+                    fontSize = styles.title1.fontSize,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                if (titleEnd != null && !collapsed) Box(Modifier.padding(start = 12.dp)) { titleEnd() }
+            }
             if (subtitle.isNotEmpty()) Text(subtitle, color = colors.onSurfaceVariantSummary, style = styles.body2)
         }
     }

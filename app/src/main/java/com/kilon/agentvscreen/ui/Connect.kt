@@ -113,37 +113,10 @@ fun ConnectPage(tab: Boolean = false, bottom: androidx.compose.ui.unit.Dp = 0.dp
     var editPort by remember { mutableStateOf(false) }
     var refreshed by remember { mutableIntStateOf(0) }
     var portShown by remember { mutableIntStateOf(ApiConfig.port) }
-    var connectionHelp by remember { mutableStateOf<Readiness.Next?>(null) }
-    var steps by remember { mutableStateOf(emptyList<Readiness.Step>()) }
-    val displayChanges = remember {
-        BackgroundOperation.state.map { Triple(it.displayId, it.privilege, it.userStopped) }.distinctUntilChanged()
-    }
-    ObserveUiUpdates(ctx, refreshed, sources = listOf(HostService.alive, ServiceControl.state,
-        Privileged.snapshot, RootBackend.phaseFlow, displayChanges, Tokens.list, Readiness.pairingChanges)) {
-        steps = withContext(Dispatchers.IO) { Readiness.connectionSteps(ctx) }
-    }
+    val steps = rememberConnectionSteps(refreshed)
     MiuixLazyPage(tr(S.app_connect), back = !tab, bottom = bottom) {
-        item(key = "connection-status") {
-            Group(tr(S.connection_status_title)) {
-                if (steps.isEmpty()) BasicComponent(title = tr(S.public_access_checking))
-                steps.forEach { step ->
-                    val next = step.next
-                    if (next == null) BasicComponent(title = tr(step.title), summary = tr(step.status))
-                    else ArrowPreference(title = tr(step.title), summary = tr(step.status), onClick = {
-                        when (next) {
-                            Readiness.Next.SERVICE -> nav.tab(0)
-                            Readiness.Next.THERMAL -> nav.go(Route.Thermal)
-                            Readiness.Next.PORT -> editPort = true
-                            Readiness.Next.ADD_AGENT -> nav.go(Route.NewAgent)
-                            Readiness.Next.PAIRING -> nav.go(Route.Tokens)
-                            Readiness.Next.PRIVILEGE -> nav.go(Route.Setup)
-                            Readiness.Next.SCREEN_HELP, Readiness.Next.PORT_HELP -> connectionHelp = next
-                        }
-                    }, endActions = { Value(tr(next.label)) })
-                }
-                ArrowPreference(title = tr(S.connection_status_recheck), onClick = { refreshed++ })
-            }
-        }
+        // 2.0.4-beta3 (rainbow: the checks pushed the connected agents down): one row, plus only what needs the user.
+        item(key = "connection-status") { ConnectionSummary(steps) { editPort = true } }
         // 2.0.0-beta11 (rainbow: left the wizard while the agent was still connecting; nothing showed here). A cloud agent
         // exists only once its pairing is approved, so a pairing still waiting is listed here, above the connected ones.
         if (pairings.isNotEmpty()) item(key = "pairing") {
@@ -226,15 +199,6 @@ fun ConnectPage(tab: Boolean = false, bottom: androidx.compose.ui.unit.Dp = 0.dp
         } }
     }
     if (editPort) PortDialog(onDone = { editPort = false; portShown = ApiConfig.port; refreshed++ })
-    connectionHelp?.let { help ->
-        GlassDialog(
-            onDismissRequest = { connectionHelp = null },
-            title = { DialogTitle(tr(help.label)) },
-            text = { Text(tr(if (help == Readiness.Next.PORT_HELP) S.connection_status_port_help else S.connection_status_screen_help)) },
-            confirmButton = { LinkButton(onClick = { connectionHelp = null }) { Text(tr(S.connect_done)) } },
-            dismissButton = {},
-        )
-    }
 }
 
 internal fun levelLabel(level: String): String = com.kilon.agentvscreen.api.Policy.levelTitle(level)
@@ -974,7 +938,9 @@ private fun AgentCard(id: String, l: AgentLedger.Snapshot, edit: () -> Unit) {
             }
             Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // 2.0.4-beta3: an agent that never connected shows no progress chips ("○ 已连接" read as connected);
+        // its subtitle already says it has not connected.
+        if (k != Kept.NONE) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             // 1.4.0-beta10 (rainbow: "自己再用" meant nothing and never lit): two facts the user can check, connected and
             // the note saved. Whether it later came back on its own is said in words on the agent's page, with when.
             listOf(Kept.CONNECTED to tr(S.connect_connected_3), Kept.SAVED to tr(S.connect_ability_note_saved)).forEach { (step, label) ->
@@ -1179,7 +1145,7 @@ private const val ONE_TIME_CHOICE = 4
  * connect message again.
  */
 @Composable
-private fun PortDialog(onDone: () -> Unit) {
+internal fun PortDialog(onDone: () -> Unit) {
     val ctx = LocalContext.current
     var text by remember { mutableStateOf(ApiConfig.port.toString()) }
     val wanted = text.toIntOrNull()

@@ -85,7 +85,28 @@ private fun iconBitmap(d: android.graphics.drawable.Drawable): android.graphics.
 
 /** What the user reads as the task's name: the agent's own title, else what happened where. */
 internal fun taskTitle(t: TaskLog.Card, app: String?): String = t.title
-    ?: if (app != null) tr(S.tasks_in, app, t.commands, steps(t.commands)) else tr(S.tasks_steps_done, t.commands, steps(t.commands))
+    ?: if (app != null) withNameSpacing(app) { tr(S.tasks_in, it, t.commands, steps(t.commands)) }
+    else tr(S.tasks_steps_done, t.commands, steps(t.commands))
+
+/**
+ * 2.0.4-beta3: "在Chrome里" -> "在 Chrome 里". A space only where the inserted [name] begins or ends with a Latin letter
+ * or digit and touches CJK text of the template; the name itself ("QQ音乐") is never changed.
+ */
+internal fun withNameSpacing(name: String, format: (String) -> String): String {
+    val open = '\u0001'; val close = '\u0002'
+    val raw = format("$open$name$close")
+    fun latin(c: Char?) = c != null && c.code < 128 && c.isLetterOrDigit()
+    fun cjk(c: Char?) = c != null && (c in '\u3040'..'\u30ff' || c in '\u4e00'..'\u9fff')
+    val sb = StringBuilder()
+    raw.forEachIndexed { i, c ->
+        when (c) {
+            open -> if (cjk(raw.getOrNull(i - 1)) && latin(name.firstOrNull())) sb.append(' ')
+            close -> if (latin(name.lastOrNull()) && cjk(raw.getOrNull(i + 1))) sb.append(' ')
+            else -> sb.append(c)
+        }
+    }
+    return sb.toString()
+}
 
 /** How it ended, and whether that is good news. */
 internal fun taskOutcome(t: TaskLog.Card): Pair<String, Boolean> = when {

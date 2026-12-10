@@ -329,7 +329,7 @@ cli_connect_thermal	cli	温控已暂停服务。请在手机上查看温控状�
 cli_connect_unavailable	cli	服务器已响应，但无法确认授权或就绪状态。	The server responded, but authorization and readiness could not be confirmed.	サーバーから応答がありましたが、認証と準備状況は未確認です。
 cli_connect_unreachable	cli	无法连接手机，未检查授权。请检查服务、地址和端口。	The phone could not be reached. Authorization was not checked; check the service, address, and port.	端末に接続できず、認証は未確認です。サービス、アドレス、ポートを確認してください。
 cli_connect_unsigned	cli	服务器已接受令牌，但未验证响应签名。	The server accepted the token, but the response was not verified by signature.	サーバーはトークンを受理しましたが、応答署名は確認していません。
-cli_connect_user_stopped	cli	用户已暂停代理。请在手机上检查代理状态。	The user stopped the agent. Check its status on the phone.	ユーザーがエージェントを停止しました。端末で状態を確認してください。
+cli_connect_user_stopped	cli	agent 已被用户停止，请在手机上查看。	The user stopped the agent. Check it on the phone.	ユーザーがエージェントを停止しました。端末で確認してください。
 cli_connect_verification_no_write	cli	严格安装验证未通过，未替换现有文件。	Strict installation verification failed. Existing files were not replaced.	厳密なインストールの確認に失敗しました。既存ファイルは置き換えていません。
 cloudflared_a_waf_bot_protection_or	ui	这个域名上的 WAF、机器人防护或 Access 规则拦下了访问。为这个子域名关闭“机器人对抗模式”等防护，或单独放行。	A WAF, bot protection or Access rule on this hostname blocked it. Turn off Bot Fight Mode and similar protection for this subdomain, or allow it.	このホスト名の WAF、ボット対策、Access ルールにブロックされました。このサブドメインの Bot Fight Mode などの保護をオフにするか、許可してください。
 cloudflared_built_in_cloudflare_component_missing	ui	内置 Cloudflare 组件缺失（{0}）	Built-in Cloudflare component missing ({0})	内蔵 Cloudflare コンポーネントがありません（{0}）
@@ -629,49 +629,50 @@ connect_watch	ui	监视「{0}」	Watch "{0}"	「{0}」を監視
 connect_where_the_agent_runs	ui	运行位置	Where the agent runs	エージェントの動作場所
 connect_wider	ui	已放宽：{0}	Wider: {0}	拡大：{0}
 connect_will_use	ui	将使用 {0}	Will use {0}	{0}を使用します
-connection_status_add_agent	ui	接入代理	Connect an agent	エージェントを接続
-connection_status_agent_stopped	ui	用户已暂停代理；未检查副屏。	The user stopped the agent; the screen was not checked.	ユーザーがエージェントを停止したため、画面は未確認です。
-connection_status_app	ui	应用安装	App installation	アプリのインストール
-connection_status_auth_seen	ui	至少一个本机或 Tailscale 代理曾授权成功；不代表当前设备已连接。	At least one local or Tailscale agent has been authorized; this does not confirm a current connection.	少なくとも 1 件の端末内または Tailscale エージェントで認証に成功しました。現在の接続を示すものではありません。
-connection_status_code_pending	ui	已生成接入码，尚未兑换。	A setup code was issued but has not been exchanged.	接続コードは発行済みですが、まだ引き換えられていません。
-connection_status_frame_seen	ui	现有副屏已提供帧；未读取内容。	The existing background screen produced a frame; its contents were not read.	既存のバックグラウンド画面でフレームを確認しました。内容は読み取っていません。
-connection_status_installed	ui	此手机已安装 Agent-VScreen。	Agent-VScreen is installed on this phone.	この端末に Agent-VScreen がインストールされています。
+connection_status_add_agent	ui	接入 agent	Connect an agent	エージェントを接続
+connection_status_agent_stopped	ui	已手动停止	Stopped by you	手動で停止中
+connection_status_auth_seen	ui	已验证	Verified	確認済み
+connection_status_code_pending	ui	接入码未使用	Setup code unused	接続コード未使用
+connection_status_frame_seen	ui	画面正常	Showing frames	表示中
 connection_status_line	ui	{0}：{1}	{0}: {1}	{0}：{1}
-connection_status_local_listener	ui	已记录本机监听；未测试端口可达性。	A local listener is registered; reachability has not been tested.	端末内の待ち受けは登録されています。接続できるかどうかは未確認です。
-connection_status_no_display	ui	当前未打开副屏；本检查不会打开副屏。	The background screen is not open; this check does not open it.	バックグラウンド画面は開いていません。この確認では開きません。
-connection_status_no_frame	ui	现有副屏暂无可确认的帧；未读取内容。	No frame could be confirmed for the existing background screen; its contents were not read.	既存のバックグラウンド画面でフレームを確認できません。内容は読み取っていません。
-connection_status_not_listening	ui	本机监听器尚未启动。	The local listener has not started.	端末内の待ち受けはまだ起動していません。
-connection_status_not_paired	ui	尚未配置本机或 Tailscale 代理。	No local or Tailscale agent has been configured.	端末内または Tailscale のエージェントが設定されていません。
-connection_status_not_running	ui	服务尚未启动。	The service has not started.	サービスはまだ起動していません。
-connection_status_off	ui	服务已关闭。	The service is turned off.	サービスはオフです。
+connection_status_local_listener	ui	监听中	Listening	待ち受け中
+connection_status_no_display	ui	未打开，按需开启	Closed, opens on demand	閉じています（必要時に開く）
+connection_status_no_frame	ui	暂无画面	No frame yet	画面なし
+connection_status_not_checked	ui	未检查	Not checked	未確認
+connection_status_not_listening	ui	未监听	Not listening	待ち受けなし
+connection_status_not_paired	ui	尚无 agent	No agent yet	エージェントなし
+connection_status_not_running	ui	未启动	Not started	未起動
+connection_status_off	ui	已关闭	Off	オフ
+connection_status_ok	ui	正常	Normal	正常
 connection_status_open_pairing	ui	查看令牌	View tokens	トークンを表示
-connection_status_open_port	ui	查看端口	Port settings	ポート設定
+connection_status_open_port	ui	端口设置	Port settings	ポート設定
 connection_status_open_port_help	ui	验证端口	Verify the port	ポートを確認
 connection_status_open_privilege	ui	配置权限	Configure access	権限を設定
-connection_status_open_screen_help	ui	验证副屏	Verify screen access	画面へのアクセスを確認
-connection_status_open_service	ui	查看服务设置	Service settings	サービス設定
-connection_status_open_thermal	ui	查看温控	Thermal settings	温度保護の設定
-connection_status_pairing	ui	代理配对	Agent pairing	エージェントのペアリング
-connection_status_permission_missing	ui	所选权限尚未授予 Agent-VScreen。	The selected access method has not been granted to Agent-VScreen.	選択した権限は Agent-VScreen にまだ付与されていません。
-connection_status_port	ui	本机端口	Local port	端末内ポート
-connection_status_port_help	ui	从要接入的客户端运行 vscreen --check，或使用该客户端的连接测试。本页只显示手机的本机监听状态，不发起连接。	Run vscreen --check from the intended client, or use that client's connection test. This page only displays the phone's local listener state; it does not open a connection.	接続するクライアントで vscreen --check を実行するか、クライアントの接続テストを使ってください。この画面は端末内の待ち受け状態のみを表示し、接続は行いません。
-connection_status_port_not_checked	ui	服务不可用时不检查端口。	The port is not checked while the service is unavailable.	サービスを利用できない間はポートを確認しません。
-connection_status_privilege	ui	Shizuku 或 Root 权限	Shizuku or Root access	Shizuku または Root の権限
-connection_status_privilege_failed	ui	无法使用所选权限。	The selected access method is unavailable.	選択した権限を利用できません。
-connection_status_privilege_ready	ui	所选权限可用。	The selected access method is available.	選択した権限を利用できます。
-connection_status_provider_missing	ui	所选权限提供程序未安装。	The selected access provider is not installed.	選択した権限プロバイダがインストールされていません。
-connection_status_provider_stopped	ui	所选权限服务未运行。	The selected access service is not running.	選択した権限サービスは起動していません。
-connection_status_recheck	ui	重新检查接入	Check connection again	接続を再確認
-connection_status_root_standby	ui	Root 已授权，当前按需待机。	Root is authorized and is in on-demand standby.	Root は許可済みで、オンデマンドの待機中です。
-connection_status_running	ui	服务正在运行。	The service is running.	サービスは稼働中です。
-connection_status_screen	ui	副屏可读性	Background screen availability	バックグラウンド画面の利用可否
-connection_status_screen_help	ui	在已配对的客户端手动执行有权限的读取，例如在 Termux 中运行 vscreen look。此操作会读取副屏；接入检查不会代为执行。	From a paired client, explicitly run an authorized screen read, such as vscreen look in Termux. This reads the screen; the checklist does not run it for you.	ペアリング済みのクライアントから、Termux の vscreen look など、許可された画面の読み取りを実行してください。この操作は画面を読み取ります。接続確認では実行しません。
-connection_status_screen_not_checked	ui	接入条件未满足；未检查副屏。	Connection requirements are not met; the screen was not checked.	接続条件を満たしていないため、画面は未確認です。
-connection_status_service	ui	服务启动	Service startup	サービスの起動
-connection_status_standby	ui	服务按需运行；本机监听器已启动。	The service is on demand; its local listener is running.	サービスはオンデマンドで、端末内の待ち受けは起動しています。
-connection_status_thermal	ui	温控已暂停服务。	Thermal protection has paused the service.	温度保護によりサービスが一時停止しています。
-connection_status_title	ui	本机接入检查	Local connection checklist	端末内接続の確認
-connection_status_token_issued	ui	已签发凭据，尚未收到客户端的授权验证。	Credentials were issued, but no client has confirmed authorization.	認証情報は発行済みですが、クライアントの認証は未確認です。
+connection_status_open_screen_help	ui	验证副屏读取	Verify screen reading	画面の読み取りを確認
+connection_status_open_service	ui	服务设置	Service settings	サービス設定
+connection_status_open_thermal	ui	过热保护	Thermal protection	過熱保護
+connection_status_pairing	ui	agent 配对	Agent pairing	エージェントのペアリング
+connection_status_permission_missing	ui	未授权	Not granted	未許可
+connection_status_port	ui	本机端口	Local port	ローカルポート
+connection_status_port_help	ui	在要接入的设备上运行 vscreen --check，或使用客户端自带的连接测试。	Run vscreen --check on the device you connect from, or use that client's connection test.	接続元の端末で vscreen --check を実行するか、クライアントの接続テストを使ってください。
+connection_status_privilege	ui	Shizuku / Root	Shizuku / Root	Shizuku / Root
+connection_status_privilege_failed	ui	不可用	Unavailable	利用不可
+connection_status_privilege_ready	ui	可用	Available	利用可能
+connection_status_problems	ui	{0} 项需处理	{0} need attention	{0} 件の対応が必要
+connection_status_provider_missing	ui	未安装	Not installed	未インストール
+connection_status_provider_stopped	ui	未运行	Not running	未実行
+connection_status_recheck	ui	重新检查	Check again	再確認
+connection_status_root_standby	ui	已授权，按需待机	Granted, standby	許可済み・待機中
+connection_status_running	ui	运行中	Running	実行中
+connection_status_screen	ui	副屏	Background screen	バックグラウンド画面
+connection_status_screen_help	ui	在已配对的客户端运行 vscreen look，会读取一次副屏画面。	From a paired client, run vscreen look. It reads the background screen once.	ペアリング済みのクライアントで vscreen look を実行します。バックグラウンド画面を 1 回読み取ります。
+connection_status_service	ui	服务	Service	サービス
+connection_status_standby	ui	按需待机	On-demand standby	オンデマンド待機
+connection_status_thermal	ui	过热暂停	Paused, too warm	高温で一時停止
+connection_status_title	ui	接入状态	Connection status	接続状態
+connection_status_token_issued	ui	等待首次连接	Awaiting first connection	初回接続待ち
+connection_status_verify	ui	手动验证	Manual checks	手動で確認
+connection_status_waiting	ui	等待 agent 接入	Waiting for an agent	エージェント待ち
 consent_the_user_s_rules_for	ui	用户给这个 agent 定的规则里，“{0}”是不允许：{1} 没有做。不要换别的办法绕过；需要的话请用户在 Agent-VScreen › 接入 › 这个 agent 里改	The user's rules for this agent say "{0}" is not allowed: {1} was not done. Don't work around it; if needed, ask the user to change it in Agent-VScreen › Connect › this agent	このエージェントに対するユーザーのルールで「{0}」は許可されていません：{1}は実行されませんでした。回避しようとせず、必要なら Agent-VScreen › 接続 › このエージェントで変更するようユーザーに依頼してください
 control_the_user_took_over_or	agent	这条命令执行期间用户接管或停止过副屏，页面可能已经变了，剩下的动作没有做。先看一眼现在的画面（act 不带步骤），再按新画面重发	The user took over or stopped the screen while this command ran, so the page may have changed; the rest of its actions were not done. Look at the screen now (act with no steps), then send what is still needed for the page you see
 control_the_user_took_over_the	agent	用户接管了副屏，这一步没有做（之后的步骤也不会做）。停下来告诉用户，等用户交还后先看一眼画面再继续	The user took over the screen; this step was not done (and the steps after it won't be). Stop and tell the user; once the user hands it back, look at the screen before going on
@@ -1344,7 +1345,7 @@ records_no_tasks_yet	ui	还没有任务	No tasks yet	まだタスクはありま
 records_not_allowed_by_your_rules	ui	你定的规则不允许	not allowed by your rules	ルールで不許可
 records_not_answered_in_time	ui	没等到回答	not answered in time	時間内に回答なし
 records_nothing_recorded_yet	ui	暂无记录	Nothing recorded yet	まだ何も記録されていません
-records_ocr_test_explicit	ui	用测试图片重新检查两套识别引擎；复制或报告问题不会运行它。	Retest both engines on a sample image. Copying or reporting diagnostics does not run this test.	サンプル画像で両方の認識エンジンを再テストします。診断のコピーや報告では実行されません。
+records_ocr_test_explicit	ui	用内置测试图检查两套文字识别引擎	Checks both text recognition engines with a sample image	サンプル画像で両方の文字認識エンジンを確認します
 records_ocr_test_running	ui	正在用测试图片检查文字识别…	Testing text recognition on a sample image…	サンプル画像で文字認識をテストしています…
 records_ocr_test_thermal	ui	手机温度过高，暂不能运行自检。	The phone is too warm to run the test now.	端末の温度が高いため、現在はテストを実行できません。
 records_ocr_test_unavailable	ui	未能完成文字识别自检。	The text recognition test did not finish.	文字認識テストを完了できませんでした。
