@@ -166,7 +166,11 @@ class PublicServer(
                         ApiServer.Resp.err(500, "INTERNAL_ERROR", tr(S.public_server_internal_server_error_please_retry))
                     }
                     try {
-                        HttpCore.writeResponse(out, resp, apiServer.cliVersion())
+                        // 2.0.4-beta5: every public reply leaves the phone through a tunnel.
+                        val wire = HttpCore.gzipFor(remote = true, acceptEncoding = req.headers["accept-encoding"], r = resp)
+                        val sent = HttpCore.writeResponse(out, wire, apiServer.cliVersion())
+                        WireStats.record(WireStats.Via.PUBLIC, resp.body.size.toLong().takeIf { resp.stream == null } ?: sent, sent,
+                            gzipped = wire !== resp, streamed = resp.stream != null)
                     } finally {
                         // --hold and similar hooks run only after flushing/closing. They still occupy this worker.
                         quiet("pub-response-close") { sock.close() }

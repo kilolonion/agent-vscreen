@@ -66,6 +66,10 @@ internal fun diagReport(context: android.content.Context, request: DiagRequest =
             appendLine("battery: " + batteryLine(context))
             appendLine("thermal: ${com.kilon.agentvscreen.host.ThermalGuard.thermalJson()}")
             BackgroundOperation.currentDisplay()?.let { appendLine("frame pump: ${it.frameWork()}") }
+            com.kilon.agentvscreen.api.WireStats.summary().takeIf { it.isNotEmpty() }?.let {
+                appendLine("replies sent (since the app started):")
+                appendLine(it.prependIndent("  "))
+            }
             val screenMode = com.kilon.agentvscreen.core.VScreenStore.phoneScreenMode.value
             appendLine("keep screen on: mode=${screenMode.key}, enabled=${com.kilon.agentvscreen.core.VScreenStore.keepScreenOnEnabled}, held=${com.kilon.agentvscreen.core.VScreenAwake.screenLockHeld}, woke=${com.kilon.agentvscreen.core.VScreenAwake.screenWokeCount}")
             append("app heap: managed_used_kib=${(Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / 1024}, " +

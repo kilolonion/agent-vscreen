@@ -632,7 +632,12 @@ class ApiServer(private val ctx: Context) {
                         Resp.err(500, "INTERNAL_ERROR", "${t.javaClass.simpleName}: ${t.message}")
                     }
                     try {
-                        write(out, resp)
+                        // 2.0.4-beta5: replies that cross the network (tailnet, a forwarded remote peer) may go compressed.
+                        val wire = HttpCore.gzipFor(remote = req.remote, acceptEncoding = req.headers["accept-encoding"], r = resp)
+                        val sent = write(out, wire)
+                        WireStats.record(WireStats.viaOf(public = req.viaPublic, remote = req.remote),
+                            resp.body.size.toLong().takeIf { resp.stream == null } ?: sent, sent,
+                            gzipped = wire !== resp, streamed = resp.stream != null)
                     } finally {
                         // --hold and similar hooks run only after flushing/closing. They still occupy this worker.
                         quiet("http-response-close") { sock.close() }
