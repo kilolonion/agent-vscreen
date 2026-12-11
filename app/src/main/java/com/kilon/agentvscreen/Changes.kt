@@ -38,6 +38,22 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 90,
+            versionName = "2.0.4-beta4",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.USER, "公网 MCP 授权更容易成功",
+                    "Claude、ChatGPT 等客户端改用动态注册接入，手机不必再去访问客户端网站，授权不再因网络跳转失败；配对卡先显示“授权返回到”的地址，授权码只会发到那里。",
+                    "Public MCP sign-in succeeds more often",
+                    "Clients such as Claude and ChatGPT now register dynamically, so the phone no longer has to reach the client's website and sign-in no longer fails on a network redirect; the pairing card leads with Returns to, the only place the code is sent.",
+                    null),
+                Item(Kind.IMPROVED, Audience.AGENT, "主动提示已保存的笔记和示教",
+                    "进入应用时列出该应用的笔记和示教及其调用方式；到了示教的起始页会提示可直接使用；操作不顺时指出已保存的内容或建议 teach；成功前失败过时在 done 后提醒记笔记。",
+                    "Saved notes and lessons come up when useful",
+                    "Entering an app lists its notes and lessons with how to call them; a lesson's start page says it can be used; when steps go wrong the saved know-how or teach is pointed out; after a step that only worked on a retry, done suggests a note.",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 89,
             versionName = "2.0.4-beta3",
             items = listOf(

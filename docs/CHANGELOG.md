@@ -2,6 +2,12 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.4-beta4 (versionCode 90)
+
+- **Public MCP sign-in prefers dynamic registration** (#113, #114): authorization server metadata no longer advertises CIMD, so clients register through `registration_endpoint` and the phone needs no outbound request to the client's site. URL `client_id`s are still resolved; `grant_types`/`response_types` are intersected with what the server supports, and a redirected metadata URL gets a readable authorize page in zh/en/ja. The pairing card leads with Returns to.
+- **Kept notes and lessons recalled** (#116): entering an app (however it was entered) lists its notes and lessons/segments with their calls in [Notes]; a lesson's start page suggests `use`; a stretch that goes wrong points at what is kept or at `teach`; `done` suggests a note after a step that worked only after a miss. `note` records the page it was written on.
+- **Faster CI** (#115): the device build compiles only what the emulators install; natives are cached by source hash; emulator jobs retry once; docs-only changes skip the matrix; tag releases reuse main's CI and Device results for the same commit and only sign.
+
 ## 2.0.4-beta3 (versionCode 89)
 
 - **Cleaner Connect page** (#111): connection checks fold into one status row (Normal / Waiting for an agent / N need attention) and only checks that need the user are listed; every check, the manual checks and Check again move to a Connection status page. Short settings-style states; the always-true app installation row is gone.
