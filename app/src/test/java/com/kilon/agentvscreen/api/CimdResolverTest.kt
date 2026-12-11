@@ -380,10 +380,11 @@ class CimdResolverTest {
     }
 
     @Test
-    fun publicOAuthAdvertisesCimdAndPropagatesVerifiedDomainToStrongConfirm() {
+    fun publicOAuthPrefersDcrButStillResolvesUrlClientIdsWithVerifiedDomain() {
         val metaResp = PublicOAuth.authorizationServerMetadata("https://phone.example.com")
         val meta = JSONObject(String(metaResp.body, Charsets.UTF_8))
-        assertTrue(meta.getBoolean("client_id_metadata_document_supported"))
+        // CIMD is not advertised (the phone's own network decides whether it can fetch metadata); DCR is the path.
+        assertFalse(meta.has("client_id_metadata_document_supported"))
         assertTrue(meta.has("registration_endpoint"))
 
         val cimdUrl = "https://mcp.trusted.example/oauth/client.json"
