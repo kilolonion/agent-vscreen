@@ -2,6 +2,11 @@
 
 以下按时间倒序列出完整版本历史；另见 [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) 与 [English Changelog](CHANGELOG.md)。
 
+## 2.0.4-beta5（versionCode 91）
+
+- **副屏帧按需转换**（#118）：命令之间持续变化的副屏约每秒转换一帧（执行命令、接管、示教和 boost 时照常）；后台读屏不再自行复制整屏图；服务停止时关闭 PP-OCR 会话。
+- **回复压缩与字节统计**（#119）：离开手机的回复（tailnet、公网）在客户端支持时 gzip 压缩（进度流、图片、本机回环和小回复不压）；诊断 load 段按本机/tailnet/公网列出回复数与发送字节。
+
 ## 2.0.4-beta4（versionCode 90）
 
 - **公网 MCP 授权默认走动态注册**（#113，#114）：授权服务器元数据不再声明 CIMD，客户端经 `registration_endpoint` 注册，手机无需外连客户端网站；仍按 URL `client_id` 来的照常解析，`grant_types`/`response_types` 与服务端支持的取交集，元数据地址跳转时授权页给出三语可读说明。配对卡以“授权返回到”为首行。

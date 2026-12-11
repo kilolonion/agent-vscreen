@@ -2,6 +2,11 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.4-beta5 (versionCode 91)
+
+- **Frames on demand** (#118): between commands a background screen that keeps changing is converted about once a second (full rate during commands, takeover, lessons and boosts); the background reading no longer makes its own full-size copy; the PP-OCR sessions are closed when the service stops.
+- **Compressed replies and byte counts** (#119): replies that leave the phone (tailnet, public) go gzip-compressed when the client accepts it (not streams, pictures, loopback or small replies); the diagnostic's load section lists replies and bytes sent per local / tailnet / public.
+
 ## 2.0.4-beta4 (versionCode 90)
 
 - **Public MCP sign-in prefers dynamic registration** (#113, #114): authorization server metadata no longer advertises CIMD, so clients register through `registration_endpoint` and the phone needs no outbound request to the client's site. URL `client_id`s are still resolved; `grant_types`/`response_types` are intersected with what the server supports, and a redirected metadata URL gets a readable authorize page in zh/en/ja. The pairing card leads with Returns to.
