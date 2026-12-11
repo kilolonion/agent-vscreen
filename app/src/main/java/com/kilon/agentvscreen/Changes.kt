@@ -38,6 +38,22 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 91,
+            versionName = "2.0.4-beta5",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.USER, "副屏画面一直在动时不再拖慢手机",
+                    "游戏等持续变化的画面在命令之间约每秒取一帧，执行命令、接管和示教时照常；读屏少复制一张整屏图，服务停止时释放识别模型的内存。",
+                    "A constantly moving background screen no longer slows the phone",
+                    "Between commands a screen that keeps changing, such as a game, is captured about once a second, as before during commands, takeover and lessons; reading the screen copies one full-size frame fewer, and the recognition models' memory is released when the service stops.",
+                    null),
+                Item(Kind.IMPROVED, Audience.USER, "公网和 tailnet 回复压缩传输",
+                    "客户端支持 gzip 时，离开手机的回复会压缩后发送；诊断里按本机、tailnet、公网列出实际发送的字节数。",
+                    "Replies over the tailnet and public channels are compressed",
+                    "Replies that leave the phone are sent gzip-compressed when the client accepts it; the diagnostic lists the bytes actually sent per local, tailnet and public callers.",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 90,
             versionName = "2.0.4-beta4",
             items = listOf(
