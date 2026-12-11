@@ -1,0 +1,55 @@
+name: Emulator run (one retry)
+description: >
+  Enables KVM and runs a test script on a fresh x86_64 google_apis emulator. If the first attempt fails, it boots a
+  new emulator and runs the same script once more, so an emulator that drops offline or fails to boot does not fail
+  the job. A pass on the second attempt leaves a warning annotation, so a test that only passes on retry stays visible.
+inputs:
+  api-level:
+    required: true
+  profile:
+    required: true
+  script:
+    required: true
+  retry:
+    description: "'false' fails on the first failed attempt (for long runs such as the eval)."
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Enable KVM
+      shell: bash
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - id: first
+      continue-on-error: true
+      uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+      with:
+        api-level: ${{ inputs.api-level }}
+        arch: x86_64
+        target: google_apis
+        profile: ${{ inputs.profile }}
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+        disable-animations: true
+        script: ${{ inputs.script }}
+    - if: steps.first.outcome == 'failure' && inputs.retry != 'true'
+      shell: bash
+      run: exit 1
+    - if: steps.first.outcome == 'failure' && inputs.retry == 'true'
+      shell: bash
+      env:
+        API: ${{ inputs.api-level }}
+      run: |
+        echo "::warning title=Emulator retry (API $API)::The first attempt failed; retrying once on a fresh emulator. The first attempt's output is in the step above."
+        adb kill-server 2>/dev/null || true
+    - if: steps.first.outcome == 'failure' && inputs.retry == 'true'
+      uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+      with:
+        api-level: ${{ inputs.api-level }}
+        arch: x86_64
+        target: google_apis
+        profile: ${{ inputs.profile }}
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+        disable-animations: true
+        script: ${{ inputs.script }}
