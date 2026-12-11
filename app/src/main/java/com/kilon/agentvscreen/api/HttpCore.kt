@@ -210,7 +210,63 @@ internal object HttpCore {
         return out.toByteArray()
     }
 
-    fun writeResponse(out: OutputStream, r: ApiServer.Resp, versionHeader: String) {
+    /** 2.0.4-beta5: a reply at least this big is compressed for a client that takes gzip (smaller ones gain nothing). */
+    const val GZIP_MIN_BYTES = 1_024
+
+    /** The client takes gzip: `gzip` or `*` in Accept-Encoding with a q above 0. */
+    fun acceptsGzip(acceptEncoding: String?): Boolean {
+        if (acceptEncoding.isNullOrBlank()) return false
+        var star: Boolean? = null
+        for (part in acceptEncoding.split(',')) {
+            val bits = part.trim().split(';')
+            val name = bits[0].trim().lowercase()
+            val q = bits.drop(1).map { it.trim() }.firstOrNull { it.startsWith("q=", ignoreCase = true) }
+                ?.substring(2)?.toDoubleOrNull() ?: 1.0
+            when (name) {
+                "gzip", "x-gzip" -> return q > 0.0
+                "*" -> star = q > 0.0
+            }
+        }
+        return star == true
+    }
+
+    /**
+     * 2.0.4-beta5 (rainbow: heavy upload over the public channels): a reply that leaves the phone (tailnet, public) is
+     * sent gzip-compressed when the client says it takes gzip. Text compresses most; an inline JPEG in base64 still
+     * loses its base64 overhead. Not compressed: loopback callers (no network to save), streams (each event must reach
+     * the client at once, and a proxy may hold back a compressed stream), pictures (already compressed), small replies,
+     * and a reply that would not get smaller.
+     */
+    fun gzipFor(remote: Boolean, acceptEncoding: String?, r: ApiServer.Resp): ApiServer.Resp {
+        if (!remote || r.stream != null || r.body.size < GZIP_MIN_BYTES) return r
+        if (r.headers.keys.any { it.equals("Content-Encoding", ignoreCase = true) }) return r
+        val type = r.type.lowercase()
+        if (!(type.startsWith("application/json") || type.startsWith("text/"))) return r
+        if (!acceptsGzip(acceptEncoding)) return r
+        val packed = gzip(r.body)
+        if (packed.size >= r.body.size) return r
+        return ApiServer.Resp(r.status, r.type, packed, r.headers + mapOf("Content-Encoding" to "gzip", "Vary" to "Accept-Encoding"), null, r.afterSend)
+    }
+
+    internal fun gzip(body: ByteArray): ByteArray {
+        val bos = ByteArrayOutputStream(body.size / 2 + 64)
+        object : java.util.zip.GZIPOutputStream(bos) {
+            init { def.setLevel(java.util.zip.Deflater.BEST_SPEED) }
+        }.use { it.write(body) }
+        return bos.toByteArray()
+    }
+
+    private class Counting(private val out: OutputStream) : OutputStream() {
+        var n = 0L
+        override fun write(b: Int) { out.write(b); n++ }
+        override fun write(b: ByteArray, off: Int, len: Int) { out.write(b, off, len); n += len }
+        override fun flush() = out.flush()
+        override fun close() = out.close()
+    }
+
+    /** Write [r]; returns the bytes that went out (head and body). */
+    fun writeResponse(out0: OutputStream, r: ApiServer.Resp, versionHeader: String): Long {
+        val out = Counting(out0)
         val reason = when (r.status) {
             200 -> "OK"
             201 -> "Created"
@@ -252,6 +308,7 @@ internal object HttpCore {
                 em.finish()
             }
         }
+        return out.n
     }
 
     fun parseForm(s: String): Map<String, List<String>> {
@@ -383,4 +440,39 @@ internal class AuthFailLimiter(
             lockedUntil.clear()
         }
     }
+}
+
+/**
+ * 2.0.4-beta5: how many bytes the replies took, by where the caller is (this process's life). Feedback asked "how much
+ * goes up when an agent uses the phone from outside": this answers it with the phone's own numbers instead of guesses,
+ * and says how many replies went as streams (not compressed).
+ */
+internal object WireStats {
+    enum class Via { LOCAL, TAILNET, PUBLIC }
+
+    private class Acc { var replies = 0L; var raw = 0L; var sent = 0L; var gzipped = 0L; var streamed = 0L; var largest = 0L }
+
+    private val acc = java.util.EnumMap<Via, Acc>(Via::class.java)
+
+    fun viaOf(public: Boolean, remote: Boolean): Via = when { public -> Via.PUBLIC; remote -> Via.TAILNET; else -> Via.LOCAL }
+
+    /** [raw]: the body before compression; [sent]: what went out, head included. */
+    @Synchronized fun record(via: Via, raw: Long, sent: Long, gzipped: Boolean, streamed: Boolean) {
+        val a = acc.getOrPut(via) { Acc() }
+        a.replies++; a.raw += raw; a.sent += sent
+        if (gzipped) a.gzipped++
+        if (streamed) a.streamed++
+        if (sent > a.largest) a.largest = sent
+    }
+
+    @Synchronized fun reset() = acc.clear()
+
+    /** One line per place callers came from; empty when nothing was sent. */
+    @Synchronized fun summary(): String = Via.values().mapNotNull { v ->
+        val a = acc[v] ?: return@mapNotNull null
+        "${v.name.lowercase()}: ${a.replies} replies, ${kib(a.sent)} sent (bodies ${kib(a.raw)} before compression), " +
+            "${a.gzipped} gzip, ${a.streamed} streamed, largest ${kib(a.largest)}"
+    }.joinToString("\n")
+
+    private fun kib(b: Long): String = if (b >= 10L * 1024 * 1024) "${b / (1024 * 1024)} MiB" else "${(b + 1023) / 1024} KiB"
 }
