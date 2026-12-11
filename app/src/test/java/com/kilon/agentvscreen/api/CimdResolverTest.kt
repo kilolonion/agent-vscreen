@@ -276,6 +276,8 @@ class CimdResolverTest {
         val redirErr = CimdResolver.resolve(url, "203.0.113.12")
         assertTrue(redirErr is CimdResolver.Result.Error)
         assertEquals("Redirect must never be followed", 1, redirectDials)
+        assertEquals("127.0.0.1", (redirErr as CimdResolver.Result.Error).redirectHost)
+        assertTrue(redirErr.description.contains("HTTP 302"))
 
         // 4. TLS / certificate error -> fails fast on first address without fallback
         CimdResolver.resetForTest()
@@ -302,6 +304,79 @@ class CimdResolverTest {
         CimdResolver.dnsResolver = { arrayOf(ip1) }
         CimdResolver.tlsSocketOpener = { _, _, _, _ -> fakeSocket(hugeWire) }
         assertTrue(CimdResolver.resolve(url, "203.0.113.14") is CimdResolver.Result.Error)
+    }
+
+    @Test
+    fun redirectTargetHostResolvesAbsoluteRelativeAndMissingLocation() {
+        val base = java.net.URI("https://client.example.com/oauth/client.json")
+        assertEquals("gate.example.net", CimdResolver.redirectTargetHost(base, "https://Gate.Example.NET/unavailable"))
+        assertEquals("client.example.com", CimdResolver.redirectTargetHost(base, "/login?next=1"))
+        assertNull(CimdResolver.redirectTargetHost(base, null))
+        assertNull(CimdResolver.redirectTargetHost(base, "  "))
+        assertNull(CimdResolver.redirectTargetHost(base, "https://a.example.com/\u0001"))
+    }
+
+    @Test
+    fun grantAndResponseTypesAreIntersectedWithServerSupport() {
+        val url = "https://multi.example.com/oauth/client.json"
+        fun doc(grants: JSONArray?, responses: JSONArray? = null) = JSONObject()
+            .put("client_id", url)
+            .put("redirect_uris", JSONArray().put("https://multi.example.com/cb"))
+            .put("token_endpoint_auth_method", "none")
+            .apply { if (grants != null) put("grant_types", grants) }
+            .apply { if (responses != null) put("response_types", responses) }
+
+        // Extra grant types this server does not support are dropped, not fatal (CIMD §6).
+        val extra = CimdResolver.validateMetadataDocument(
+            url, "multi.example.com",
+            doc(JSONArray().put("authorization_code").put("refresh_token").put("urn:ietf:params:oauth:grant-type:jwt-bearer")),
+        )
+        assertTrue(extra is CimdResolver.Result.Ok)
+        assertFalse((extra as CimdResolver.Result.Ok).doc.deviceOnly)
+
+        // Empty intersection is rejected with invalid_client.
+        val none = CimdResolver.validateMetadataDocument(
+            url, "multi.example.com", doc(JSONArray().put("client_credentials").put("refresh_token")),
+        ) as CimdResolver.Result.Error
+        assertEquals("invalid_client", none.oauthError)
+
+        // response_types without "code" has no intersection; with extra types it is fine.
+        val noCode = CimdResolver.validateMetadataDocument(
+            url, "multi.example.com", doc(null, JSONArray().put("token")),
+        ) as CimdResolver.Result.Error
+        assertEquals("invalid_client", noCode.oauthError)
+        assertTrue(
+            CimdResolver.validateMetadataDocument(url, "multi.example.com", doc(null, JSONArray().put("code").put("token")))
+                is CimdResolver.Result.Ok,
+        )
+    }
+
+    @Test
+    fun authorizeShowsReadablePageWhenMetadataUrlRedirects() {
+        val cimdUrl = "https://mcp.gated.example/oauth/client.json"
+        CimdResolver.dnsResolver = { arrayOf(InetAddress.getByName("93.184.216.34")) }
+        CimdResolver.httpFetcher = { _, _ ->
+            CimdResolver.FetchResponse(307, null, null, ByteArray(0), "https://gate.example.net/unavailable-in-region")
+        }
+        val authReq = ApiServer.Req(
+            "GET",
+            "/oauth/authorize",
+            mapOf(
+                "response_type" to listOf("code"),
+                "client_id" to listOf(cimdUrl),
+                "redirect_uri" to listOf("https://mcp.gated.example/callback"),
+                "code_challenge_method" to listOf("S256"),
+                "code_challenge" to listOf("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
+            ),
+            mapOf("x-avs-public-src" to "203.0.113.43"),
+            ByteArray(0),
+        )
+        val resp = PublicOAuth.handleAuthorize(ctx, authReq, "https://phone.example.com")
+        assertEquals(400, resp.status)
+        val html = String(resp.body, Charsets.UTF_8)
+        assertTrue(html.startsWith("<!DOCTYPE html>"))
+        assertTrue(html.contains("mcp.gated.example"))
+        assertTrue(html.contains("gate.example.net"))
     }
 
     @Test

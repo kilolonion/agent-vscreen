@@ -1289,6 +1289,9 @@ public_guide_you_have_no_domain_don	ui	没有自己的域名、不想配置 DNS�
 public_oauth_a_confirmation_card_is_on	agent	手机上已经弹出确认卡（或在通知里）。核对配对码与 agent 给你的一致后批准即可，这个页面不用操作。	A confirmation card is on your phone (or in its notifications). Check that its pairing code matches the one from the agent, then approve; nothing to do on this page.
 public_oauth_approve_on_your_phone	agent	请在手机上批准	Approve on your phone
 public_oauth_authorization_refused_phone_has_no	agent	无法授权：手机未设置锁屏密码	Authorization refused: phone has no screen lock
+public_oauth_cimd_failed	ui	手机读取客户端信息（{0}）失败：{1}	The phone could not read the client's metadata ({0}): {1}	スマートフォンでクライアント情報（{0}）を読み込めませんでした：{1}
+public_oauth_cimd_redirected	ui	手机读取客户端信息 {0} 时被重定向到 {1}，按 OAuth 规范已停止授权。通常是手机当前网络无法正常访问该网站（地区不受支持、代理出口地区不受支持或需要网页登录）。请让 Agent-VScreen 的流量经可正常访问 {0} 的网络后重试。	Reading the client metadata at {0} was redirected to {1}, so authorization stopped as OAuth requires. The phone's current network usually cannot reach that site normally (unsupported region, proxy exit in an unsupported region, or a sign-in portal). Route Agent-VScreen's traffic through a network that can open {0}, then try again.	クライアント情報 {0} の読み込みが {1} へリダイレクトされたため、OAuth の規定に従い認可を停止しました。通常、スマートフォンの現在のネットワークからそのサイトに正常に接続できません（対象外の地域、対象外地域のプロキシ出口、ログインページなど）。Agent-VScreen の通信を {0} に接続できるネットワーク経由にしてから再試行してください。
+public_oauth_cimd_title	ui	无法验证 MCP 客户端	Could not verify the MCP client	MCP クライアントを検証できません
 public_oauth_no_redirect_device_code	agent	无回调地址（设备码配对）	no redirect (device code)
 public_oauth_public_mcp_requires_a_screen	agent	公网接入要求手机已设置锁屏密码或生物识别，不允许长按确认。	Public MCP requires a screen lock PIN or biometric on the phone.
 public_server_internal_server_error_please_retry	agent	服务器内部错误，请稍后重试	Internal server error; please retry shortly

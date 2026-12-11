@@ -859,14 +859,23 @@ object PublicOAuth {
 
     // ── Authorization + Pairing page (7.2, 7.3, 7.7, 7.8 #5–#6) ────────────
 
-    private fun resolveClient(clientId: String, src: String, unknownMsg: String): Pair<RegisteredClient?, ApiServer.Resp?> {
+    /**
+     * [forBrowser]: the caller is a person's browser (the authorize page), so a CIMD failure is shown as a readable page
+     * instead of raw JSON (CIMD §6.1: do not redirect to the client, inform the user).
+     */
+    private fun resolveClient(
+        clientId: String,
+        src: String,
+        unknownMsg: String,
+        forBrowser: Boolean = false,
+    ): Pair<RegisteredClient?, ApiServer.Resp?> {
         if (CimdResolver.isCimdClientId(clientId)) {
             if (!pairingAllowedCheck()) {
                 Audit.security("public_cimd_window_closed", "src=$src client=$clientId")
                 return null to oauthError(403, "access_denied", "Pairing window is closed on the phone")
             }
             return when (val r = CimdResolver.resolve(clientId, src)) {
-                is CimdResolver.Result.Error -> null to oauthError(r.httpStatus, r.oauthError, r.description)
+                is CimdResolver.Result.Error -> null to if (forBrowser) cimdErrorPage(clientId, r) else oauthError(r.httpStatus, r.oauthError, r.description)
                 is CimdResolver.Result.Ok -> {
                     val doc = r.doc
                     val now = nowMs()
@@ -907,7 +916,7 @@ object PublicOAuth {
             ?: return oauthError(400, "invalid_request", "client_id is required")
         val rawSrc = r.headers["x-avs-public-src"]
         val src = sourceBucket(rawSrc)
-        val (client, clientErr) = resolveClient(clientId, src, "Unknown client_id")
+        val (client, clientErr) = resolveClient(clientId, src, "Unknown client_id", forBrowser = true)
         if (clientErr != null || client == null) return clientErr ?: oauthError(400, "invalid_client", "Unknown client_id")
 
         val redirectUri = r.q("redirect_uri")?.takeIf { it.isNotBlank() }
@@ -1867,6 +1876,16 @@ h1{font-size:20px;margin:0 0 8px}
 </script>
 </body>
 </html>"""
+    }
+
+    private fun cimdErrorPage(clientId: String, err: CimdResolver.Result.Error): ApiServer.Resp {
+        val metaHost = runCatching { URI(clientId).host }.getOrNull().orEmpty()
+        val msg = if (err.redirectHost != null) {
+            tr(S.public_oauth_cimd_redirected, metaHost, err.redirectHost)
+        } else {
+            tr(S.public_oauth_cimd_failed, metaHost, err.description)
+        }
+        return ApiServer.Resp.html(errorPageHtml(tr(S.public_oauth_cimd_title), msg), err.httpStatus)
     }
 
     private fun errorPageHtml(title: String, msg: String): String = """<!DOCTYPE html>
