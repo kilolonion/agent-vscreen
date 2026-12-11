@@ -1169,7 +1169,7 @@ internal fun VScreenOffloadHandler.runSegment(
             val inner = runCatching { filled.map { Steps.parse(it.first) } }.getOrElse { throw StepRefused("INVALID_STEP", tr(S.vscreen_act_the_steps_of_segment_can, name, it.message)) }
             put(StepOut(label, step.raw, "done", tr(S.vscreen_act_use, label, name, inner.size, com.kilon.agentvscreen.steps(inner.size))))
             if (fromN > inner.size) throw StepRefused("INVALID_STEP", tr(S.vscreen_act_segment_has_only_there_is, name, inner.size, fromN, com.kilon.agentvscreen.steps(inner.size)))
-            app?.let { VScreenMap.markUsed(it, name) }
+            app?.let { VScreenMap.markUsed(it, name); Call.current()?.session?.let { sid -> KeptRecall.used(sid, it, name) } }
             val at = UseAt(name, params, inner.size)
             useStack += at
             // 1.4.0-beta11: where it really started from, for a segment that does not know its start yet (learned once it succeeds).
@@ -2995,34 +2995,12 @@ private fun VScreenOffloadHandler.startKeep(sid: String, d0: VScreenDisplay, spe
 
 // ── launch ──────────────────────────────────────────────────────────
 
-/** 2.0.0-beta16 (Item 4): unified caps for per-app lists echoed in `launch` [Done]. */
-internal object LaunchLimits {
-    const val MAX_NOTES = 12
-    const val MAX_SEGMENTS = 5
-}
-
-/** 2.0.0-beta16 (Item 4), pure: format the notes / recent segment names / before-after lines shown on `launch`. */
-internal fun formatLaunchMapLines(m: VScreenMap.AppMap, verNow: String?): List<String> {
+/**
+ * The before / after steps every act on this app runs, shown on `launch` [Done]. The notes and lessons kept for the app
+ * are brought up by [KeptRecall] on every reply that enters it, however it was entered.
+ */
+internal fun formatLaunchMapLines(m: VScreenMap.AppMap): List<String> {
     val lines = ArrayList<String>()
-    if (m.notes.isNotEmpty()) {
-        val shownNotes = m.notes.takeLast(LaunchLimits.MAX_NOTES)
-        val extra = m.notes.size - shownNotes.size
-        val tail = if (extra > 0) tr(S.vscreen_act_more_see_note, extra) else ""
-        lines += tr(S.vscreen_act_noted_before_note) +
-            shownNotes.joinToString(tr(S.agent_guide_sep)) { n -> "${n.id}. ${n.text}" + noteOrigin(n, verNow) } + tail
-    }
-    if (m.segments.isNotEmpty()) {
-        val recent = m.segments.sortedWith(
-            compareByDescending<VScreenMap.Segment> { it.lastUsedAt }
-                .thenByDescending { it.uses }
-                .thenByDescending { it.at },
-        )
-        val shownSegs = recent.take(LaunchLimits.MAX_SEGMENTS)
-        val extra = m.segments.size - shownSegs.size
-        val tail = if (extra > 0) tr(S.vscreen_act_more_see_note_2, extra) else ""
-        lines += tr(S.vscreen_act_saved_segments_use_name) +
-            shownSegs.joinToString(tr(S.automation_list_sep)) { it.name } + tail
-    }
     val p = m.profile
     if (p["before"] != null || p["after"] != null) {
         lines += tr(S.vscreen_act_every_act_automatically_runs) +
@@ -3066,9 +3044,9 @@ internal fun VScreenOffloadHandler.launchCmd(sid: String?, args: OffloadArgs): N
     VScreenPerception.ensure(d)
     val done = ArrayList(facts.done)
     // What was written down about this app before, with who wrote it and for which version of the app.
-    val m = VScreenMap.load(pkg)
-    val verNow = appVersion(pkg)
-    done += formatLaunchMapLines(m, verNow)
+    done += formatLaunchMapLines(VScreenMap.load(pkg))
+    // A launch is a new start in the app: what is kept for it is said again in this reply.
+    KeptRecall.fresh(s, pkg)
     val notes = facts.notes
     mainCheckLines(main0, s)?.let { notes.add("MAIN_SCREEN_CHANGED", it) }
     muteNote(d)?.let { notes += it }

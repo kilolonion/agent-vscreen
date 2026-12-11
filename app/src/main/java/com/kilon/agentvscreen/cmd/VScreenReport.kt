@@ -15,6 +15,7 @@ import com.kilon.agentvscreen.cmd.NativeOffloadResult
 import com.kilon.agentvscreen.core.BackgroundOperation
 import com.kilon.agentvscreen.core.VScreenActivity
 import com.kilon.agentvscreen.core.VScreenDisplay
+import com.kilon.agentvscreen.core.VScreenMap
 import com.kilon.agentvscreen.core.VScreenOcr
 import com.kilon.agentvscreen.core.VScreenPerception
 import com.kilon.agentvscreen.core.VScreenRecorder
@@ -1572,6 +1573,13 @@ internal fun VScreenOffloadHandler.fourBlocks(
     val ok = outcome == "done" || outcome == "stopped"
     val code = if (ok) "OK" else notes.firstBlocking() ?: "STEP_MISSED"
     val appPkg = snap.activity?.substringBefore('/')
+
+    // What was kept for this app / page, brought up when it can be used (entering, a lesson's start, stuck).
+    if (appPkg != null && appPkg != context.packageName) runCatching {
+        val words = snap.els
+        KeptRecall.lines(sid, appPkg, snap.activity, { w -> val p = TextPat(w); words.any { p.hit(it.text) } }, failed = !ok, map = VScreenMap.load(appPkg))
+            .forEach { notes += it }
+    }
 
     // ── Quiet short reply path (act only, loudReasons empty) ──
     if (actLoud != null && reasons.isEmpty()) {

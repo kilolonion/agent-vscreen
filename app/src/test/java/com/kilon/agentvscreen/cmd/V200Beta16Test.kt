@@ -255,10 +255,10 @@ class V200Beta16Test {
         )
     }
 
-    // ── Item 4: launch lists only 5 most recently used segment names without steps ──
+    // ── Item 4: entering an app lists only the most recently used segments without steps ──
 
     @Test
-    fun item4_launchLimitsSegmentsToFiveMostRecentNamesWithoutExpandingSteps() {
+    fun item4_entryLimitsSegmentsToMostRecentWithoutExpandingSteps() {
         val m = VScreenMap.AppMap(pkg = "com.example.shop")
         for (i in 1..15) {
             m.notes += VScreenMap.Note(id = i, text = "note-$i", at = 1_000L * i, appVersion = "1.0")
@@ -269,13 +269,11 @@ class V200Beta16Test {
                 steps = "tap Button$i; swipe up; tap Confirm$i",
                 at = 1_000L * i,
                 uses = i,
-                // Make seg-2, seg-4, seg-6, seg-7, seg-8 the 5 most recently used (out of insertion order).
                 lastUsedAt = when (i) {
                     2 -> 90_000L
                     4 -> 80_000L
                     6 -> 70_000L
                     7 -> 60_000L
-                    8 -> 50_000L
                     else -> 1_000L * i
                 },
             )
@@ -287,24 +285,15 @@ class V200Beta16Test {
 
         for (lang in listOf(I18n.Lang.ZH, I18n.Lang.EN)) {
             I18n.choice = lang
-            val lines = formatLaunchMapLines(m, verNow = "1.0")
-            val joined = lines.joinToString("\n")
-            // Notes capped at LaunchLimits.MAX_NOTES (12), overflow count reported.
-            assertTrue(joined, joined.contains("note-15"))
-            assertFalse(joined, Regex("""(?<!\d)1\. note-1(?!\d)""").containsMatchIn(joined))
-            assertTrue(joined, joined.contains("3"))
-
-            // Segments line lists ONLY the 5 most recent names, no expanded steps.
-            val segLine = lines.last()
-            for (recent in listOf("seg-2", "seg-4", "seg-6", "seg-7", "seg-8")) {
-                assertTrue("($lang) missing recent segment $recent in: $segLine", segLine.contains(recent))
-            }
-            for (older in listOf("seg-1", "seg-3", "seg-5")) {
-                assertFalse("($lang) older segment $older should not be listed in: $segLine", segLine.contains(older))
-            }
-            assertFalse("($lang) launch must not expand segment steps: $segLine", segLine.contains("tap Button"))
-            assertFalse("($lang) launch must not expand segment steps: $segLine", segLine.contains("swipe up"))
-            assertTrue("($lang) missing overflow hint for 3 remaining segments: $segLine", segLine.contains("3") && segLine.contains("note"))
+            val line = KeptRecall.entryLine(m.pkg, m, null) { false }!!
+            // Newest notes first, capped at KeptRecall.MAX_NOTES, overflow count reported.
+            assertTrue(line, line.contains("note-15") && line.contains("note-13"))
+            assertFalse(line, line.contains("note-12"))
+            assertTrue(line, line.contains("12"))
+            for (recent in listOf("seg-2", "seg-4", "seg-6", "seg-7")) assertTrue("($lang) missing $recent in: $line", line.contains(recent))
+            for (older in listOf("seg-1", "seg-3", "seg-5", "seg-8")) assertFalse("($lang) $older should not be listed in: $line", line.contains(older))
+            assertFalse("($lang) entry must not expand segment steps: $line", line.contains("tap Button") || line.contains("swipe up"))
+            assertTrue("($lang) launch Done no longer repeats notes", formatLaunchMapLines(m).isEmpty())
         }
     }
 

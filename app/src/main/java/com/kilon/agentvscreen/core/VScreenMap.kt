@@ -29,9 +29,10 @@ internal object VScreenMap {
     const val MAX_NOTES = 30
     const val MAX_SEGMENTS = 30
 
-    class Note(val id: Int, val text: String, val at: Long, val by: String? = null, val appVersion: String? = null) {
+    /** [page]: the page it was written on (same shape as a lesson's start: app / activity / words), or null. */
+    class Note(val id: Int, val text: String, val at: Long, val by: String? = null, val appVersion: String? = null, val page: JSONObject? = null) {
         fun json(): JSONObject = JSONObject().put("id", id).put("text", text).put("at", at)
-            .also { o -> by?.let { o.put("by", it) }; appVersion?.let { o.put("app_version", it) } }
+            .also { o -> by?.let { o.put("by", it) }; appVersion?.let { o.put("app_version", it) }; page?.let { o.put("page", it) } }
     }
 
     /** [start]: 1.4.0-beta4, a taught lesson's starting page (Teach.startJson); null for agent-saved segments and older lessons. */
@@ -75,7 +76,7 @@ internal object VScreenMap {
         if (f != null && f.isFile) runCatching {
             val o = JSONObject(f.readText())
             m.seq = o.optInt("seq")
-            arr(o, "notes").forEach { n -> m.notes += Note(n.getInt("id"), n.getString("text"), n.optLong("at"), n.optString("by").ifEmpty { null }, n.optString("app_version").ifEmpty { null }) }
+            arr(o, "notes").forEach { n -> m.notes += Note(n.getInt("id"), n.getString("text"), n.optLong("at"), n.optString("by").ifEmpty { null }, n.optString("app_version").ifEmpty { null }, n.optJSONObject("page")) }
             arr(o, "segments").forEach { s -> m.segments += Segment(s.getString("name"), s.getString("steps"), s.optLong("at"), s.optInt("uses"), s.optJSONObject("start"), s.optString("by").takeIf { it.isNotEmpty() },
                 s.optBoolean("taught"), s.optString("asked").takeIf { it.isNotEmpty() }, s.optLong("last_used_at", 0L), s.optBoolean("imported")) }
             o.optJSONObject("profile")?.let { p -> p.keys().forEach { k0 ->
@@ -105,14 +106,14 @@ internal object VScreenMap {
 
     @Synchronized fun notes(pkg: String): List<Note> = load(pkg).notes.toList()
 
-    /** Add a note; the same text again only refreshes its time. Oldest dropped past [MAX_NOTES]. */
-    @Synchronized fun addNote(pkg: String, text: String, by: String? = null, appVersion: String? = null): Note {
+    /** Add a note; the same text again only refreshes its time (and page). Oldest dropped past [MAX_NOTES]. */
+    @Synchronized fun addNote(pkg: String, text: String, by: String? = null, appVersion: String? = null, page: JSONObject? = null): Note {
         val m = load(pkg)
         val t = text.trim().take(400)
         m.notes.firstOrNull { it.text == t }?.let { old ->
-            m.notes.remove(old); val n = Note(old.id, t, System.currentTimeMillis(), by, appVersion); m.notes += n; save(m); return n
+            m.notes.remove(old); val n = Note(old.id, t, System.currentTimeMillis(), by, appVersion, page ?: old.page); m.notes += n; save(m); return n
         }
-        val n = Note(++m.seq, t, System.currentTimeMillis(), by, appVersion)
+        val n = Note(++m.seq, t, System.currentTimeMillis(), by, appVersion, page)
         m.notes += n
         while (m.notes.size > MAX_NOTES) m.notes.removeAt(0)
         save(m)

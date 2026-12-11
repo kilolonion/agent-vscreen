@@ -786,6 +786,17 @@ http_core_too_many_failed_verifications_try	agent	验证失败次数太多，{0}
 i18n_n_steps	ui	{0} 步	{0} steps	{0}ステップ
 i18n_one_step	ui	1 步	1 step	1ステップ
 image_policy_no_picture_attached_the_screen	agent	[没附图：画面和你上一张收到的图内容一样；要再看用 look]	[no picture attached: the screen shows the same as the last picture you got; look shows it again]
+kept_recall_done_note	agent	这一轮在 {0} 有一步没按预期、改过才做成：用 note <做法> 记下关键一步（下次进入这个应用、到这一页时会自动提示），能重复的整段用 note save 段名 "步骤" 存下。	This turn, a step in {0} went wrong and worked only after a change: keep the key step with note <how> (it is shown again on entering the app and on that page), and save a repeatable flow with note save <name> "<steps>".
+kept_recall_head	agent	【经验】以前记下的，先用（全部：note）：	[Kept] Kept before, use it first (all: note): 
+kept_recall_lessons	agent	示教和段 {0}	lessons and segments {0}
+kept_recall_more	agent	（还有 {0} 条）	 ({0} more)
+kept_recall_note_count	agent	经验 {0} 条	{0} notes
+kept_recall_notes	agent	经验 {0}	notes {0}
+kept_recall_shows	agent	（演示：{0}）	 (shows: {0})
+kept_recall_start_here	agent	【经验】这一页是「{0}」的起点：act "{1}"	[Kept] This page is where "{0}" starts: act "{1}"
+kept_recall_stuck_has	agent	【经验】没按预期时先看这个应用记下的：{0}（note 列出全部，note show 段名 看步骤）	[Kept] When a step goes wrong, check what is kept for this app first: {0} (note lists it all, note show <segment> shows the steps)
+kept_recall_stuck_teach	agent	【经验】这一页已经 {0} 次没按预期，这个应用也没有记下的做法：说不清或用户更清楚的流程，可以 teach "<要演示什么>" 请用户演示一次，之后 use 重放。	[Kept] This page has gone wrong {0} times and nothing is kept for this app: for a flow that is hard to describe or the user knows better, teach "<what to show>" asks the user to show it once; then replay it with use.
+kept_recall_this_page	agent	（本页）	 (this page)
 kept_share_chooser	ui	分享示教与笔记	Share routines and notes	お手本とメモを共有
 kept_share_conflicts	ui	{0} 项与本机同名但内容不同：	{0} have the same name as one on this phone but differ:	{0} 件は端末内と同名で内容が異なります：
 kept_share_damaged	ui	文件已损坏或被修改（校验不符）	The file is damaged or was modified (checksum mismatch)	ファイルが破損しているか変更されています（チェックサム不一致）
@@ -1950,8 +1961,6 @@ vscreen_act_look_at_the_screenshot_to	agent	。看截图决定下一步	. Look a
 vscreen_act_looked_screen_settled	agent	看了一眼（画面稳定，{0}）	looked (screen settled, {0})
 vscreen_act_looked_stop_condition_at	agent	看了一眼：{0} 时停止条件 {1}	looked: stop condition {1} at {0}
 vscreen_act_looked_the_picture_kept_changing	agent	看了一眼（3 秒内画面一直在变，没等到稳定；有没有明显变化看【这段时间】）	looked (the picture kept changing for 3 s, never settled; see [Meanwhile] for clear changes)
-vscreen_act_more_see_note	agent	（还有 {0} 条，`note` 查看）	 ({0} more, see `note`)
-vscreen_act_more_see_note_2	agent	（还有 {0} 个，`note` 查看）	 ({0} more, see `note`)
 vscreen_act_no	agent	否	no
 vscreen_act_no_app_on_the_screen	agent	副屏上没有应用，段存不到哪里	No app on the screen, so there's nowhere to save the segment
 vscreen_act_no_clear_change_in	agent	{0}没有明显变化	no clear change in {0}
@@ -1966,7 +1975,6 @@ vscreen_act_not_done_stop_condition_already	agent	{0} 没做（{1}）：停止�
 vscreen_act_not_found_apps_lists_installed	agent	没找到“{0}”：apps {0} 看看已安装的应用和包名	"{0}" not found: apps {0} lists installed apps and packages
 vscreen_act_not_read_the_user_blocked	agent	（不读取：用户禁止后台操作 {0}）	(not read: the user blocked background operation of {0})
 vscreen_act_not_read_the_user_blocked_2	agent	（不读取：用户禁止后台操作这个应用。key back 离开或 stop）	(not read: the user blocked background operation of this app. key back to leave, or stop)
-vscreen_act_noted_before_note	agent	以前记下的（note）：	Noted before (note): 
 vscreen_act_nothing_on_the_screen_changed	agent	动作之后画面没有变化，应用没有反应；	nothing on the screen changed after the action, the app did not react; 
 vscreen_act_on_the_background_screen_is	agent	副屏上的 {0} 已静音：它的声音不会从手机放出来（离开副屏时恢复）	{1} on the background screen is muted: its sound does not come out of the phone (given back when it leaves the screen)
 vscreen_act_options_adjusted	agent	参数被调整：{0}	options adjusted: {0}
@@ -1982,7 +1990,6 @@ vscreen_act_rules_cannot_auto_run_in	agent	规则不能在“每次确认”的�
 vscreen_act_rules_cannot_auto_tap_payment	agent	规则不能自动点击付费/不可撤销按钮 {0}（{1}）：需要用户确认，整条 act 已中止	Rules cannot auto-tap payment / irreversible button {0} ({1}): user confirmation required, act aborted
 vscreen_act_rules_cannot_auto_tap_payment_2	agent	规则不能自动点击付费/不可撤销按钮（{0}，按钮文案见 screen_excerpts）：需要用户确认，整条 act 已中止	Rules cannot auto-tap payment / irreversible button ({0}; button label in screen_excerpts): user confirmation required, act aborted
 vscreen_act_saved_as_segment_of_use	agent	已存为 {0} 的段“{1}”（以后 use {1}）	Saved as segment "{1}" of {0} (use {1} from now on)
-vscreen_act_saved_segments_use_name	agent	保存的段（use 名字）：	Saved segments (use <name>): 
 vscreen_act_saw	agent	看到“{0}”	saw "{0}"
 vscreen_act_screen_did_not_change_after	agent	执行后画面没有变化	screen did not change after running rule step
 vscreen_act_screen_reading_did_not_keep	agent	读屏没跟上（OCR 忙），没读到动作后的画面	screen reading did not keep up (OCR busy); no post-action reading was obtained
