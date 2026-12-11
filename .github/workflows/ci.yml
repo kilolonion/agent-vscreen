@@ -1,7 +1,9 @@
 # CI for Agent-VScreen (free on public repositories).
 # Branches and PRs: check, unit tests (with regen & AOCI coverage gate), and debug + unsigned release APKs (zero signing secrets).
-# A tag v* (for example v2.0.1, pushed or created by release-tag.yml, which then dispatches this workflow on the tag): `android`, `operit`, `secrets`, and `release-device` (full emulator matrix) must all pass,
-# then the isolated `release` job (under `environment: release` for secret scoping only, no manual approval; no checkout/build tools) verifies the APK is unsigned,
+# A tag v* (for example v2.0.1, pushed or created by release-tag.yml, which then dispatches this workflow on the tag): `operit` and
+# `secrets` must pass, plus either the main-branch results for the same commit (`plan`, tools/ci/release_reuse.py: the
+# main push CI run with its unsigned release APK, and a main push Device run whose matrix covered this code) or, when
+# those are missing or failed, `android` and `release-device` (full emulator matrix) on the tag itself; then the isolated `release` job (under `environment: release` for secret scoping only, no manual approval; no checkout/build tools) verifies the APK is unsigned,
 # aligns (16 KB) & signs it with AVS_KEYSTORE_* secrets, verifies the certificate SHA-256, and creates the GitHub Release.
 # Notes come from docs/release-notes/<tag>.md (required and non-empty).
 name: CI
@@ -25,8 +27,36 @@ env:
   AVS_BUILD_DIR: ${{ github.workspace }}/.avs-build
 
 jobs:
+  plan:
+    name: Reuse main results for the tag
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.reuse.outputs.reuse }}
+      ci_run_id: ${{ steps.reuse.outputs.ci_run_id }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/ci/release_reuse.py >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+          if grep -q '^reuse=true' "$GITHUB_OUTPUT"; then
+            echo "Reusing main results for $GITHUB_SHA (CI run $(sed -n 's/^ci_run_id=//p' "$GITHUB_OUTPUT"), Device run $(sed -n 's/^device_run_id=//p' "$GITHUB_OUTPUT"))." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No reusable main results for $GITHUB_SHA: full build and emulator matrix on the tag." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   android:
     name: Generated files, unit tests, APKs
+    # Branches and PRs always; on a tag only when `plan` found nothing to reuse (or failed).
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -37,7 +67,20 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      # Native tunnel libraries, keyed by their sources. Saved only when this whole job passes (Go tests included),
+      # so a hit means these exact sources already built and passed; device.yml restores the same key read-only.
+      - id: native
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            app/src/main/jniLibs/arm64-v8a/libtsbridge.so
+            app/src/main/jniLibs/x86_64/libtsbridge.so
+            app/src/main/jniLibs/arm64-v8a/libcloudflared.so
+            app/src/main/jniLibs/x86_64/libcloudflared.so
+          key: native-v1-${{ hashFiles('tsbridge/**', 'cloudflared/**') }}
+
+      - if: steps.native.outputs.cache-hit != 'true'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: tsbridge/go.mod
           cache-dependency-path: tsbridge/go.sum
@@ -53,15 +96,19 @@ jobs:
           mkdir -p "$AVS_BUILD_DIR/tmp" "$AVS_BUILD_DIR/logs"
 
       - name: Built-in Tailscale node (tsbridge)
+        if: steps.native.outputs.cache-hit != 'true'
         run: ./tsbridge/build.sh
 
       - name: Cloudflare tunnel client (cloudflared)
+        if: steps.native.outputs.cache-hit != 'true'
         run: CLOUDFLARED_SRC="$RUNNER_TEMP/cloudflared-src" ./cloudflared/build.sh
 
       - name: tsbridge unit tests
+        if: steps.native.outputs.cache-hit != 'true'
         run: (cd tsbridge && go test -v ./...)
 
       - name: Verify android/arm64 tsbridge includes LocalAPI cert route and feature/acme
+        if: steps.native.outputs.cache-hit != 'true'
         run: |
           (cd tsbridge && GOOS=android GOARCH=arm64 go list -f '{{.GoFiles}}' . | grep -q 'localapi_cert_android.go')
           (cd tsbridge && GOOS=android GOARCH=arm64 go list -deps . | grep -qx 'tailscale.com/feature/acme')
@@ -112,10 +159,13 @@ jobs:
       - name: Eval runner & compare unit tests
         run: python3 -m unittest discover -s tools/eval -p "test_*.py" -v
 
+      - name: CI script unit tests
+        run: python3 -m unittest discover -s tools/ci -p "test_*.py" -v
+
       # Release signing NEVER happens in the build job: CI always produces an unsigned release APK signed only
       # in the isolated `release` job (environment: release) that has no checkout, build tools, or untrusted deps.
       - name: Debug and unsigned release APKs
-        run: ./gradlew --no-daemon -PavsUnsignedRelease=true :app:assembleDebug :app:assembleRelease
+        run: ./gradlew --no-daemon --build-cache -PavsUnsignedRelease=true :app:assembleDebug :app:assembleRelease
 
       - name: Native code per APK (debug arm64 + x86_64, release arm64 only)
         run: tools/android-smoke/check_abis.sh "$AVS_BUILD_DIR/app/outputs/apk/debug/app-debug.apk" "$AVS_BUILD_DIR/app/outputs/apk/release/app-release-unsigned.apk"
@@ -140,14 +190,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # Tags, and pushes to main: a later tag on the same commit signs this APK instead of building it again.
       - name: Unsigned release APK
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v')
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: unsigned-release-apk
           path: .avs-build/app/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
 
   operit:
     name: Operit ToolPkg
@@ -207,30 +258,45 @@ jobs:
 
   release-device:
     name: Release emulator matrix
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v')
+    needs: plan
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v') && needs.plan.outputs.reuse != 'true' }}
     uses: ./.github/workflows/device.yml
 
   release:
     name: Sign and publish
     # Tag refs only: a pushed v* tag, or the dispatch from release-tag.yml (GITHUB_TOKEN tags do not fire `push`).
     # Branch runs never sign; `gh release create` refuses an existing release.
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v')
-    needs: [android, operit, secrets, release-device]
+    # Either the reused main results (`plan`) or this run's own `android` and `release-device` must have passed.
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && startsWith(github.ref, 'refs/tags/v')
+      && needs.operit.result == 'success' && needs.secrets.result == 'success'
+      && (needs.plan.outputs.reuse == 'true' || (needs.android.result == 'success' && needs.release-device.result == 'success')) }}
+    needs: [plan, android, operit, secrets, release-device]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
     permissions:
       contents: write
+      actions: read
     env:
       # SHA-256 of the Agent-VScreen release certificate (CN=Agent-VScreen), read from the published v1.4.0 APK.
       # An APK signed by any other key cannot update existing installs, so the release stops.
       RELEASE_CERT_SHA256: 56b14824549e698017eba907cbc3347ee3a4ba30907efbd6068ea51ff4495756
     steps:
       # No checkout, project scripts, dependency installs or builds in this job.
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+      - if: needs.plan.outputs.reuse != 'true'
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: unsigned-release-apk
           path: dl/apk
+      # Built by the main push CI run for this same commit (checked by `plan`).
+      - if: needs.plan.outputs.reuse == 'true'
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: unsigned-release-apk
+          path: dl/apk
+          run-id: ${{ needs.plan.outputs.ci_run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: toolpkg

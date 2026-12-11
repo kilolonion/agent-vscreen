@@ -1,5 +1,6 @@
 name: Device tests (emulator)
 # 1.4.2: real-device style checks on Android emulators, on every push to main / v1.4 and on pull requests.
+# Each emulator run retries once on a fresh emulator (.github/actions/emulator); documentation-only changes skip the matrix.
 #  - agent-e2e: an agent drives the background screen through the HTTP API (launch, look, act, busy, release),
 #    the user's main screen stays untouched, the app never crashes (tools/android-smoke/agent_e2e.py), on
 #    Android 11 (no own display group: screen sleeps with the phone) and Android 14 (own display group).
@@ -24,51 +25,83 @@ concurrency:
 env:
   SHIZUKU_SHA256: 6e273ab0e991c4e79bc8b1bbb9b9dd739ccac1a8712a541a214078886b7b790f
 jobs:
-  build:
+  changes:
+    # Pull requests and branch pushes that only touch documentation (tools/ci/changes.py) skip the matrix; a skipped
+    # job counts as passed. Tag releases, manual runs and workflow_call always run everything.
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
+    outputs:
+      run_device: ${{ steps.diff.outputs.run_device }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT:$REF" in
+            pull_request:*) python3 tools/ci/changes.py "$PR_BASE" "$PR_HEAD" >> "$GITHUB_OUTPUT" ;;
+            push:refs/heads/*) python3 tools/ci/changes.py "$PUSH_BEFORE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT" ;;
+            *) echo "run_device=true" >> "$GITHUB_OUTPUT" ;;
+          esac
+          cat "$GITHUB_OUTPUT"
+  build:
+    needs: changes
+    if: needs.changes.outputs.run_device == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       AVS_BUILD_DIR: ${{ github.workspace }}/.avs-build
+    # Only what the emulators install. Unit tests, regen, the release APK and its ABI/hook checks run in ci.yml's
+    # `android` job for the same commit (and gate the tag release there), so they are not repeated here.
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      # Native tunnel libraries saved by ci.yml after its Go tests passed, keyed by their sources (read only here).
+      - id: native
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            app/src/main/jniLibs/arm64-v8a/libtsbridge.so
+            app/src/main/jniLibs/x86_64/libtsbridge.so
+            app/src/main/jniLibs/arm64-v8a/libcloudflared.so
+            app/src/main/jniLibs/x86_64/libcloudflared.so
+          key: native-v1-${{ hashFiles('tsbridge/**', 'cloudflared/**') }}
+      - if: steps.native.outputs.cache-hit != 'true'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: tsbridge/go.mod
           cache-dependency-path: tsbridge/go.sum
+      - if: steps.native.outputs.cache-hit != 'true'
+        run: ./tsbridge/build.sh
+      - if: steps.native.outputs.cache-hit != 'true'
+        run: CLOUDFLARED_SRC="$RUNNER_TEMP/cloudflared-src" ./cloudflared/build.sh
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
-      - run: ./tsbridge/build.sh
-      - run: CLOUDFLARED_SRC="$RUNNER_TEMP/cloudflared-src" ./cloudflared/build.sh
-      - name: Robolectric jars
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ hashFiles('app/build.gradle.kts') }}
-          restore-keys: robolectric-
-      - name: Unit tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
       - name: Stand-in root manager for the emulator (x86_64)
         run: |
+          mkdir -p "$AVS_BUILD_DIR"
           "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --target=x86_64-linux-android30 -O2 -Wall \
             -o "$AVS_BUILD_DIR/avsu" tools/android-smoke/avsu.c
-      # Debug: carries the CI hook (src/debug) and native x86_64 libs for emulators; release APKs stay arm64-only with 0 hooks.
+      # Debug: carries the CI hook (src/debug) and native x86_64 libs for emulators.
       # Also build a lower-versionCode debug APK (same debug keystore) for shizuku (upgrade) in-place upgrade testing.
       - run: |
-          ./gradlew --no-daemon -PavsVersionCode=64 :app:assembleDebug
+          ./gradlew --no-daemon --build-cache -PavsVersionCode=64 :app:assembleDebug
           cp "$AVS_BUILD_DIR/app/outputs/apk/debug/app-debug.apk" "$AVS_BUILD_DIR/app-debug-prev.apk"
-          ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease :torture:assembleDebug
-      - run: tools/android-smoke/check_abis.sh "$AVS_BUILD_DIR/app/outputs/apk/debug/app-debug.apk" "$AVS_BUILD_DIR/app/outputs/apk/release/app-release.apk"
-      - run: tools/android-smoke/check_release_hooks.sh "$AVS_BUILD_DIR/app/outputs/apk/debug/app-debug.apk" "$AVS_BUILD_DIR/app/outputs/apk/release/app-release.apk"
+          ./gradlew --no-daemon --build-cache :app:assembleDebug :torture:assembleDebug
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: candidate
           path: |
             ${{ env.AVS_BUILD_DIR }}/app/outputs/apk/debug/app-debug.apk
             ${{ env.AVS_BUILD_DIR }}/app-debug-prev.apk
-            ${{ env.AVS_BUILD_DIR }}/app/outputs/apk/release/app-release.apk
             ${{ env.AVS_BUILD_DIR }}/torture/outputs/apk/debug/torture-debug.apk
             ${{ env.AVS_BUILD_DIR }}/avsu
           retention-days: 3
@@ -101,19 +134,10 @@ jobs:
           find test-apks -name '*.apk' -exec mv {} test-apks/ \;
           gh release download v13.6.0 --repo RikkaApps/Shizuku --pattern '*.apk' --output test-apks/shizuku.apk
           echo "${SHIZUKU_SHA256}  test-apks/shizuku.apk" | sha256sum -c -
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+      - uses: ./.github/actions/emulator
         with:
           api-level: ${{ matrix.api }}
-          arch: x86_64
-          target: google_apis
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          disable-animations: true
           script: adb shell settings put global verifier_verify_adb_installs 0; adb shell settings put global package_verifier_enable 0; adb shell settings put global hide_error_dialogs 1; python3 tools/android-smoke/agent_e2e.py test-apks/app-debug.apk 2>&1 | tee e2e.log; grep -q '^SUMMARY all passed' e2e.log || { adb logcat -d > logcat.txt; exit 1; }
       - if: failure()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
@@ -150,19 +174,10 @@ jobs:
       - run: |
           find test-apks -type f -exec mv {} test-apks/ \; 2>/dev/null || true
           ls -la test-apks
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+      - uses: ./.github/actions/emulator
         with:
           api-level: ${{ matrix.api }}
-          arch: x86_64
-          target: google_apis
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          disable-animations: true
           script: adb shell settings put global verifier_verify_adb_installs 0; adb shell settings put global package_verifier_enable 0; adb shell settings put global hide_error_dialogs 1; python3 tools/android-smoke/agent_e2e.py test-apks/app-debug.apk --${{ matrix.mode }} 2>&1 | tee e2e.log; grep -q '^SUMMARY all passed' e2e.log || { adb logcat -d > logcat.txt; exit 1; }
       - if: failure()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
@@ -193,19 +208,10 @@ jobs:
           find test-apks -name '*.apk' -exec mv {} test-apks/ \;
           gh release download v13.6.0 --repo RikkaApps/Shizuku --pattern '*.apk' --output test-apks/shizuku.apk
           echo "${SHIZUKU_SHA256}  test-apks/shizuku.apk" | sha256sum -c -
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+      - uses: ./.github/actions/emulator
         with:
           api-level: 30
-          arch: x86_64
-          target: google_apis
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          disable-animations: true
           # On failure keep the whole logcat: the API 30 "dialog gone but still NEED_PERMISSION" case needs the
           # app's ShizukuBackend "permission result" lines to tell a missed callback from a denied grant.
           script: adb shell settings put global verifier_verify_adb_installs 0; adb shell settings put global package_verifier_enable 0; adb shell settings put global hide_error_dialogs 1; python3 tools/android-smoke/shizuku.py ${{ matrix.path }} || { adb logcat -d > logcat.txt; exit 1; }
@@ -234,19 +240,12 @@ jobs:
           find test-apks -name '*.apk' -exec mv {} test-apks/ \;
           gh release download v13.6.0 --repo RikkaApps/Shizuku --pattern '*.apk' --output test-apks/shizuku.apk
           echo "${SHIZUKU_SHA256}  test-apks/shizuku.apk" | sha256sum -c -
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+      - uses: ./.github/actions/emulator
         with:
           api-level: 34
-          arch: x86_64
-          target: google_apis
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          disable-animations: true
+          # ~17 min, and its gate compares against a baseline: a failure is reported, not retried.
+          retry: "false"
           script: adb shell settings put global verifier_verify_adb_installs 0; adb shell settings put global package_verifier_enable 0; adb shell settings put global hide_error_dialogs 1; mkdir -p eval-out && { python3 tools/eval/run.py --apk test-apks/torture-debug.apk --out eval-out --repeat-check --beta8-checks > eval-out/eval.log 2>&1; rc=$?; adb logcat -d > eval-out/logcat.txt; cat eval-out/eval.log; exit "$rc"; }
       - if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
@@ -292,19 +291,10 @@ jobs:
             echo "${SHIZUKU_SHA256}  test-apks/shizuku.apk" | sha256sum -c -
           fi
           ls -la test-apks
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+      - uses: ./.github/actions/emulator
         with:
           api-level: ${{ matrix.api }}
-          arch: x86_64
-          target: google_apis
           profile: ${{ matrix.profile }}
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          disable-animations: true
           script: adb shell settings put global verifier_verify_adb_installs 0; adb shell settings put global package_verifier_enable 0; adb shell settings put global hide_error_dialogs 1; python3 tools/android-smoke/gate.py test-apks/app-debug.apk ${{ matrix.flag }} 2>&1 | tee gate.log; grep -q '^SUMMARY all passed' gate.log || { adb logcat -d > logcat.txt; exit 1; }
       - if: failure()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
@@ -340,19 +330,10 @@ jobs:
           gh release download v13.6.0 --repo RikkaApps/Shizuku --pattern '*.apk' --output test-apks/shizuku.apk
           echo "${SHIZUKU_SHA256}  test-apks/shizuku.apk" | sha256sum -c -
           ls -la test-apks
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+      - uses: ./.github/actions/emulator
         with:
           api-level: ${{ matrix.api }}
-          arch: x86_64
-          target: google_apis
           profile: ${{ matrix.profile }}
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          disable-animations: true
           script: adb shell settings put global verifier_verify_adb_installs 0; adb shell settings put global package_verifier_enable 0; adb shell settings put global hide_error_dialogs 1; mkdir -p confirm-out && { python3 tools/android-smoke/confirm_attack.py test-apks/app-debug.apk --out confirm-out > confirm-out/confirm-attack.log 2>&1; rc=$?; adb logcat -d > confirm-out/logcat.txt; cat confirm-out/confirm-attack.log; grep -q '^SUMMARY all passed' confirm-out/confirm-attack.log || exit 1; exit "$rc"; }
       - if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
@@ -374,19 +355,10 @@ jobs:
       - run: |
           find test-apks -type f -exec mv {} test-apks/ \; 2>/dev/null || true
           ls -la test-apks
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+      - uses: ./.github/actions/emulator
         with:
           api-level: 34
-          arch: x86_64
-          target: google_apis
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          disable-animations: true
           script: adb shell settings put global verifier_verify_adb_installs 0; adb shell settings put global package_verifier_enable 0; adb shell settings put global hide_error_dialogs 1; mkdir -p public-out && { python3 tools/android-smoke/public_local.py test-apks/app-debug.apk > public-out/public-local.log 2>&1; rc=$?; adb logcat -d > public-out/logcat.txt; cat public-out/public-local.log; grep -q '^SUMMARY all passed' public-out/public-local.log || exit 1; exit "$rc"; }
       - if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
