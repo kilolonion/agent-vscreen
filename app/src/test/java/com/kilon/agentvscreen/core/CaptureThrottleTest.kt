@@ -35,4 +35,27 @@ class CaptureThrottleTest {
         assertEquals(17L, c.delayMs(116, 33))
         assertEquals(0L, c.delayMs(133, 33))
     }
+
+    @Test fun idleScreenConvertsAboutOnceASecond() {
+        val idle = VScreenDisplay.IDLE_FRAME_INTERVAL_MS
+        assertEquals(idle, VScreenDisplay.frameIntervalFor(nowMs = 10_000, boostUntilMs = 0, minIntervalMs = 120, live = false))
+        // A caller that set a slower rate keeps it.
+        assertEquals(2_000L, VScreenDisplay.frameIntervalFor(nowMs = 10_000, boostUntilMs = 0, minIntervalMs = 2_000, live = false))
+    }
+
+    @Test fun liveWorkKeepsTheFullRateAndBoostWins() {
+        assertEquals(120L, VScreenDisplay.frameIntervalFor(nowMs = 10_000, boostUntilMs = 0, minIntervalMs = 120, live = true))
+        assertEquals(33L, VScreenDisplay.frameIntervalFor(nowMs = 10_000, boostUntilMs = 10_001, minIntervalMs = 120, live = false))
+        assertEquals(33L, VScreenDisplay.frameIntervalFor(nowMs = 10_000, boostUntilMs = 10_001, minIntervalMs = 120, live = true))
+        assertEquals(VScreenDisplay.IDLE_FRAME_INTERVAL_MS, VScreenDisplay.frameIntervalFor(nowMs = 10_001, boostUntilMs = 10_001, minIntervalMs = 120, live = false))
+    }
+
+    @Test fun anIdleRateStillTakesAnUrgentFrameAtOnce() {
+        val c = CaptureThrottle()
+        c.onConvert(0)
+        val idle = VScreenDisplay.frameIntervalFor(nowMs = 200, boostUntilMs = 0, minIntervalMs = 120, live = false)
+        assertTrue(c.delayMs(200, idle) > 0)
+        c.request()
+        assertEquals(0L, c.delayMs(200, idle))
+    }
 }

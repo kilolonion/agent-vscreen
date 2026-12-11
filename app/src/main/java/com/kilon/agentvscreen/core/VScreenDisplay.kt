@@ -243,7 +243,7 @@ class VScreenDisplay private constructor(
     /** Until this elapsed-realtime, frames are converted at ~30 fps (held fingers, watch, fast reactions). */
     @Volatile var boostUntilMs: Long = 0L
     fun boost(ms: Long) { boostUntilMs = maxOf(boostUntilMs, SystemClock.elapsedRealtime() + ms) }
-    private val frameInterval: Long get() = if (SystemClock.elapsedRealtime() < boostUntilMs) minOf(33L, minFrameIntervalMs) else minFrameIntervalMs
+    private val frameInterval: Long get() = frameIntervalFor(SystemClock.elapsedRealtime(), boostUntilMs, minFrameIntervalMs, liveWanted())
 
     /** Elapsed-realtime of the last frame the producer delivered, 0 = none yet. */
     @Volatile var lastFrameAtMs: Long = 0L
@@ -827,6 +827,34 @@ class VScreenDisplay private constructor(
         const val RESUME_FAILED = 3
         private const val TAG = "VScreenDisplay"
         const val DEFAULT_FRAME_INTERVAL_MS = 120L
+
+        /**
+         * 2.0.4-beta5 (rainbow: a game on the background screen made the phone hot and stutter, seconds per frame, while
+         * the agent was thinking): every converted frame is a new full-size bitmap (1264x2800 is about 14 MB), and a
+         * screen that never stops moving delivered one every [DEFAULT_FRAME_INTERVAL_MS] whether anything used it or
+         * not. Between commands nothing acts on the screen; the readers that run then (the background reading, the
+         * recording track, watch rules) take at most about one frame a second. So the full rate is kept only while a
+         * command runs, the user holds the screen or a lesson is recorded, and a boost always wins. A static screen
+         * delivers no frames either way, and a caller that needs the picture now asks for it ([requestFreshFrame]).
+         */
+        const val IDLE_FRAME_INTERVAL_MS = 1_000L
+
+        /** The shortest time between two full conversions. Pure, for tests. */
+        internal fun frameIntervalFor(nowMs: Long, boostUntilMs: Long, minIntervalMs: Long, live: Boolean): Long = when {
+            nowMs < boostUntilMs -> minOf(33L, minIntervalMs)
+            live -> minIntervalMs
+            else -> maxOf(minIntervalMs, IDLE_FRAME_INTERVAL_MS)
+        }
+
+        /** Something acts on or watches the screen live: a command, the user's takeover, a lesson being shown. */
+        internal fun liveWanted(): Boolean = runCatching {
+            BackgroundOperation.commandsInFlight > 0 ||
+                BackgroundOperation.state.value.takeoverSessionId != null ||
+                com.kilon.agentvscreen.cmd.Teach.lesson.value.let {
+                    it is com.kilon.agentvscreen.cmd.Lesson.Ready || it is com.kilon.agentvscreen.cmd.Lesson.Recording ||
+                        it is com.kilon.agentvscreen.cmd.Lesson.Ending
+                }
+        }.getOrDefault(true)
         private var generationCounter = 0L
 
         /**
