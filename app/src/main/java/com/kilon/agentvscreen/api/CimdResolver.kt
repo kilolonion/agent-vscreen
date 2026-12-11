@@ -47,6 +47,8 @@ internal object CimdResolver {
     const val MAX_CACHE_TTL_MS = 24 * 60 * 60_000L
     const val FETCH_WINDOW_MS = 60 * 60_000L
     const val MAX_FETCH_PER_HOUR = 10
+    /** How long CIMD stays unadvertised after a metadata document could not be fetched or used. */
+    const val FALLBACK_MS = 24 * 60 * 60_000L
     private const val MAX_URL_LEN = 2048
 
     private val MAX_AGE_RE = Regex("(?i)(?:^|,)\\s*max-age\\s*=\\s*(\\d+)")
@@ -99,6 +101,17 @@ internal object CimdResolver {
     }
     private val fetchTimesBySource = HashMap<String, ArrayDeque<Long>>()
 
+    /**
+     * The phone itself fetches every metadata document, so whether CIMD works depends on the phone's network path
+     * (per-app proxy rules, region gates, blocked hosts) and on the client's document being usable here. When a fetch or
+     * validation fails, CIMD is left out of the authorization server metadata for [FALLBACK_MS], so the client's next
+     * attempt uses Dynamic Client Registration, which needs no outbound request from the phone.
+     */
+    @Volatile private var advertiseAfter: Long = Long.MIN_VALUE
+
+    /** Whether `client_id_metadata_document_supported` should be advertised right now. */
+    fun advertised(): Boolean = clock() >= advertiseAfter
+
     @Volatile internal var clock: () -> Long = Clock::monoMs
     @Volatile internal var dnsResolver: (String) -> Array<InetAddress> = { host -> InetAddress.getAllByName(host) }
     @Volatile internal var tlsSocketOpener: (InetAddress, String, Int, Int) -> Socket = { addr, host, port, timeoutMs ->
@@ -112,6 +125,7 @@ internal object CimdResolver {
         cache.clear()
         fetchTimesBySource.clear()
         clock = Clock::monoMs
+        advertiseAfter = Long.MIN_VALUE
         dnsResolver = { host -> InetAddress.getAllByName(host) }
         tlsSocketOpener = { addr, host, port, timeoutMs -> openPinnedTlsSocket(addr, host, port, timeoutMs) }
         httpFetcher = { uri, addrs -> defaultFetch(uri, addrs) }
@@ -256,6 +270,17 @@ internal object CimdResolver {
             return Result.Error(429, "too_many_requests", "CIMD metadata fetch rate limit exceeded (max $MAX_FETCH_PER_HOUR per hour)")
         }
 
+        return when (val r = fetchAndValidate(clientId, uri, sourceBucket, now)) {
+            is Result.Ok -> r
+            is Result.Error -> {
+                advertiseAfter = now + FALLBACK_MS
+                Audit.security("public_cimd_fallback_dcr", "host=${uri.host} minutes=${FALLBACK_MS / 60_000L}")
+                r
+            }
+        }
+    }
+
+    private fun fetchAndValidate(clientId: String, uri: URI, sourceBucket: String, now: Long): Result {
         val host = uri.host.lowercase(Locale.ROOT)
         val addrs = runCatching { dnsResolver(host) }.getOrNull()
         if (addrs == null || addrs.isEmpty()) {

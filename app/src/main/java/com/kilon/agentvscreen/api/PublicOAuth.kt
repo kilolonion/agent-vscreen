@@ -627,8 +627,10 @@ object PublicOAuth {
                 .put("code_challenge_methods_supported", JSONArray().put("S256"))
                 .put("token_endpoint_auth_methods_supported", JSONArray().put("none"))
                 .put("authorization_response_iss_parameter_supported", true)
-                .put("client_id_metadata_document_supported", true)
-                .put("scopes_supported", JSONArray(ALLOWED_SCOPES)),
+                .put("scopes_supported", JSONArray(ALLOWED_SCOPES))
+                // Left out for a while after a metadata document could not be fetched or used, so clients fall back to
+                // registration_endpoint (DCR) instead of failing again (see CimdResolver.advertised).
+                .apply { if (CimdResolver.advertised()) put("client_id_metadata_document_supported", true) },
         )
     }
 
@@ -1880,11 +1882,12 @@ h1{font-size:20px;margin:0 0 8px}
 
     private fun cimdErrorPage(clientId: String, err: CimdResolver.Result.Error): ApiServer.Resp {
         val metaHost = runCatching { URI(clientId).host }.getOrNull().orEmpty()
-        val msg = if (err.redirectHost != null) {
+        val reason = if (err.redirectHost != null) {
             tr(S.public_oauth_cimd_redirected, metaHost, err.redirectHost)
         } else {
             tr(S.public_oauth_cimd_failed, metaHost, err.description)
         }
+        val msg = if (err.httpStatus == 429) reason else reason + " " + tr(S.public_oauth_cimd_retry_with_dcr)
         return ApiServer.Resp.html(errorPageHtml(tr(S.public_oauth_cimd_title), msg), err.httpStatus)
     }
 
