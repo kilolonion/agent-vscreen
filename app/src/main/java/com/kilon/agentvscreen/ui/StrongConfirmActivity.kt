@@ -370,6 +370,7 @@ class StrongConfirmActivity : ComponentActivity() {
         val req = remember(reqId) { StrongConfirm.byId(reqId) ?: StrongConfirm.latestPending() }
         val secure = secureState.value
         var showHelp by remember { mutableStateOf(false) }
+        var showReturnHelp by remember { mutableStateOf(false) }
         val statusMsg = statusMessageState.value
         val chosenScope = selectedScopeState.value
 
@@ -494,45 +495,54 @@ class StrongConfirmActivity : ComponentActivity() {
                                     letterSpacing = 2.sp,
                                 )
                             }
-                            if (!req.clientVerifiedDomain.isNullOrBlank()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0x1F16A34A))
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
+                            // Where the authorization goes back to is the reliable fact (the code is only ever sent to this
+                            // registered https host); the client's name is whatever it wrote about itself.
+                            val verified = !req.clientVerifiedDomain.isNullOrBlank()
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0x147B6CFF))
+                                    .border(1.dp, Color(0x337B6CFF), RoundedCornerShape(16.dp))
+                                    .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        tr(S.strong_confirm_activity_from_verified, req.clientVerifiedDomain),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF15803D),
+                                        tr(S.strong_confirm_activity_returns_to),
+                                        fontSize = 12.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(onClick = { showReturnHelp = true }) {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.HelpOutline,
+                                            contentDescription = tr(S.strong_confirm_activity_help),
+                                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    req.redirectHost ?: "-",
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF7B6CFF),
+                                )
+                                if (verified) {
+                                    Text(
+                                        tr(S.strong_confirm_activity_metadata_verified, req.clientVerifiedDomain),
+                                        fontSize = 12.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     )
                                 }
-                                InfoLine(
-                                    label = tr(S.strong_confirm_activity_client),
-                                    value = req.publicClientName ?: req.tokenName,
-                                )
-                            } else {
-                                InfoLine(
-                                    label = tr(S.strong_confirm_activity_client),
-                                    value = req.publicClientName ?: req.tokenName,
-                                )
-                                Text(
-                                    tr(S.strong_confirm_activity_name_is_self_reported_not),
-                                    fontSize = 12.sp,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                )
                             }
+                            InfoLine(
+                                label = if (verified) tr(S.strong_confirm_activity_client) else tr(S.strong_confirm_activity_name_self_reported),
+                                value = req.publicClientName ?: req.tokenName,
+                            )
                             InfoLine(
                                 label = tr(S.strong_confirm_activity_source_address),
                                 value = req.sourceAddress?.takeIf { it.isNotBlank() } ?: tr(S.settings_unknown),
-                            )
-                            InfoLine(
-                                label = tr(S.strong_confirm_activity_redirect_host),
-                                value = req.redirectHost ?: "-",
                             )
                             val opts = req.selectableScopes.filter { it in Tokens.PUBLIC_LEVELS }.ifEmpty { listOf(Tokens.LOOK) }
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -661,6 +671,22 @@ class StrongConfirmActivity : ComponentActivity() {
                 },
                 confirmButton = {
                     LinkButton(onClick = { showHelp = false }) { Text(tr(S.app_ok)) }
+                },
+            )
+        }
+        if (showReturnHelp) {
+            GlassDialog(
+                onDismissRequest = { showReturnHelp = false },
+                title = { DialogTitle(tr(S.strong_confirm_activity_returns_to)) },
+                text = {
+                    Text(
+                        tr(S.strong_confirm_activity_returns_to_help),
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp,
+                    )
+                },
+                confirmButton = {
+                    LinkButton(onClick = { showReturnHelp = false }) { Text(tr(S.app_ok)) }
                 },
             )
         }

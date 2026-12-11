@@ -1707,15 +1707,16 @@ strong_confirm_activity_client	ui	客户端	Client	クライアント
 strong_confirm_activity_confirm	ui	确认	Confirm	確認
 strong_confirm_activity_confirmation_can_only_be_given	ui	确认只能在主屏上由真实触摸完成，副屏上的 agent 无法点击或看到此页面：⏎• 支付、接入新 agent、放宽权限、开启公网接入、临时免确认支付：需指纹或锁屏密码（未设锁屏时长按 3 秒）；⏎• 其他操作（不可撤销操作、敏感操作、“每次确认”的应用等）：单击“允许”，可选择本轮任务内或今天内同类操作不再确认；⏎• 已授予的许可可在 接入 › agent 详情 中随时撤销。	Confirmation can only be given by real touch on the main screen; an agent on the background screen can neither tap nor see this page:⏎• Payments, connecting a new agent, widening permissions, enabling public access, no confirmation for payments: fingerprint or screen-lock PIN (a 3-second hold without a screen lock);⏎• Other actions (irreversible, sensitive, apps set to confirm every time…): one tap on Allow, optionally for the same kind of action this turn or today;⏎• Granted permissions can be revoked any time under Connect › the agent.	確認はメイン画面での実際のタッチでのみ行えます。バックグラウンド画面のエージェントはこのページをタップすることも見ることもできません：⏎• 支払い、新しいエージェントの接続、権限の拡大、公開アクセスのオン、支払いの確認省略：指紋または画面ロックの PIN（画面ロックがない場合は3秒長押し）⏎• その他の操作（元に戻せない操作、機密性の高い操作、毎回確認に設定したアプリなど）：「許可」を1回タップ。このターン内または今日中は同じ種類の操作を確認なしにできます⏎• 付与した許可は 接続 › エージェント でいつでも取り消せます。
 strong_confirm_activity_details	ui	说明	Details	詳細
-strong_confirm_activity_from_verified	ui	来自 {0}（已核实）	From {0} (verified)	{0} から（確認済み）
 strong_confirm_activity_help	ui	说明	Help	ヘルプ
 strong_confirm_activity_hold_3s_to_confirm	ui	按住确认（3秒）	Hold 3s to confirm	3秒長押しで確認
 strong_confirm_activity_keep_holding	ui	继续按住 {0}s	Keep holding {0}s	そのまま{0}秒押し続けてください
-strong_confirm_activity_name_is_self_reported_not	ui	名称由对方自填，未核实	Name is self-reported, not verified	名前は自己申告で、検証されていません
+strong_confirm_activity_metadata_verified	ui	客户端信息已核实：{0}	Client metadata verified: {0}	クライアント情報を確認済み：{0}
+strong_confirm_activity_name_self_reported	ui	名称（对方自填）	Name (self-reported)	名前（自己申告）
 strong_confirm_activity_pairing	ui	配对码 {0} · {1}	Pairing {0} · {1}	ペアリング{0} · {1}
 strong_confirm_activity_permission_level_system_actions_are	ui	权限档位（公网接入不开放系统操作）	Permission level (system actions are never available over public MCP)	権限レベル（公開 MCP ではシステム操作は使えません）
 strong_confirm_activity_public_access_confirmations_require_a	ui	公网相关确认必须先设置手机锁屏密码，不支持长按确认。	Public access confirmations require a phone screen lock (PIN/biometric) and do not allow hold-to-confirm.	公開アクセスの確認には端末の画面ロック（PIN / 生体認証）が必要で、長押しでの確認はできません。
-strong_confirm_activity_redirect_host	ui	回调域名	Redirect host	リダイレクト先ホスト
+strong_confirm_activity_returns_to	ui	授权返回到	Returns to	認可の返却先
+strong_confirm_activity_returns_to_help	ui	批准后，授权只会发回这个地址，请以它判断是谁在请求，例如 claude.ai 或 chatgpt.com。名称由对方自己填写，仅供参考。显示 127.0.0.1 或 localhost 时，授权交给发起请求的那台设备上的程序。	After approval, the authorization is only sent back to this address, so use it to tell who is asking, for example claude.ai or chatgpt.com. The name is written by the client itself and is for reference only. 127.0.0.1 or localhost means a program on the device that started the request.	承認後、認可はこのアドレスにのみ返されます。誰からの要求かはこのアドレスで判断してください（例：claude.ai、chatgpt.com）。名前はクライアント自身が記入したもので、参考情報です。127.0.0.1 または localhost の場合は、要求を送ったデバイス上のプログラムに渡されます。
 strong_confirm_activity_screen_lock_required	ui	需设锁屏密码	Screen lock required	画面ロックが必要です
 strong_confirm_activity_set_a_screen_lock_pin	ui	建议设置锁屏密码，确认会更安全	Set a screen lock PIN or biometric for stronger confirmations	より強い確認のために画面ロックの PIN か生体認証を設定
 strong_confirm_activity_source_address	ui	来源地址	Source address	送信元アドレス
