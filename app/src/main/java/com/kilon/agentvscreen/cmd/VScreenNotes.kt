@@ -25,6 +25,13 @@ private fun VScreenOffloadHandler.noteApp(sid: String?): String {
     throw ActionError("NO_APP", tr(S.vscreen_notes_no_app_to_keep_it))
 }
 
+/** The page a note is written on, when [pkg] is in front on the session's screen: shown first when that page is back. */
+private fun VScreenOffloadHandler.notePage(sid: String?, pkg: String): org.json.JSONObject? = runCatching {
+    val d = sid?.let { BackgroundOperation.previewDisplayFor(it) } ?: return null
+    if (VScreenShell.topPackage(d.displayId) != pkg) return null
+    Teach.startHere(d.displayId)?.takeIf { (it.optJSONArray("words")?.length() ?: 0) > 0 }
+}.getOrNull()
+
 /**
  * 1.4.0-beta13 (test B8: every segment read "saved for Muse", the user's lessons too): where a segment came from, as
  * an agent reads it: the user showed it (and for whom), or an agent wrote it.
@@ -118,6 +125,7 @@ internal fun VScreenOffloadHandler.noteCmd(sid: String?, args: OffloadArgs): Nat
             Steps.parseAll(body)
             val had = VScreenMap.segment(pkg, name) != null
             VScreenMap.saveSegment(pkg, name, body)
+            sid?.let { KeptRecall.noted(it, pkg) }
             val n = Regex("\\{([1-9]\\d*)\\}").findAll(body).maxOfOrNull { it.groupValues[1].toInt() } ?: 0
             val use = "use $name" + (1..n).joinToString("") { " <$it>" }
             tr(S.vscreen_notes_s_segment_not_run_run, if (had) "改写" else "存下", pkg, name, use, if (had) "Rewrote" else "Saved")
@@ -156,7 +164,8 @@ internal fun VScreenOffloadHandler.noteCmd(sid: String?, args: OffloadArgs): Nat
         else -> {
             val t = p.joinToString(" ").trim()
             if (t.length > 300) throw ActionError("INVALID_ARGS", tr(S.vscreen_notes_a_note_has_at_most, t.length))
-            val n = VScreenMap.addNote(pkg, t, Call.current()?.tokenName, ver)
+            val n = VScreenMap.addNote(pkg, t, Call.current()?.tokenName, ver, notePage(sid, pkg))
+            sid?.let { KeptRecall.noted(it, pkg) }
             tr(S.vscreen_notes_kept_as_note_the_next, pkg, n.id)
         }
     }

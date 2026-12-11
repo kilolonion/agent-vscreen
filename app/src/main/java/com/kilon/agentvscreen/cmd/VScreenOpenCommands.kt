@@ -401,11 +401,13 @@ internal fun VScreenOffloadHandler.doneCmd(sid: String?): NativeOffloadResult {
     BackgroundOperation.parkSoonFor = s
     com.kilon.agentvscreen.api.Turns.doneAfterThis(s)
     BackgroundOperation.setTitle(s, null)
+    // A step that worked only after a miss is worth a note: asked for once, here, while the agent still knows how.
+    val keep = KeptRecall.doneHint(s) { VScreenKnowledge.label(it) ?: it }?.let { "\n\n" + it } ?: ""
     // 1.4.2-beta4: the user's takeover outlives the turn: say so instead of promising a pause that does not happen.
-    if (BackgroundOperation.heldByUser(s)) return text(tr(S.vscreen_open_commands_this_turn_is_over_the))
+    if (BackgroundOperation.heldByUser(s)) return text(tr(S.vscreen_open_commands_this_turn_is_over_the) + keep)
     // 2.0.2-beta2: on demand the screen and its apps close shortly after, then the service stops.
-    if (BackgroundOperation.onDemand()) return text(tr(S.vscreen_open_commands_done_on_demand, com.kilon.agentvscreen.host.OnDemand.SCREEN_GRACE_MS / 1000))
-    return text(tr(S.vscreen_open_commands_this_turn_is_over_the_2))
+    if (BackgroundOperation.onDemand()) return text(tr(S.vscreen_open_commands_done_on_demand, com.kilon.agentvscreen.host.OnDemand.SCREEN_GRACE_MS / 1000) + keep)
+    return text(tr(S.vscreen_open_commands_this_turn_is_over_the_2) + keep)
 }
 
 /** 1.1 `title <文字>`: what you are doing, shown on the floating window for the user (cleared when the turn ends). */
