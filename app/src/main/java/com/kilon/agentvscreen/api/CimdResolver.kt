@@ -67,7 +67,16 @@ internal object CimdResolver {
 
     sealed class Result {
         data class Ok(val doc: Document) : Result()
-        data class Error(val httpStatus: Int, val oauthError: String, val description: String) : Result()
+        /**
+         * [redirectHost] is set when the metadata URL answered with a 3xx: the host its `Location` pointed to (or the
+         * metadata host itself for a relative or missing `Location`), so the user can see where the phone's network sent it.
+         */
+        data class Error(
+            val httpStatus: Int,
+            val oauthError: String,
+            val description: String,
+            val redirectHost: String? = null,
+        ) : Result()
     }
 
     data class FetchResponse(
@@ -75,6 +84,7 @@ internal object CimdResolver {
         val contentType: String?,
         val cacheControl: String?,
         val body: ByteArray,
+        val location: String? = null,
     )
 
     private data class CacheEntry(
@@ -271,8 +281,16 @@ internal object CimdResolver {
         }
 
         if (resp.status in 300..399) {
-            Audit.security("public_cimd_redirect_blocked", "src=$sourceBucket host=$host status=${resp.status}")
-            return Result.Error(400, "invalid_client", "CIMD metadata URL must not redirect")
+            // CIMD §6: MUST NOT follow redirects. A public client's metadata URL normally serves 200 directly, so a 3xx
+            // seen from the phone usually comes from the phone's network path (region gate, captive portal, proxy).
+            val target = redirectTargetHost(uri, resp.location) ?: host
+            Audit.security("public_cimd_redirect_blocked", "src=$sourceBucket host=$host status=${resp.status} to=$target")
+            return Result.Error(
+                400,
+                "invalid_client",
+                "CIMD metadata URL must not redirect (HTTP ${resp.status} from $host to $target)",
+                redirectHost = target,
+            )
         }
         if (resp.status != 200) {
             return Result.Error(400, "invalid_client", "CIMD metadata fetch returned HTTP ${resp.status}")
@@ -302,6 +320,14 @@ internal object CimdResolver {
         return Result.Ok(doc)
     }
 
+    /** Host of a 3xx `Location`, resolved against [base]; null when absent or unparseable. */
+    internal fun redirectTargetHost(base: URI, location: String?): String? {
+        val raw = location?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_URL_LEN } ?: return null
+        if (raw.any { it.code < 0x20 || it.code == 0x7f }) return null
+        val resolved = runCatching { base.resolve(URI(raw)) }.getOrNull() ?: return null
+        return resolved.host?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+    }
+
     internal fun isJsonContentType(raw: String?): Boolean {
         val mediaType = raw?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT) ?: return false
         return mediaType == "application/json" || mediaType.endsWith("+json")
@@ -329,15 +355,24 @@ internal object CimdResolver {
             return Result.Error(400, "invalid_client_metadata", "Only public CIMD clients (token_endpoint_auth_method=none) are supported")
         }
 
-        val reqGrants: List<String> = body.optJSONArray("grant_types")?.let { arr ->
+        // CIMD §6: use the intersection of the declared grant_types / response_types with what this server supports;
+        // only an empty intersection is an error. Extra grants a client also uses elsewhere are simply not offered here.
+        val declaredGrants: List<String>? = body.optJSONArray("grant_types")?.let { arr ->
             (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { g -> g.isNotBlank() } }
-        } ?: emptyList()
-        if (reqGrants.any { it !in SUPPORTED_GRANTS } ||
-            (reqGrants.isNotEmpty() && "authorization_code" !in reqGrants && PublicOAuth.DEVICE_GRANT !in reqGrants)
+        }
+        val reqGrants = declaredGrants?.filter { it in SUPPORTED_GRANTS } ?: emptyList()
+        if (declaredGrants != null && declaredGrants.isNotEmpty() &&
+            "authorization_code" !in reqGrants && PublicOAuth.DEVICE_GRANT !in reqGrants
         ) {
-            return Result.Error(400, "invalid_client_metadata", "Unsupported grant_types in CIMD metadata")
+            return Result.Error(400, "invalid_client", "CIMD metadata grant_types share no usable grant with this server")
         }
         val deviceOnly = PublicOAuth.DEVICE_GRANT in reqGrants && "authorization_code" !in reqGrants
+        val declaredResponses: List<String>? = body.optJSONArray("response_types")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { t -> t.isNotBlank() } }
+        }
+        if (!deviceOnly && declaredResponses != null && declaredResponses.isNotEmpty() && "code" !in declaredResponses) {
+            return Result.Error(400, "invalid_client", "CIMD metadata response_types share no usable type with this server")
+        }
 
         val urisJson = body.optJSONArray("redirect_uris") ?: if (deviceOnly) JSONArray() else
             return Result.Error(400, "invalid_redirect_uri", "CIMD metadata requires redirect_uris")
@@ -451,6 +486,7 @@ internal object CimdResolver {
 
             var contentType: String? = null
             var cacheControl: String? = null
+            var location: String? = null
             var contentLength: Long? = null
             var chunked = false
             for (i in 1 until lines.size) {
@@ -462,6 +498,7 @@ internal object CimdResolver {
                 val value = line.substring(colon + 1).trim()
                 when (name) {
                     "content-type" -> if (contentType == null) contentType = value
+                    "location" -> if (location == null) location = value
                     "cache-control" -> cacheControl = if (cacheControl == null) value else "$cacheControl, $value"
                     "content-length" -> {
                         val parsed = value.toLongOrNull()
@@ -478,8 +515,8 @@ internal object CimdResolver {
             }
 
             if (status in 300..399) {
-                // Never follow redirects.
-                return@use FetchResponse(status, contentType, cacheControl, ByteArray(0))
+                // Never follow redirects; keep Location only to tell the user where it pointed.
+                return@use FetchResponse(status, contentType, cacheControl, ByteArray(0), location)
             }
             if (chunked && contentLength != null) throw IOException("Both Transfer-Encoding and Content-Length present")
 
