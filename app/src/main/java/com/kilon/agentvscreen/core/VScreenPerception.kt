@@ -437,7 +437,9 @@ object VScreenPerception {
             val gap = backgroundOcrGap(baseGap, w.changeStreak, BackgroundOperation.commandsInFlight > 0)
             if (!w.ocrRunning && !isOcrPaused(d.displayId) && (forced || (now - lastOcr >= gap && (changedSinceOcr || now - lastOcr >= 5_000L)))) {
                 w.changeStreak = if (!forced && changedSinceOcr) w.changeStreak + 1 else 0
-                val frameCopy = runCatching { fv.first.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+                // 2.0.4-beta5: no copy of its own. The display never recycles a frame it handed out (it only drops the
+                // reference), and both OCR engines read their own copy, so this was a second full-size copy per reading.
+                val frameCopy: Bitmap? = fv.first.takeUnless { it.isRecycled }
                 if (frameCopy != null) {
                     lastOcr = now; w.forceOcr = false; changedSinceOcr = false; w.ocrRunning = true
                     val frameAt = now
@@ -477,7 +479,6 @@ object VScreenPerception {
                         } catch (t: Throwable) {
                             AppLogger.warning(TAG, "ocr: ${t.message}")
                         } finally {
-                            frameCopy.recycle()
                             w.ocrRunning = false
                             synchronized(w.lock) { w.lock.notifyAll() }
                         }

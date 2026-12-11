@@ -157,6 +157,27 @@ internal object VScreenPaddleOcr {
         return true
     }
 
+    /**
+     * 2.0.4-beta5 (a diagnostic showed 600 MB of native memory in an app with the service stopped): the two sessions
+     * keep their working buffers, sized by the largest frame they read, for as long as the process lives. When the
+     * service stops they are closed, if no reading is running; the next reading builds them again. True when closed.
+     */
+    fun releaseIfIdle(): Boolean {
+        if (!slot.tryAcquire()) return false
+        try {
+            synchronized(this) {
+                val e = engine ?: return false
+                engine = null
+                runCatching { e.det.close() }
+                runCatching { e.rec.close() }
+            }
+        } finally {
+            slot.release()
+        }
+        AppLogger.info(TAG, "released the reading models")
+        return true
+    }
+
     /** How long the current PP-OCRv6 reading has been running (0 when idle). */
     fun busyMs(): Long = if (busy() && busySince > 0L) (android.os.SystemClock.elapsedRealtime() - busySince).coerceAtLeast(0L) else 0L
 
