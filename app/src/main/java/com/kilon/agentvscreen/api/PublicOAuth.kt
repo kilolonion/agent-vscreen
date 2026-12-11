@@ -627,10 +627,12 @@ object PublicOAuth {
                 .put("code_challenge_methods_supported", JSONArray().put("S256"))
                 .put("token_endpoint_auth_methods_supported", JSONArray().put("none"))
                 .put("authorization_response_iss_parameter_supported", true)
-                .put("scopes_supported", JSONArray(ALLOWED_SCOPES))
-                // Left out for a while after a metadata document could not be fetched or used, so clients fall back to
-                // registration_endpoint (DCR) instead of failing again (see CimdResolver.advertised).
-                .apply { if (CimdResolver.advertised()) put("client_id_metadata_document_supported", true) },
+                .put("scopes_supported", JSONArray(ALLOWED_SCOPES)),
+                // client_id_metadata_document_supported is deliberately not advertised: with CIMD the phone has to fetch
+                // the client's metadata document itself, which depends on the phone's own network path (per-app VPN
+                // rules, region gates, blocked hosts) and fails there in ways the user cannot fix from the app. Clients
+                // then register through registration_endpoint (DCR), which needs no outbound request from the phone.
+                // A client that sends a URL client_id anyway is still resolved by CimdResolver.
         )
     }
 
@@ -1887,7 +1889,7 @@ h1{font-size:20px;margin:0 0 8px}
         } else {
             tr(S.public_oauth_cimd_failed, metaHost, err.description)
         }
-        val msg = if (err.httpStatus == 429) reason else reason + " " + tr(S.public_oauth_cimd_retry_with_dcr)
+        val msg = reason + " " + tr(S.public_oauth_cimd_retry_with_dcr)
         return ApiServer.Resp.html(errorPageHtml(tr(S.public_oauth_cimd_title), msg), err.httpStatus)
     }
 

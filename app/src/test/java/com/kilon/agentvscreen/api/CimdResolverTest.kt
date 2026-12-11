@@ -380,36 +380,11 @@ class CimdResolverTest {
     }
 
     @Test
-    fun failedMetadataFetchStopsAdvertisingCimdSoClientsFallBackToDcr() {
-        var now = 1_000_000L
-        CimdResolver.clock = { now }
-        fun advertisedInMetadata(): Boolean =
-            JSONObject(String(PublicOAuth.authorizationServerMetadata("https://phone.example.com").body, Charsets.UTF_8))
-                .optBoolean("client_id_metadata_document_supported", false)
-        assertTrue(advertisedInMetadata())
-
-        CimdResolver.dnsResolver = { arrayOf(InetAddress.getByName("93.184.216.34")) }
-        CimdResolver.httpFetcher = { _, _ ->
-            CimdResolver.FetchResponse(302, null, null, ByteArray(0), "https://gate.example.net/")
-        }
-        assertTrue(CimdResolver.resolve("https://client.example.com/oauth/client.json", "203.0.113.50") is CimdResolver.Result.Error)
-        assertFalse("CIMD must not be advertised right after a failed fetch", advertisedInMetadata())
-        val meta = JSONObject(String(PublicOAuth.authorizationServerMetadata("https://phone.example.com").body, Charsets.UTF_8))
-        assertTrue("DCR stays available as the fallback", meta.has("registration_endpoint"))
-
-        now += CimdResolver.FALLBACK_MS
-        assertTrue("CIMD is advertised again after the fallback window", advertisedInMetadata())
-
-        // A malformed client_id URL is rejected before any fetch and does not switch CIMD off.
-        assertTrue(CimdResolver.resolve("http://client.example.com/x", "203.0.113.51") is CimdResolver.Result.Error)
-        assertTrue(advertisedInMetadata())
-    }
-
-    @Test
-    fun publicOAuthAdvertisesCimdAndPropagatesVerifiedDomainToStrongConfirm() {
+    fun publicOAuthPrefersDcrButStillResolvesUrlClientIdsWithVerifiedDomain() {
         val metaResp = PublicOAuth.authorizationServerMetadata("https://phone.example.com")
         val meta = JSONObject(String(metaResp.body, Charsets.UTF_8))
-        assertTrue(meta.getBoolean("client_id_metadata_document_supported"))
+        // CIMD is not advertised (the phone's own network decides whether it can fetch metadata); DCR is the path.
+        assertFalse(meta.has("client_id_metadata_document_supported"))
         assertTrue(meta.has("registration_endpoint"))
 
         val cimdUrl = "https://mcp.trusted.example/oauth/client.json"

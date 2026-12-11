@@ -1290,8 +1290,8 @@ public_oauth_a_confirmation_card_is_on	agent	手机上已经弹出确认卡（�
 public_oauth_approve_on_your_phone	agent	请在手机上批准	Approve on your phone
 public_oauth_authorization_refused_phone_has_no	agent	无法授权：手机未设置锁屏密码	Authorization refused: phone has no screen lock
 public_oauth_cimd_failed	ui	手机读取客户端信息（{0}）失败：{1}	The phone could not read the client's metadata ({0}): {1}	スマートフォンでクライアント情報（{0}）を読み込めませんでした：{1}
-public_oauth_cimd_redirected	ui	手机读取客户端信息 {0} 时被重定向到 {1}，按 OAuth 规范不能继续。常见原因是手机上的代理或 VPN 没有接管 Agent-VScreen 的流量，或当前线路访问不到该网站。	Reading the client metadata at {0} was redirected to {1}, which OAuth does not allow. Usually the phone's proxy or VPN does not cover Agent-VScreen's traffic, or the current route cannot reach that site.	クライアント情報 {0} の読み込みが {1} へリダイレクトされました。OAuth ではこれを続行できません。多くの場合、スマートフォンのプロキシや VPN が Agent-VScreen の通信を対象にしていないか、現在の経路からそのサイトに接続できません。
-public_oauth_cimd_retry_with_dcr	ui	已暂时改用动态注册：在客户端里重新连接（必要时删除后重新添加），即可在手机上确认配对。	Switched to dynamic registration for now: reconnect from the client (remove and add it again if needed), then approve the pairing on the phone.	一時的に動的登録へ切り替えました。クライアントから再接続し（必要なら削除して追加し直し）、スマートフォンでペアリングを承認してください。
+public_oauth_cimd_redirected	ui	手机读取客户端信息 {0} 时被重定向到 {1}，按 OAuth 规范不能继续。	Reading the client metadata at {0} was redirected to {1}, which OAuth does not allow.	クライアント情報 {0} の読み込みが {1} へリダイレクトされたため、OAuth の規定により続行できません。
+public_oauth_cimd_retry_with_dcr	ui	请在客户端里删除这个连接后重新添加，客户端会改用动态注册，不再需要手机读取该地址。	Remove this connection in the client and add it again; the client will then use dynamic registration, which does not need the phone to read that address.	クライアントでこの接続を削除して追加し直してください。クライアントは動的登録を使うようになり、スマートフォンがそのアドレスを読み込む必要はなくなります。
 public_oauth_cimd_title	ui	无法验证 MCP 客户端	Could not verify the MCP client	MCP クライアントを検証できません
 public_oauth_no_redirect_device_code	agent	无回调地址（设备码配对）	no redirect (device code)
 public_oauth_public_mcp_requires_a_screen	agent	公网接入要求手机已设置锁屏密码或生物识别，不允许长按确认。	Public MCP requires a screen lock PIN or biometric on the phone.
