@@ -122,14 +122,18 @@ fun SettingsTab(bottom: Dp) {
             val screenMode by com.kilon.agentvscreen.core.VScreenStore.phoneScreenMode.collectAsState()
             val sleepsWithPhone = BackgroundOperation.currentDisplay()?.let { !com.kilon.agentvscreen.core.VScreenAwake.canWakeAlone(it) } == true
             val inputBlocked = com.kilon.agentvscreen.core.InputReach.lastBlocked()
+            // 2.0.4: on Samsung "Keep on during tasks" can leave the background screen black while the main screen is lit.
+            val keepOnMayBlank = remember { com.kilon.agentvscreen.core.Vendor.keepOnMayBlankHere() }
             val modeItems = listOf(
                 tr(S.settings_allow_sleep),
-                tr(S.settings_keep_on_during_tasks) + if (sleepsWithPhone && !inputBlocked) tr(S.settings_recommended) else "",
-                tr(S.settings_wake_when_needed) + if (inputBlocked) tr(S.settings_recommended) else "",
+                tr(S.settings_keep_on_during_tasks) + if (sleepsWithPhone && !inputBlocked && !keepOnMayBlank) tr(S.settings_recommended) else "",
+                tr(S.settings_wake_when_needed) + if (inputBlocked || keepOnMayBlank) tr(S.settings_recommended) else "",
             )
             val modeSummary = when {
                 inputBlocked && screenMode != com.kilon.agentvscreen.core.VScreenStore.PhoneScreenMode.WAKE_WHEN_NEEDED ->
                     tr(S.settings_the_system_blocks_background_screen)
+                keepOnMayBlank && screenMode == com.kilon.agentvscreen.core.VScreenStore.PhoneScreenMode.KEEP_ON ->
+                    tr(S.settings_samsung_keep_on_may_turn)
                 sleepsWithPhone && screenMode == com.kilon.agentvscreen.core.VScreenStore.PhoneScreenMode.ALLOW_SLEEP ->
                     tr(S.settings_the_background_screen_pauses_when)
                 else -> null

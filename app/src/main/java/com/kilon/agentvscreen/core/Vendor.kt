@@ -20,6 +20,11 @@ internal interface Vendor {
     fun adbLimitedFix(): String = tr(S.vendor_in_developer_options_find_the)
     /** The system property that names this maker's OS version. */
     fun osName(prop: (String) -> String): String = ""
+    /**
+     * 2.0.4: under "Keep on during tasks" the background screen can show black while the main screen is lit (reported
+     * on a Samsung phone; "Wake when needed" fixed it). Settings then recommends "Wake when needed" instead.
+     */
+    val keepOnMayBlank: Boolean get() = false
 
     /** Phone maker and system. */
     data class Device(val vendor: String, val brand: String, val model: String, val os: String, val sdk: Int)
@@ -60,7 +65,30 @@ internal interface Vendor {
         )
     }
 
+    /**
+     * 2.0.4: Samsung had no layer of its own, so a report from a Galaxy phone (black background screen) carried no
+     * One UI version. Adds the version, and the "Keep on during tasks" black-screen hint ([keepOnMayBlank]).
+     */
+    private object Samsung : Vendor {
+        override fun osName(prop: (String) -> String) = oneUiName(prop("ro.build.version.oneui"))
+        override fun hints() = listOf(tr(S.vendor_samsung_keep_on_may_black))
+        override val keepOnMayBlank: Boolean get() = true
+    }
+
     companion object {
+        /**
+         * `ro.build.version.oneui` as a name (pure, unit-tested): "60101" -> "One UI 6.1.1", "70000" -> "One UI 7.0".
+         * Anything that is not that five-digit code is shown as it is; empty stays empty.
+         */
+        fun oneUiName(raw: String?): String {
+            val v = (raw ?: "").trim()
+            if (v.isEmpty()) return ""
+            val n = v.toIntOrNull()
+            if (n == null || v.length != 5) return "One UI $v"
+            val major = n / 10000; val minor = n / 100 % 100; val patch = n % 100
+            return "One UI $major.$minor" + if (patch != 0) ".$patch" else ""
+        }
+
         /** Maker key from the build fields (pure, unit-tested). */
         fun keyOf(manufacturer: String?, brand: String?): String {
             val m = (manufacturer ?: "").lowercase(); val b = (brand ?: "").lowercase()
@@ -70,12 +98,12 @@ internal interface Vendor {
                 m.contains("huawei") -> "huawei"
                 m.contains("xiaomi") || b.contains("redmi") || b.contains("poco") -> "xiaomi"
                 m.contains("oppo") || b.contains("oneplus") || b.contains("realme") -> "oppo"
-                m.contains("samsung") -> "samsung"
+                m.contains("samsung") || b.contains("samsung") -> "samsung"
                 else -> m.ifEmpty { "unknown" }
             }
         }
 
-        fun of(key: String): Vendor = when (key) { "vivo" -> Vivo; "honor", "huawei" -> Honor; "xiaomi" -> Xiaomi; "oppo" -> Oppo; else -> Generic }
+        fun of(key: String): Vendor = when (key) { "vivo" -> Vivo; "honor", "huawei" -> Honor; "xiaomi" -> Xiaomi; "oppo" -> Oppo; "samsung" -> Samsung; else -> Generic }
 
         @Volatile private var cached: Device? = null
 
@@ -86,5 +114,8 @@ internal interface Vendor {
         }
 
         val current: Vendor get() = of(device.vendor)
+
+        /** [keepOnMayBlank] for this phone from the build fields only (no shell call, safe on the main thread). */
+        fun keepOnMayBlankHere(): Boolean = of(keyOf(android.os.Build.MANUFACTURER, android.os.Build.BRAND)).keepOnMayBlank
     }
 }
