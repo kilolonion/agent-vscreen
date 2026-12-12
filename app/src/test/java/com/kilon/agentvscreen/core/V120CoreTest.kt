@@ -114,6 +114,8 @@ class V120CoreTest {
         assertEquals("One UI 6.1.1", Vendor.oneUiName("60101")); assertEquals("One UI 7.0", Vendor.oneUiName("70000"))
         assertEquals("One UI 5.1", Vendor.oneUiName(" 50100 ")); assertEquals("", Vendor.oneUiName("")); assertEquals("", Vendor.oneUiName(null))
         assertEquals("One UI 8", Vendor.oneUiName("8"))
+        assertTrue(Vendor.of("samsung").keepOnMayBlank); assertTrue(Vendor.of("samsung").hints().isNotEmpty())
+        assertFalse(Vendor.of("nobody").keepOnMayBlank); assertFalse(Vendor.of("vivo").keepOnMayBlank)
         assertTrue(Vendor.of("nobody").downscaleHint().isNotEmpty())
         assertTrue(Vendor.of("oppo").adbLimitedFix().contains("切成英文"))
         assertTrue(Vendor.of("oppo").adbLimitedFix().contains("“权限监控”，要关闭"))

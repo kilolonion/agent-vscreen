@@ -20,6 +20,11 @@ internal interface Vendor {
     fun adbLimitedFix(): String = tr(S.vendor_in_developer_options_find_the)
     /** The system property that names this maker's OS version. */
     fun osName(prop: (String) -> String): String = ""
+    /**
+     * 2.0.4: under "Keep on during tasks" the background screen can show black while the main screen is lit (reported
+     * on a Samsung phone; "Wake when needed" fixed it). Settings then recommends "Wake when needed" instead.
+     */
+    val keepOnMayBlank: Boolean get() = false
 
     /** Phone maker and system. */
     data class Device(val vendor: String, val brand: String, val model: String, val os: String, val sdk: Int)
@@ -62,10 +67,12 @@ internal interface Vendor {
 
     /**
      * 2.0.4: Samsung had no layer of its own, so a report from a Galaxy phone (black background screen) carried no
-     * One UI version. Only the version is added here; no Samsung-specific behaviour.
+     * One UI version. Adds the version, and the "Keep on during tasks" black-screen hint ([keepOnMayBlank]).
      */
     private object Samsung : Vendor {
         override fun osName(prop: (String) -> String) = oneUiName(prop("ro.build.version.oneui"))
+        override fun hints() = listOf(tr(S.vendor_samsung_keep_on_may_black))
+        override val keepOnMayBlank: Boolean get() = true
     }
 
     companion object {
@@ -107,5 +114,8 @@ internal interface Vendor {
         }
 
         val current: Vendor get() = of(device.vendor)
+
+        /** [keepOnMayBlank] for this phone from the build fields only (no shell call, safe on the main thread). */
+        fun keepOnMayBlankHere(): Boolean = of(keyOf(android.os.Build.MANUFACTURER, android.os.Build.BRAND)).keepOnMayBlank
     }
 }
