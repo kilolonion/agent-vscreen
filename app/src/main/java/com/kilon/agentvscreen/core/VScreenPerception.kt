@@ -52,6 +52,10 @@ object VScreenPerception {
         @Volatile var ocrMs = 0L
         @Volatile var ocrEngine: String = VScreenOcr.ENGINE
         @Volatile var blankSince = 0L
+        /** 2.0.4-beta6 ([PictureFeed]): accessibility texts on the last reading taken while the picture was flat. */
+        @Volatile var a11yWhileBlank = 0
+        /** 2.0.4-beta6: the current stretch of a dead picture feed over a page, null = none. */
+        @Volatile var stuck: PictureFeed.Episode? = null
         /** 2.0.3-beta2 (#83): background readings in a row that found the picture changed again (an animated screen). */
         var changeStreak = 0
         /** 1.3: which cells keep moving on their own (video, carousel); fed with every frame. */
@@ -314,6 +318,19 @@ object VScreenPerception {
         ?.let { SystemClock.elapsedRealtime() - it }?.takeIf { it >= BLANK_MS }
 
     /**
+     * 2.0.4-beta6 ([PictureFeed]): the picture feed of [displayId] looks dead (flat picture, accessibility reads a page);
+     * null = it does not. `status` reports it, `fix picture_stuck` reconnects it.
+     */
+    fun pictureStuck(displayId: Int): PictureFeed.Episode? = watcher(displayId)?.takeIf { it.running }?.stuck
+
+    /** 2.0.4-beta6: a reconnect from outside the loop (`fix picture_stuck`) brought a picture with content back. */
+    fun feedBack(displayId: Int) {
+        val w = watcher(displayId) ?: return
+        if (w.stuck != null) PictureFeed.recoveries++
+        w.stuck = null; w.blankSince = 0L; w.a11yWhileBlank = 0
+    }
+
+    /**
      * 1.3: the areas of [displayId] that keep moving on their own right now (a playing video, a carousel), or null.
      * Taken before an action, it tells the waits what not to wait for (see [MotionTrack]).
      */
@@ -430,6 +447,7 @@ object VScreenPerception {
             } else w.motion?.let { it.feed(now, BooleanArray(it.cols * it.rows)) }
             val uniform = VScreenActivity.uniform(fv.first)
             if (uniform) { if (w.blankSince == 0L) w.blankSince = now } else w.blankSince = 0L
+            checkFeed(w, now)
             val forced = w.forceOcr
             val baseGap = maxOf(1_000L, w.ocrMs * 2)
             // A screen that settled ends an animation streak; one that keeps changing backs off while no command runs.
@@ -454,6 +472,7 @@ object VScreenPerception {
                                     .mapNotNull { n -> n.words?.take(120)?.let { it to d.toFrame(n.box) } }
                                     .take(200).toList()
                             }.getOrNull().orEmpty()
+                            w.a11yWhileBlank = if (uniform) a11yPairs.count { it.first.isNotBlank() } else 0
                             if (!w.running || d.released || isOcrPaused(d.displayId)) return@execute
                             val r = runCatching { VScreenOcr.recognize(d.displayId, frameCopy, frameVer, accurate = VScreenOcr.accurateEnabled()) }.getOrNull()
                             if (r != null) { w.ocrMs = r.ms; w.ocrEngine = r.engine }
@@ -490,6 +509,39 @@ object VScreenPerception {
             val left = MIN_GAP_MS - (SystemClock.elapsedRealtime() - t0)
             if (left > 0) Thread.sleep(left)
         }
+    }
+
+    /**
+     * 2.0.4-beta6 ([PictureFeed]): a picture that stays flat while accessibility reads a page is a dead capture feed,
+     * not the page. Reconnect the feed (never rebuild the screen), a few times at most; a picture with content again
+     * ends the episode.
+     */
+    private fun checkFeed(w: Watcher, now: Long) {
+        val d = w.d
+        val ep = w.stuck
+        if (w.blankSince == 0L) {
+            if (ep != null) {
+                if (ep.tries > 0) {
+                    PictureFeed.recoveries++
+                    AppLogger.info(TAG, "picture feed on display ${d.displayId} is back after ${ep.tries} reconnect(s)")
+                }
+                w.stuck = null
+            }
+            w.a11yWhileBlank = 0
+            return
+        }
+        if (ep == null && !PictureFeed.stuck(now - w.blankSince, w.a11yWhileBlank)) return
+        val e = ep ?: PictureFeed.Episode(w.blankSince).also {
+            w.stuck = it
+            AppLogger.warning(TAG, "picture feed on display ${d.displayId} looks dead: flat for ${now - w.blankSince} ms, accessibility reads ${w.a11yWhileBlank} texts")
+        }
+        if (d.parked || d.released || d.colorFastMode) return
+        val step = PictureFeed.next(e.tries, now - e.lastTryAtMs)
+        if (step != PictureFeed.Step.SOFT && step != PictureFeed.Step.HARD) return
+        e.tries++; e.lastTryAtMs = now
+        PictureFeed.reattaches++
+        runCatching { d.reattachSurface(hard = step == PictureFeed.Step.HARD) }
+            .onFailure { AppLogger.warning(TAG, "picture feed reattach: ${it.message}") }
     }
 
     private fun finish(w: Watcher) {

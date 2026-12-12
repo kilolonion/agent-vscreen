@@ -24,12 +24,12 @@ import com.kilon.agentvscreen.cmd.VScreenOffloadHandler.Companion.lastActivity
 // Part of VScreenOffloadHandler (see that file for the command table and shared state).
 
 private val AUTO_FIXABLE = setOf("background_network", "not_connected", "no_accessibility", "app_owned_display", "a11y_not_ready", "accessibility_cannot_see_display",
-    "not_foreground_service", "remote_down", "silent_apps")
+    "not_foreground_service", "remote_down", "silent_apps", "picture_stuck")
 
 private val FIX_KEYS = listOf(
     "not_connected", "not_foreground_service", "remote_down", "silent_apps", "frozen_in_background",
     "no_privilege", "no_accessibility", "app_owned_display", "no_display_focus",
-    "accessibility_cannot_see_display", "a11y_not_ready", "background_network",
+    "accessibility_cannot_see_display", "a11y_not_ready", "background_network", "picture_stuck",
 )
 
 private fun fixWhat(code: String): String? = when (code) {
@@ -45,6 +45,7 @@ private fun fixWhat(code: String): String? = when (code) {
     "accessibility_cannot_see_display" -> tr(S.vscreen_screen_commands_restart_the_accessibility_service_and)
     "a11y_not_ready" -> tr(S.vscreen_screen_commands_wait_and_check_the_widget)
     "background_network" -> tr(S.vscreen_screen_commands_exempt_agent_vscreen_from_battery)
+    "picture_stuck" -> tr(S.vscreen_screen_commands_reconnect_the_picture_feed)
     else -> null
 }
 
@@ -302,6 +303,18 @@ internal fun VScreenOffloadHandler.fixOne(sid: String?, code: String, args: Offl
             if (ok) true to msg else false to tr(S.vscreen_screen_commands_the_rest_the_user_does, msg, pw.manualSteps())
         }
         "no_display_focus" -> false to tr(S.vscreen_screen_commands_the_screen_lacking_its_own)
+        "picture_stuck" -> {
+            val d = BackgroundOperation.previewDisplayFor(sid ?: "") ?: return false to tr(S.vscreen_screen_commands_there_is_no_screen_right_2)
+            if (d.parked) return false to tr(S.vscreen_screen_commands_picture_feed_parked)
+            // A detach and give-back, like a very short park: the screen is not rebuilt, the app keeps its page.
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            if (!d.reattachSurface(hard = true)) return false to tr(S.vscreen_screen_commands_picture_feed_refused)
+            com.kilon.agentvscreen.core.PictureFeed.reattaches++
+            val f = d.awaitFrameAfter(t0, 3_000)
+            if (f != null && d.latestCaptureAtMs >= t0 && !com.kilon.agentvscreen.core.VScreenActivity.uniform(f))
+                true to tr(S.vscreen_screen_commands_picture_feed_back).also { com.kilon.agentvscreen.core.VScreenPerception.feedBack(d.displayId) }
+            else false to tr(S.vscreen_screen_commands_picture_feed_still_flat)
+        }
         "not_foreground_service" -> com.kilon.agentvscreen.host.Heal.foreground(context)
         "remote_down" -> com.kilon.agentvscreen.host.Heal.remote(context)
         "silent_apps" -> com.kilon.agentvscreen.host.Heal.sound()
