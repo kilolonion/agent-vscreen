@@ -38,6 +38,22 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 92,
+            versionName = "2.0.4-beta6",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.USER, "副屏画面断开后自动接回",
+                    "副屏画面长时间是一整片纯色、无障碍却还能读到页面时，会自动重新接上画面，不重建副屏，应用停在原来的页面；status 会报 picture_stuck，fix picture_stuck 可立即重连。",
+                    "The background screen's picture reconnects by itself",
+                    "When the picture of the background screen stays one flat color while accessibility still reads the page, the picture is reconnected without rebuilding the screen, so the app stays on its page; status reports picture_stuck and fix picture_stuck reconnects at once.",
+                    null),
+                Item(Kind.IMPROVED, Audience.USER, "三星手机推荐“需要时点亮”",
+                    "三星手机上“任务中保持亮屏”可能在主屏亮着时让副屏黑屏，设置里改为推荐“需要时点亮”并给出提示；诊断显示 One UI 版本。",
+                    "Samsung phones recommend Wake when needed",
+                    "On Samsung phones Keep on during tasks can turn the background screen black while the main screen is on, so Settings recommends Wake when needed and says why; the diagnostic shows the One UI version.",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 91,
             versionName = "2.0.4-beta5",
             items = listOf(

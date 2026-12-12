@@ -2,6 +2,11 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.4-beta6 (versionCode 92)
+
+- **Dead picture feed reconnects** (#122): when the background screen's picture stays one flat color for 20 s while accessibility still reads at least 3 texts, the capture surface is handed to the display again (as is, then detached and given back, at most 3 times) without rebuilding the screen, so the app keeps its page. `status` warns `picture_stuck`, `fix picture_stuck` reconnects at once, and the diagnostic counts reconnects and recoveries.
+- **Samsung recommends Wake when needed** (#121): on Samsung phones Settings marks Wake when needed as recommended, and Keep on during tasks gets a hint that it can black out the background screen while the main screen is on; the diagnostic shows the One UI version and status lists the Samsung device tip.
+
 ## 2.0.4-beta5 (versionCode 91)
 
 - **Frames on demand** (#118): between commands a background screen that keeps changing is converted about once a second (full rate during commands, takeover, lessons and boosts); the background reading no longer makes its own full-size copy; the PP-OCR sessions are closed when the service stops.

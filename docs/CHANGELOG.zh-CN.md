@@ -2,6 +2,11 @@
 
 以下按时间倒序列出完整版本历史；另见 [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) 与 [English Changelog](CHANGELOG.md)。
 
+## 2.0.4-beta6（versionCode 92）
+
+- **画面通道断开自动重连**（#122）：副屏画面连续 20 秒是一整片纯色、无障碍却还能读到至少 3 段文字时，把截图表面重新交给副屏（先原样，再断开后交回，最多 3 次），不重建副屏，应用保留页面；`status` 报 `picture_stuck` 警告，`fix picture_stuck` 立即重连，诊断记录重连和恢复次数。
+- **三星推荐“需要时点亮”**（#121）：三星手机的设置里把“需要时点亮”标为推荐，选“任务中保持亮屏”时提示主屏亮着可能让副屏黑屏；诊断显示 One UI 版本，status 列出三星设备提示。
+
 ## 2.0.4-beta5（versionCode 91）
 
 - **副屏帧按需转换**（#118）：命令之间持续变化的副屏约每秒转换一帧（执行命令、接管、示教和 boost 时照常）；后台读屏不再自行复制整屏图；服务停止时关闭 PP-OCR 会话。
