@@ -709,14 +709,40 @@ class VScreenDisplay private constructor(
     @Volatile var parked = false
         private set
 
+    /** 2.0.4-beta6: park, unpark and [reattachSurface] change the surface one at a time. */
+    private val surfaceLock = Any()
+
     /** Detach the surface. False when it could not be done (the screen keeps running). */
-    fun park(): Boolean {
+    fun park(): Boolean { synchronized(surfaceLock) {
         if (released || parked) return parked
         val ok = if (shellOwned) VScreenRemoteDisplay.park(displayId).isSuccess
         else runCatching { virtualDisplay?.surface = null; virtualDisplay != null }.getOrDefault(false)
         if (ok) parked = true
         return ok
-    }
+    } }
+
+    /**
+     * 2.0.4-beta6 ([PictureFeed]): hand the same capture surface to the display again when the picture feed went dead,
+     * without parking or rebuilding the screen (the app keeps its page). [hard] detaches it first, like a very short
+     * park. An app-owned display ignores the same surface given again, so it always goes the hard way. False when
+     * parked, released or the system refused.
+     */
+    fun reattachSurface(hard: Boolean): Boolean { synchronized(surfaceLock) {
+        if (released || parked) return false
+        val ok = if (shellOwned) {
+            val detached = !hard || VScreenRemoteDisplay.park(displayId).isSuccess
+            // Never leave the screen without its surface, also when the detach went wrong half way.
+            VScreenRemoteDisplay.setSurface(displayId, reader.surface).isSuccess && detached
+        } else runCatching {
+            val vd = virtualDisplay ?: return false
+            vd.surface = null
+            vd.surface = reader.surface
+            true
+        }.getOrDefault(false)
+        if (ok) { boost(3_000); requestFreshFrame() }
+        AppLogger.warning(TAG, "picture feed reattach on display $displayId (hard=$hard): ${if (ok) "done" else "failed"}")
+        return ok
+    } }
 
     /** Give the surface back and wait (max ~3 s) for the first new frame. Returns a short note. */
     fun unpark(): String = unparkResult().let { resumeText(it) }
@@ -738,10 +764,11 @@ class VScreenDisplay private constructor(
     fun unparkResult(): Resume {
         if (!parked || released) { parked = false; return Resume(RESUME_RUNNING, 0L) }
         val t0 = SystemClock.elapsedRealtime()
-        fun attach(): Boolean = if (shellOwned) VScreenRemoteDisplay.setSurface(displayId, reader.surface).isSuccess
+        fun attach(): Boolean = synchronized(surfaceLock) {
+            if (shellOwned) VScreenRemoteDisplay.setSurface(displayId, reader.surface).isSuccess
             else runCatching { virtualDisplay?.surface = reader.surface; true }.getOrDefault(false)
-        var ok = attach()
-        parked = false
+        }
+        var ok = synchronized(surfaceLock) { attach().also { parked = false } }
         boost(3_000)
         val deadline = t0 + 3_000
         var halfRetried = false

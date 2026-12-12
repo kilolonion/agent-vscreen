@@ -88,6 +88,11 @@ internal fun diagReport(context: android.content.Context, request: DiagRequest =
             com.kilon.agentvscreen.core.VScreenDisplay.lastRemoteError?.let { appendLine("screen service error: $it") }
             com.kilon.agentvscreen.core.VScreenRemoteDisplay.rejectedFlags.forEach { appendLine("display flags refused: $it") }
             appendLine("input reach: ${com.kilon.agentvscreen.core.InputReach.diagSummary(st.displayId)}")
+            // 2.0.4-beta6: dead picture feed (flat picture while accessibility reads a page), reconnects and recoveries.
+            com.kilon.agentvscreen.core.PictureFeed.let { pf ->
+                val now = BackgroundOperation.currentDisplay()?.let { com.kilon.agentvscreen.core.VScreenPerception.pictureStuck(it.displayId) }
+                appendLine("picture feed: ${if (now != null) "stuck, ${now.tries} reconnect(s) this time" else "ok"}; reconnects ${pf.reattaches}, came back ${pf.recoveries}")
+            }
             append("hold: ${ActHold.diagSummary()}")
         }, topics = screenTopics)
     }

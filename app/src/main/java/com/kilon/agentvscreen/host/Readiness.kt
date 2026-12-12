@@ -72,6 +72,8 @@ object Readiness {
         val unhealthyWatchdogs: List<String> = emptyList(),
         /** Root was authorized and intentionally stopped for on-demand sleep (restarts on wake/command). */
         val rootSleeping: Boolean = false,
+        /** 2.0.4-beta6: reconnects tried on a dead picture feed (PictureFeed); null = the picture feed is fine. */
+        val pictureStuckTries: Int? = null,
     )
 
     private fun noPrivilege(privilege: String, rootSleeping: Boolean): Boolean =
@@ -110,6 +112,11 @@ object Readiness {
         }
         if (i.ownFocus == false)
             add(Item("no_display_focus", false, tr(S.readiness_the_screen_has_no_input)))
+        i.pictureStuckTries?.let { tries ->
+            add(Item("picture_stuck", false,
+                if (tries >= com.kilon.agentvscreen.core.PictureFeed.MAX_TRIES) tr(S.readiness_picture_stuck_gave_up, tries)
+                else tr(S.readiness_picture_stuck_reconnecting)))
+        }
         if (i.shellOwned == false) {
             val srcName = Privileged.name()
             add(Item("app_owned_display", false, tr(S.readiness_the_screen_service_is_unavailable, srcName)))
@@ -334,6 +341,7 @@ object Readiness {
             a11ySeesScreen = if (a11y && d != null) BackgroundOperation.nodeRoots(d.displayId).isNotEmpty() || runCatching { com.kilon.agentvscreen.core.VScreenShell.topActivity(d.displayId) }.getOrNull() == null else null,
             powerProblems = runCatching { com.kilon.agentvscreen.core.VScreenPower.check(ctx).let { if (it.ok) emptyList() else it.problems() } }.getOrNull(),
             ownFocus = d?.ownFocus, shellOwned = d?.shellOwned,
+            pictureStuckTries = d?.let { com.kilon.agentvscreen.core.VScreenPerception.pictureStuck(it.displayId)?.tries },
         ))
     }
 
