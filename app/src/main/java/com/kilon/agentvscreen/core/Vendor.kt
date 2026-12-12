@@ -60,7 +60,28 @@ internal interface Vendor {
         )
     }
 
+    /**
+     * 2.0.4: Samsung had no layer of its own, so a report from a Galaxy phone (black background screen) carried no
+     * One UI version. Only the version is added here; no Samsung-specific behaviour.
+     */
+    private object Samsung : Vendor {
+        override fun osName(prop: (String) -> String) = oneUiName(prop("ro.build.version.oneui"))
+    }
+
     companion object {
+        /**
+         * `ro.build.version.oneui` as a name (pure, unit-tested): "60101" -> "One UI 6.1.1", "70000" -> "One UI 7.0".
+         * Anything that is not that five-digit code is shown as it is; empty stays empty.
+         */
+        fun oneUiName(raw: String?): String {
+            val v = (raw ?: "").trim()
+            if (v.isEmpty()) return ""
+            val n = v.toIntOrNull()
+            if (n == null || v.length != 5) return "One UI $v"
+            val major = n / 10000; val minor = n / 100 % 100; val patch = n % 100
+            return "One UI $major.$minor" + if (patch != 0) ".$patch" else ""
+        }
+
         /** Maker key from the build fields (pure, unit-tested). */
         fun keyOf(manufacturer: String?, brand: String?): String {
             val m = (manufacturer ?: "").lowercase(); val b = (brand ?: "").lowercase()
@@ -70,12 +91,12 @@ internal interface Vendor {
                 m.contains("huawei") -> "huawei"
                 m.contains("xiaomi") || b.contains("redmi") || b.contains("poco") -> "xiaomi"
                 m.contains("oppo") || b.contains("oneplus") || b.contains("realme") -> "oppo"
-                m.contains("samsung") -> "samsung"
+                m.contains("samsung") || b.contains("samsung") -> "samsung"
                 else -> m.ifEmpty { "unknown" }
             }
         }
 
-        fun of(key: String): Vendor = when (key) { "vivo" -> Vivo; "honor", "huawei" -> Honor; "xiaomi" -> Xiaomi; "oppo" -> Oppo; else -> Generic }
+        fun of(key: String): Vendor = when (key) { "vivo" -> Vivo; "honor", "huawei" -> Honor; "xiaomi" -> Xiaomi; "oppo" -> Oppo; "samsung" -> Samsung; else -> Generic }
 
         @Volatile private var cached: Device? = null
 
