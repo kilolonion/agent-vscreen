@@ -507,6 +507,16 @@ if [ -s "$tmp/lost" ] && [ "$rc" -ne 0 ]; then
   echo "request_id=$rid" >&2
   exit 3
 fi
+# The POST sets a connect timeout and no overall one, so curl 28 means the connection was never made: the command was
+# not sent (2.0.4-beta7; it was reported as "may have executed" since beta2). Only a connection that broke after it
+# was made leaves the result unknown.
+if [ "$rc" -eq 28 ] && [ ! -s "$tmp/h" ]; then
+  case "$URL" in
+    http://127.0.0.1:*|http://localhost:*) echo "vscreen: NOT_READY «Agent-VScreen 5 秒内没有接受连接（$URL），命令没有发出：多半是系统把它冻结在后台了。请用户打开一次 Agent-VScreen。|Agent-VScreen did not accept the connection within 5 s ($URL); the command was not sent. The system most likely froze it in the background: ask the user to open Agent-VScreen once.»" >&2 ;;
+    *) remote_probe; echo "vscreen: NOT_READY «5 秒内连不上手机（$URL），命令没有发出。$(remote_why)|could not reach the phone within 5 s ($URL); the command was not sent. $(remote_why en)»" >&2 ;;
+  esac
+  exit 3
+fi
 case "$rc" in
   18|28|52|56)
     echo "vscreen: RESULT_UNKNOWN «连接在收到完整回包前中断。命令可能已经执行，未重发。|The connection closed before a complete response. The command may have executed and was not resent.» request_id=$rid" >&2
