@@ -54,6 +54,31 @@ object VScreenDetector {
 
     @Volatile private var engine: Engine? = null
     @Volatile private var loadError: String? = null
+    /** Runs using the engine now (taken inside [acquire], under the object lock), and when the last one ended. */
+    private var inUse = 0
+    @Volatile private var lastUse = 0L
+
+    /** Since when the loaded engine is unused; null when not loaded. A run in progress counts as use now. */
+    @Synchronized
+    fun idleSince(): Long? = if (engine == null) null else if (inUse > 0) SystemClock.elapsedRealtime() else lastUse
+
+    /** Close the engine when no run is using it ([ModelIdle], service stop). True when closed. */
+    @Synchronized
+    fun releaseIfIdle(): Boolean {
+        if (engine == null || inUse > 0) return false
+        close()
+        AppLogger.info(TAG, "released the detector model")
+        return true
+    }
+
+    @Synchronized
+    private fun acquire(ctx: Context): Engine? = engine(ctx)?.also { inUse++ }
+
+    @Synchronized
+    private fun done() {
+        inUse = (inUse - 1).coerceAtLeast(0)
+        lastUse = SystemClock.elapsedRealtime()
+    }
     @Volatile var lastMs = 0L; private set
     @Volatile private var checked = false
     @Volatile private var verifiedCacheTag: String? = null
@@ -158,6 +183,8 @@ object VScreenDetector {
             val env = OnnxRuntime.environment(appCtx)
             val s = OnnxRuntime.sessionOptions(appCtx, OrtSession.SessionOptions.OptLevel.ALL_OPT)
                 .use { env.createSession(DetectorModels.ensureFile(appCtx, m).absolutePath, it) }
+            lastUse = SystemClock.elapsedRealtime()
+            ModelIdle.used()
             Engine(env, s, m).also { engine = it }
         } catch (t: Throwable) {
             loadError = "${t.javaClass.simpleName}: ${t.message?.take(160)}"
@@ -175,7 +202,11 @@ object VScreenDetector {
         if (ctx == null) return null
         if (!checked) { checked = true; checkLastRun(ctx) }
         if (!active(ctx)) return null
-        val e = engine(ctx) ?: return null
+        val e = acquire(ctx) ?: return null
+        try { return detectWith(e, ctx, frame) } finally { done() }
+    }
+
+    private fun detectWith(e: Engine, ctx: Context, frame: Bitmap): List<Hit>? {
         val m = e.model
         val p = prefs(ctx)
         val t0 = SystemClock.elapsedRealtime()
