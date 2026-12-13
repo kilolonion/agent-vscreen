@@ -2,6 +2,10 @@
 
 以下按时间倒序列出完整版本历史；另见 [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) 与 [English Changelog](CHANGELOG.md)。
 
+## 2.0.4-beta8（versionCode 94）
+
+- **静音后核实是否真的安静**（#133）：静音是设置系统开关，已经在播放的音轨可能要等应用重新播放才生效。现在读回 `dumpsys audio` 的播放器：应用声音页列出正在出声的应用，标出已静音但仍在出声的（在应用里暂停再播放一次），由其它包（例如有独立 uid 的游戏运行时）发出的声音也会列出并可直接静音；手动静音和 `sound mute` 在音轨没停时如实说明；`sound list` 增加 `heard`。
+
 ## 2.0.4-beta7（versionCode 93）
 
 - **西班牙语界面**（#127）：界面可以切换为西班牙语。

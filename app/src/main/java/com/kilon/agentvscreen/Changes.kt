@@ -38,6 +38,17 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 94,
+            versionName = "2.0.4-beta8",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.BOTH, "静音后核实是否真的安静",
+                    "静音后按系统正在播放的音轨核实：应用声音页新增“正在出声的应用”，已静音但正在放的声音系统还没停的会说明要在应用里暂停再播放一次；由其它包（例如游戏运行时）发出的声音也会列出，可直接静音。sound list 增加 heard。",
+                    "Muting is checked against what is actually heard",
+                    "After muting, the system's playing tracks are read back: App sound has a new Heard now list; an app that is muted but whose playing track the system has not stopped is marked, with a note to pause and play again in the app; sound from another package (such as a game runtime) is listed too and can be muted there. sound list adds heard.",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 93,
             versionName = "2.0.4-beta7",
             items = listOf(

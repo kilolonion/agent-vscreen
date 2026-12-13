@@ -2,6 +2,10 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.4-beta8 (versionCode 94)
+
+- **Muting is checked against what is heard** (#133): muting sets a system switch, and a track that is already playing may only follow it when the app plays again. The players in `dumpsys audio` are now read back: App sound lists what is heard now, marks an app that is muted but still playing (pause and play again in the app), and lists sound from another package such as a game runtime with its own uid, which can be muted there; manual mute and `sound mute` say when the playing track was not stopped; `sound list` adds `heard`.
+
 ## 2.0.4-beta7 (versionCode 93)
 
 - **Spanish interface** (#127): the app can be shown in Spanish.
