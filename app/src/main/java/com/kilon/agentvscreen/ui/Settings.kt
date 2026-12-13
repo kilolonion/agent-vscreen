@@ -188,7 +188,7 @@ fun SettingsTab(bottom: Dp) {
                 summary = pvSummary,
                 onSelectedIndexChange = { i -> val v = com.kilon.agentvscreen.host.Privileged.Via.entries[i]
                     if (v != pv.via) scope.launch(Dispatchers.IO) { com.kilon.agentvscreen.host.Privileged.choose(ctx, v) } })
-            val names = listOf(tr(S.settings_system), "中文", "English", "日本語")
+            val names = listOf(tr(S.settings_system), "中文", "English", "日本語", "Español")
             OverlayDropdownPreference(items = names, selectedIndex = I18n.Lang.entries.indexOf(I18n.choice), title = "语言 / Language",
                 onSelectedIndexChange = { i ->
                     if (I18n.Lang.entries[i] != I18n.choice) {
