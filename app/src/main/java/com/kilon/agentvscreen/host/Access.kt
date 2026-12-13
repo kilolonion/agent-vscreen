@@ -32,16 +32,14 @@ object Access {
         val remoteInUse = led.lastRemoteAt > 0 && now - led.lastRemoteAt < IN_USE_MS
         val remote = when (ApiConfig.tailnetMode) {
             Tailnet.Mode.OFF -> null
-            Tailnet.Mode.SYSTEM -> Way("Tailscale App", when (st) {
-                ServiceControl.State.ON -> tr(S.access_ready)
-                ServiceControl.State.HIDDEN -> tr(S.access_unavailable_in_standby)
-                ServiceControl.State.BLOCKED -> tr(S.access_blocked)
-            }, st == ServiceControl.State.ON, remoteInUse)
+            Tailnet.Mode.SYSTEM -> Reach.now(ctx, Reach.Way.TAILSCALE_APP).let { r ->
+                Way("Tailscale App", Reach.label(r), r == Reach.State.ONLINE, remoteInUse)
+            }
             Tailnet.Mode.BUILTIN -> {
                 val p = Tailnet.phase(ctx)
                 Way("Tailscale", when (p) {
                     Tailnet.Phase.CONNECTED -> tr(S.access_connected)
-                    Tailnet.Phase.SERVICE_OFF -> if (st == ServiceControl.State.BLOCKED) tr(S.access_blocked) else tr(S.access_offline_in_standby)
+                    Tailnet.Phase.SERVICE_OFF -> Reach.label(Reach.now(ctx, Reach.Way.TAILSCALE_BUILTIN))
                     Tailnet.Phase.STARTING -> tr(S.access_connecting)
                     Tailnet.Phase.NEEDS_LOGIN -> tr(S.access_log_in)
                     Tailnet.Phase.EXPIRED -> tr(S.access_log_in_again)
@@ -52,7 +50,11 @@ object Access {
                 }, p == Tailnet.Phase.CONNECTED, remoteInUse)
             }
         }
-        return listOfNotNull(local, remote)
+        // 2.0.4: public access is a way in too, listed while it is open, with the same online rule ([Reach]).
+        val public = if (!PublicAccess.enabled) null else Reach.now(ctx, Reach.Way.PUBLIC).let { r ->
+            Way(PublicAccess.channel.title, Reach.label(r), r == Reach.State.ONLINE, false)
+        }
+        return listOfNotNull(local, remote, public)
     }
 
     /** The Connect tile: one line per way. */

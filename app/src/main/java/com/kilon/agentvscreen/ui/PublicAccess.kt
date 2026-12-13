@@ -66,6 +66,46 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * - Running status distinguishes `starting`, `cert` ("正在申请 HTTPS 证书，首次约 30–60 秒"), `on`, and `error`.
  * - User-initiated pairing-code claim (`PublicPairingCodeCard`) + optional strict pairing window mode.
  */
+/**
+ * 2.0.4: keep the service running while this page is on screen ([com.kilon.agentvscreen.host.UserHold]): on demand it
+ * is woken for the page, so status, self-tests and pairing work there without switching to always running.
+ */
+@Composable
+fun HoldServiceWhileShown(tag: String) {
+    val ctx = LocalContext.current.applicationContext
+    DisposableEffect(tag) {
+        com.kilon.agentvscreen.host.UserHold.acquire(ctx, tag)
+        onDispose { com.kilon.agentvscreen.host.UserHold.release(tag) }
+    }
+}
+
+/**
+ * 2.0.4: when public access is online ([com.kilon.agentvscreen.host.Reach]): any time when always running, with the
+ * service on demand. On demand it opens to the two ways to have it online more: always running, or a booked window.
+ */
+@Composable
+fun PublicOnlineTime() {
+    val ctx = LocalContext.current
+    val nav = LocalNav.current
+    val level by com.kilon.agentvscreen.host.ServiceControl.state.collectAsState()
+    var more by remember { mutableStateOf(false) }
+    Group {
+        if (level != com.kilon.agentvscreen.host.ServiceControl.State.HIDDEN) {
+            top.yukonga.miuix.kmp.basic.BasicComponent(title = tr(S.reach_online_time),
+                endActions = { Value(com.kilon.agentvscreen.host.Reach.onlineTime(level)) })
+            return@Group
+        }
+        ArrowPreference(title = tr(S.reach_online_time),
+            endActions = { Value(com.kilon.agentvscreen.host.Reach.onlineTime(level)) }, onClick = { more = !more })
+        if (more) {
+            ArrowPreference(title = tr(S.connect_switch_to_always_running), onClick = {
+                com.kilon.agentvscreen.host.ServiceControl.turnOn(ctx, "public online time"); more = false
+            })
+            ArrowPreference(title = tr(S.reach_book_window), onClick = { nav.go(Route.Schedules) })
+        }
+    }
+}
+
 @Composable
 fun PublicAccessPage() {
     val ctx = LocalContext.current
@@ -88,7 +128,9 @@ fun PublicAccessPage() {
         subtitle = tr(S.public_access_experimental_for_cloud_mcp_clients, channel.title),
         resetScrollKey = enabled,
     ) {
+        HoldServiceWhileShown("public")
         PublicChannelPicker()
+        PublicOnlineTime()
         if (enabled) Footnote(tr(S.public_access_switching_channel_turns_the_current))
         if (enabled) {
             PublicRunningSection(

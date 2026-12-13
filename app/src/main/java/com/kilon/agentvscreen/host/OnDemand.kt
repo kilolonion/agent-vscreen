@@ -14,6 +14,10 @@ package com.kilon.agentvscreen.host
  *
  * What keeps it up is said ([Keep]), on the home page and in the notification, so "running" is never unexplained. The
  * user holding the screen (takeover) always keeps it: nothing here closes a screen under the user's hand.
+ *
+ * 2.0.4 (rainbow: "按需开启…到底能不能开启公网，什么时候能开启"): remote ways in (built-in Tailscale, public access)
+ * live inside the service, so on demand they are online exactly while the service runs and never keep it up by
+ * themselves (public access used to: on demand then meant always running). See [Reach].
  */
 object OnDemand {
     /** An idle screen on demand is closed this long after the turn on it ended (a follow-up command still finds it). */
@@ -26,7 +30,7 @@ object OnDemand {
     const val CHECK_EVERY_MS = 10_000L
 
     /** Why the woken service stays up, most specific first. */
-    enum class Keep { TAKEOVER, ASK, WATCH, TASK, WINDOW, PUBLIC, SCREEN, TURN, RECENT }
+    enum class Keep { TAKEOVER, ASK, WATCH, TASK, WINDOW, USER, SCREEN, TURN, RECENT }
 
     data class Facts(
         val now: Long,
@@ -37,7 +41,8 @@ object OnDemand {
         val turn: Boolean,
         val windowOpen: Boolean,
         val liveAsk: Boolean,
-        val publicAccess: Boolean,
+        /** The user has a page open that needs the service: connection settings, public access, pairing ([UserHold]). */
+        val userPage: Boolean,
         val watches: Boolean,
         val tasks: Boolean,
     )
@@ -49,7 +54,7 @@ object OnDemand {
         f.watches -> Keep.WATCH
         f.tasks -> Keep.TASK
         f.windowOpen -> Keep.WINDOW
-        f.publicAccess -> Keep.PUBLIC
+        f.userPage -> Keep.USER
         f.screen -> Keep.SCREEN
         f.turn -> Keep.TURN
         f.now - f.lastCallAt < SLEEP_GRACE_MS || f.now - f.wokeAt < WAKE_GRACE_MS -> Keep.RECENT

@@ -567,6 +567,8 @@ object PublicAccess {
     fun sync(ctx: Context) {
         if (ThermalGuard.locked) return
         val app = ctx.applicationContext
+        // 2.0.4: on demand the service (and with it the 24 h check) can sleep for days: check before coming back online.
+        checkIdle(app)
         val tunnel = channel.tunnel.takeIf { enabled }
         stopTunnels("channel ${channel.key}, enabled=$enabled", keep = tunnel)
         if (tunnel != null) {
@@ -607,12 +609,16 @@ object PublicAccess {
             ?.putLong(KEY_LAST_ACTIVITY, now)
             ?.apply()
         if (startServerOnEnable) {
-            if (channel.tunnel != null) startTunnel(app) else ensureServer(app)
+            // 2.0.4 ([Reach]): public access lives in the service. Started here without it (on demand, asleep), the
+            // tunnel ran in a bare process: no foreground service, no 24 h check, and Funnel without its Tailscale
+            // node. Now the service is woken and brings it up ([sync]); if the service is off it stays open, offline.
+            if (HostService.isAlive) { if (channel.tunnel != null) startTunnel(app) else ensureServer(app) }
+            else ServiceControl.wake(app, "public access")
         }
         showOngoingNotification(app)
         Audit.security("public_enabled", "v=$ver channel=${channel.key}")
         AppLogger.info(TAG, "public access enabled (port=$boundPort)")
-        if (startServerOnEnable && channel == Channel.TAILSCALE && ApiConfig.tailnetMode == Tailnet.Mode.BUILTIN && ApiConfig.tailnetControlUrl == null) {
+        if (startServerOnEnable && HostService.isAlive && channel == Channel.TAILSCALE && ApiConfig.tailnetMode == Tailnet.Mode.BUILTIN && ApiConfig.tailnetControlUrl == null) {
             Thread({ Tailnet.restart(app) }, "vscreen-public-ts-restart").apply { isDaemon = true }.start()
         }
     }

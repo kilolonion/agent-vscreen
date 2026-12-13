@@ -86,16 +86,17 @@ object ServiceControl {
      * Agents may not use the phone until the user says so.
      *
      * 2.0.0-beta12 (rainbow: "关闭" must close it like killing it from recents, or we are as hard to get rid of as
-     * malware): off leaves nothing running: public access (its tunnels and server; remembered, and turned back on with
-     * the service), the built-in Tailscale node, watches, tasks, booked-window alarms, the screen and the privileged
-     * screen service process, and at last this app's own process once none of its pages is open.
+     * malware): off leaves nothing running: public access (its tunnels and server), the built-in Tailscale node,
+     * watches, tasks, booked-window alarms, the screen and the privileged screen service process, and at last this
+     * app's own process once none of its pages is open.
+     *
+     * 2.0.4: public access stays open (its switch is "allowed", see [Reach]); it goes offline with the service and is
+     * online again whenever the service runs. Nothing to remember and restore any more.
      */
     fun block(ctx: Context, why: String) {
         sleepGen.incrementAndGet()
         val app = ctx.applicationContext
-        val publicWasOn = PublicAccess.enabled
-        offPrefs(app).edit().putBoolean(K_PUBLIC_WAS_ON, publicWasOn).apply()
-        if (publicWasOn) runCatching { PublicAccess.disable(app, "service_off") }
+        PublicAccess.closePairingWindow()
         Prefs.setServiceOn(ctx, false); Prefs.setBlocked(ctx, true)
         runCatching { com.kilon.agentvscreen.cmd.Tasks.cancelForHeat() }
         // 1.4.2-beta6: off at once, not when the service gets round to onDestroy: until then a command still running
@@ -122,7 +123,7 @@ object ServiceControl {
     private const val K_PUBLIC_WAS_ON = "public_was_on"
     private fun offPrefs(ctx: Context) = ctx.getSharedPreferences("service_off_v1", Context.MODE_PRIVATE)
 
-    /** Back on after "off": public access comes back if it was on when the service was turned off. */
+    /** Before 2.0.4, "off" turned public access off and remembered it: an upgrade from that state opens it again once. */
     private fun restoreAfterOff(ctx: Context) {
         val p = offPrefs(ctx)
         if (!p.getBoolean(K_PUBLIC_WAS_ON, false)) return
@@ -226,7 +227,7 @@ object ServiceControl {
             turn = turn,
             windowOpen = Wake.windowOpen(ctx, wall),
             liveAsk = UserAsk.open.value.any { it.live },
-            publicAccess = PublicAccess.enabled,
+            userPage = UserHold.active,
             watches = runCatching { com.kilon.agentvscreen.core.VScreenRules.running().isNotEmpty() }.getOrDefault(false),
             tasks = runCatching { com.kilon.agentvscreen.cmd.Tasks.running() > 0 }.getOrDefault(false),
         ))
@@ -273,7 +274,7 @@ object ServiceControl {
         OnDemand.Keep.WATCH -> tr(S.service_control_kept_watch)
         OnDemand.Keep.TASK -> tr(S.service_control_kept_task)
         OnDemand.Keep.WINDOW -> tr(S.service_control_kept_window)
-        OnDemand.Keep.PUBLIC -> tr(S.service_control_kept_public)
+        OnDemand.Keep.USER -> tr(S.service_control_kept_user)
         OnDemand.Keep.SCREEN, OnDemand.Keep.TURN -> tr(S.service_control_kept_in_use)
         OnDemand.Keep.RECENT, null -> tr(S.service_control_stops_automatically_when_idle)
     }

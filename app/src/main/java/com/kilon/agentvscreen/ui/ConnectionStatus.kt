@@ -98,6 +98,7 @@ fun ConnectionStatusPage() {
     val steps = rememberConnectionSteps(refreshed)
     val neutral = MiuixTheme.colorScheme.onSurfaceVariantActions
     MiuixPage(tr(S.connection_status_title)) {
+        HoldServiceWhileShown("status")
         Group {
             if (steps == null) BasicComponent(title = tr(S.public_access_checking))
             steps.orEmpty().forEach { step ->

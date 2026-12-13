@@ -10,7 +10,7 @@ class OnDemandTest {
     private fun idle(now: Long = t0) = OnDemand.Facts(
         now = now, wokeAt = t0 - 10 * 60_000L, lastCallAt = t0 - 10 * 60_000L,
         screen = false, takeover = false, turn = false, windowOpen = false, liveAsk = false,
-        publicAccess = false, watches = false, tasks = false,
+        userPage = false, watches = false, tasks = false,
     )
 
     @Test fun nothingNeedsItStops() = assertNull(OnDemand.why(idle()))
@@ -34,7 +34,7 @@ class OnDemandTest {
 
     @Test fun userTakeoverWinsOverEverything() {
         val all = idle().copy(screen = true, takeover = true, turn = true, liveAsk = true, watches = true, tasks = true,
-            windowOpen = true, publicAccess = true)
+            windowOpen = true, userPage = true)
         assertEquals(OnDemand.Keep.TAKEOVER, OnDemand.why(all))
     }
 
@@ -43,10 +43,15 @@ class OnDemandTest {
         assertEquals(OnDemand.Keep.WATCH, OnDemand.why(idle().copy(watches = true)))
         assertEquals(OnDemand.Keep.TASK, OnDemand.why(idle().copy(tasks = true)))
         assertEquals(OnDemand.Keep.WINDOW, OnDemand.why(idle().copy(windowOpen = true)))
-        assertEquals(OnDemand.Keep.PUBLIC, OnDemand.why(idle().copy(publicAccess = true, screen = true)))
+        assertEquals(OnDemand.Keep.USER, OnDemand.why(idle().copy(userPage = true, screen = true)))
     }
 
     @Test fun screenClosesLongBeforeAlwaysOnWould() {
         assert(OnDemand.SCREEN_GRACE_MS < com.kilon.agentvscreen.core.BackgroundOperation.IDLE_TTL_MS)
+    }
+
+    @Test fun nothingInFactsLetsPublicAccessHoldTheService() {
+        // 2.0.4: remote ways follow the service; there is no fact for them, so an idle on-demand service always sleeps.
+        assert(OnDemand.Keep.entries.none { it.name == "PUBLIC" })
     }
 }

@@ -13,10 +13,8 @@ access_in_use	ui	 · 在用	 · in use	 · 使用中
 access_log_in	ui	要登录	log in	ログイン
 access_log_in_again	ui	要重新登录	log in again	再ログイン
 access_off	ui	没开	off	オフ
-access_offline_in_standby	ui	待机时离线	offline in standby	待機中はオフライン
 access_on_demand	ui	按需启动	on demand	オンデマンド
 access_ready	ui	可用	ready	準備完了
-access_unavailable_in_standby	ui	待机时不可连接	unavailable in standby	待機中は接続不可
 act_hold_active_system_media_session_refusing	agent	正在播放的系统媒体会话，不允许暂停	active system media session; refusing to pause
 act_hold_am_freeze_returned_failure	agent	am freeze 返回失败	am freeze returned failure
 act_hold_could_not_pause	agent	没能暂停 {0}（{1}）	Could not pause {0} ({1})
@@ -955,7 +953,7 @@ overview_connect_an_agent_2	ui	接入一个 agent	Connect an agent	エージェ�
 overview_connect_an_agent_to_this	ui	将 agent 连接到这台手机	Connect an agent to this phone	この端末にエージェントを接続
 overview_connected_but_it_has_not	ui	已连接，但未确认保存能力说明。未保存时，新对话中的 agent 可能不知道可以使用本机。点按查看是哪个 agent。	Connected, but it has not confirmed where it saved the ability note. Without it, new conversations may not know they can use this phone. Tap to see which agent.	接続済みですが、機能メモの保存先が確認されていません。保存されていないと、新しい会話のエージェントはこの端末を使えることを知らない可能性があります。タップしてどのエージェントか確認します。
 overview_could_not_open_it	ui	打开失败	Could not open it	開けませんでした
-overview_everything_stops_including_public_and	ui	全部停止，包括公网和远程访问；离开应用后无后台进程。重新打开后公网访问自动恢复。	Everything stops, including public and remote access; nothing runs in the background after you leave. Public access resumes when you turn the service on.	公開アクセスとリモートアクセスを含め、すべて停止します。アプリを離れた後はバックグラウンドで実行しません。サービスをオンにすると公開アクセスは自動で再開します。
+overview_everything_stops_including_public_and	ui	全部停止，包括公网和远程访问；离开应用后无后台进程。	Everything stops, including public and remote access; nothing runs in the background after you leave.	公開アクセスとリモートアクセスを含め、すべて停止します。アプリを離れた後はバックグラウンドで実行しません。
 overview_first_connection	ui	首次连接	First connection	初回接続
 overview_fix	ui	修复	Fix	修復
 overview_fixing	ui	正在修复…	Fixing…	修復中…
@@ -974,7 +972,7 @@ overview_needs_you	ui	需要你处理	Needs you	対応が必要
 overview_new_conversations_will_know_they	ui	新对话中的 agent 也知道可以使用本机	New conversations will know they can use this phone	新しい会話のエージェントも、この端末を使えることを知っています
 overview_next_have_the_agent_save	ui	下一步：让 agent 保存能力说明	Next: have the agent save the ability note	次へ：エージェントに機能メモを保存させる
 overview_no_agent_has_used_it	ui	尚无 agent 使用记录	No agent has used it yet	まだエージェントの使用はありません
-overview_not_running_normally_starts_when	ui	平时不运行；本机 agent 发出命令或预约时间到时自动启动，空闲后自动停止	Not running normally. Starts when a local agent sends a command or a schedule is due, and stops when idle.	通常は実行しません。この端末のエージェントがコマンドを送るか予約時刻になると起動し、アイドル時に自動停止します。
+overview_not_running_normally_starts_when	ui	平时不运行；本机 agent 发出命令或预约时间到时自动启动，空闲后自动停止。远程和公网仅在运行时在线	Not running normally. Starts when a local agent sends a command or a schedule is due, and stops when idle. Remote and public access are online only while it runs.	通常は実行しません。この端末のエージェントがコマンドを送るか予約時刻になると起動し、アイドル時に自動停止します。リモートと公開アクセスは実行中のみオンラインです。
 overview_off	ui	关闭	Off	オフ
 overview_once_connected_the_agent_operates	ui	连接后，agent 会在后台副屏中操作应用，不占用你正在使用的主屏。	Once connected, the agent operates apps on the background screen, not on the screen you are using.	接続すると、エージェントは使用中の画面ではなく、バックグラウンド画面でアプリを操作します。
 overview_once_the_agent_follows_the	ui	agent 按接入消息完成配置后会自动连接	Once the agent follows the setup message, it connects automatically	エージェントが接続メッセージに従って設定すると、自動で接続されます
@@ -1315,6 +1313,11 @@ public_tunnel_the_phone_could_not_reach	ui	从手机访问公网地址失败。�
 public_tunnel_the_self_test_did_not	ui	自检请求没有完成	The self-test did not complete	セルフテストが完了しませんでした
 rate_notice_performed_actions_in_one_minute	ui	{0} 在一分钟内执行了 {1} 次操作。如需停止，可在悬浮窗或 App 中操作。	{0} performed {1} actions in one minute. To stop it, use the floating window or the app.	{0}が1分間に{1}回操作しました。止めるにはフローティングウィンドウかアプリを使ってください。
 rate_notice_what_agents_are_doing	ui	agent 的动静	What agents are doing	エージェントの作業状況
+reach_any_time	ui	随时	Any time	常時
+reach_book_window	ui	预约在线时段	Book an online window	オンライン時間帯を予約
+reach_online_time	ui	在线时间	Online time	オンライン時間
+reach_standby	ui	待机，服务运行时在线	standby, online while the service runs	待機中、サービス実行中はオンライン
+reach_with_service	ui	随服务	With the service	サービスと連動
 readiness_access_from_other_devices_is	ui	其它设备访问打开了，但 Tailscale 现在没连上：其它设备上的 agent 连不进来	Access from other devices is on but Tailscale is not connected now: agents on other devices cannot get in	他の端末からのアクセスはオンですが、Tailscale が今つながっていません。他の端末のエージェントは接続できません
 readiness_accessibility_is_on_but_the	ui	无障碍已开启，但系统没有把副屏窗口交给它：控件树为空，元素列表只有 OCR 文字和截图。	Accessibility is on, but the system does not give it the screen's windows: the widget tree is empty and element lists have only OCR text and screenshots.	ユーザー補助はオンですが、システムが画面のウィンドウを渡していません。ウィジェットツリーが空で、要素リストには OCR の文字とスクリーンショットしかありません。
 readiness_ask_the_user_to_set	ui	请用户手动设置：{0}	Ask the user to set by hand: {0}	手動での設定をユーザーに依頼してください：{0}
@@ -1473,9 +1476,9 @@ security_who_it_is_for_e	ui	给谁用（如 电脑上的助手）	Who it is for 
 service_control_always_running	ui	常驻运行中	Always running	常時実行中
 service_control_kept_ask	ui	等待你回复，回复后自动停止	Waiting for your reply; stops afterwards	返信待ち。返信後に自動停止
 service_control_kept_in_use	ui	使用中，用完后自动停止	In use; stops when finished	使用中。終了後に自動停止
-service_control_kept_public	ui	公网访问开启时保持运行	Keeps running while public access is on	公開アクセスがオンの間は実行を続けます
 service_control_kept_takeover	ui	你正在接管副屏，交还后自动停止	You are controlling the screen; stops after you hand it back	画面を操作中。返却後に自動停止
 service_control_kept_task	ui	后台任务运行中，结束后自动停止	A background task is running; stops when it ends	バックグラウンドタスクを実行中。終了後に自動停止
+service_control_kept_user	ui	接入设置页面打开中，离开后自动停止	A connection settings page is open; stops after you leave it	接続設定ページを表示中。離れると自動停止
 service_control_kept_watch	ui	盯守运行中，结束后自动停止	A watch is running; stops when it ends	監視を実行中。終了後に自動停止
 service_control_kept_window	ui	预约时段内，结束后自动停止	In a booked window; stops when it ends	予約時間内。終了後に自動停止
 service_control_on_demand_remote_offline	ui	按需启动 · 远程离线	On demand · Remote offline	オンデマンド · リモートはオフライン
@@ -1483,7 +1486,7 @@ service_control_on_demand_running	ui	按需启动 · 运行中	On demand · Runn
 service_control_service_set_to_on_demand	ui	服务已改为按需启动（agent 使用时自动启动）	Service set to on demand (starts when an agent needs it)	サービスをオンデマンドに変更しました（エージェントが必要なときに起動）
 service_control_starts_when_an_agent_uses	ui	agent 使用时自动启动，空闲后停止	Starts when an agent uses it and stops when idle	エージェントが使うときに自動起動し、アイドル時に停止します
 service_control_stops_automatically_when_idle	ui	空闲后自动停止	Stops automatically when idle	アイドル時に自動停止
-service_control_the_power_button_at_the	ui	右上角的电源键用于选择服务的运行方式，三选一，立即生效：⏎⏎常驻运行：服务持续运行，通知栏保留通知；本机和其它设备上的 agent 可随时连接。⏎⏎按需启动：平时不运行。本机 agent 发出命令，或预约时间到时自动启动；agent 用完后（done、release，或一段时间不再操作）自动关闭副屏和上面的应用，随后停止服务。你正在接管或查看副屏、盯守或后台任务运行、预约时段内、公网访问开启时保持运行。此模式下其它设备上的 agent 无法启动服务（内置 Tailscale 运行在服务内）。服务运行期间再次点“按需启动”可立即停止。⏎⏎关闭：立即停止并移除通知，不会被任何方式启动；预约时间到时只通知你。通知上的“关闭”按钮作用相同。⏎⏎以下两个操作不改变服务状态：悬浮窗上的 × 只关闭副屏；“停止 agent”只拒绝 agent 的操作，直到你点“解除停止”。从最近任务中划掉应用也不影响服务。	The power button at the top chooses how the service runs. Pick one; it applies at once.⏎⏎Always running: the service keeps running with a persistent notification; agents on this and other devices can connect at any time.⏎⏎On demand: not running normally. It starts when a local agent sends a command or a schedule is due. When the agent is finished (done, release, or no commands for a while), the background screen and its apps close, then the service stops. It keeps running while you control or view the screen, a watch or background task runs, a booked window is open, or public access is on. Agents on other devices cannot start it (the built-in Tailscale runs inside the service). While it is running, choosing On demand again stops it immediately.⏎⏎Off: stops immediately and removes the notification; nothing starts it. A schedule that comes due only sends you a notification. The Off button on the notification does the same.⏎⏎Two other buttons do not change the service: the × on the floating window only closes the background screen, and Stop agent only refuses the agent's actions until you tap Resume agent. Swiping the app away from recents does not change it either.	右上の電源ボタンでサービスの実行方法を選びます。3つから1つを選ぶと、すぐに反映されます。⏎⏎常時実行：サービスは常に実行され、通知を表示し続けます。この端末と他の端末のエージェントがいつでも接続できます。⏎⏎オンデマンド：通常は実行しません。この端末のエージェントがコマンドを送るか予約時刻になると起動します。エージェントの作業が終わると（done、release、または一定時間操作なし）、バックグラウンド画面とその上のアプリを閉じてからサービスを停止します。画面を操作・表示中、監視やバックグラウンドタスクの実行中、予約時間内、公開アクセスがオンの間は実行を続けます。他の端末のエージェントはサービスを起動できません（内蔵 Tailscale はサービス内で動作します）。実行中にもう一度「オンデマンド」を選ぶとすぐに停止します。⏎⏎オフ：すぐに停止して通知を消します。どの方法でも起動しません。予約時刻には通知だけが届きます。通知の「オフ」ボタンも同じです。⏎⏎次の2つはサービスの状態を変えません：フローティングウィンドウの × はバックグラウンド画面を閉じるだけです。「エージェントを停止」は「停止を解除」をタップするまでエージェントの操作を拒否するだけです。履歴からアプリをスワイプして消してもサービスは変わりません。
+service_control_the_power_button_at_the	ui	右上角的电源键用于选择服务的运行方式，三选一，立即生效：⏎⏎常驻运行：服务持续运行，通知栏保留通知；本机和其它设备上的 agent 可随时连接。⏎⏎按需启动：平时不运行。本机 agent 发出命令，或预约时间到时自动启动；agent 用完后（done、release，或一段时间不再操作）自动关闭副屏和上面的应用，随后停止服务。你正在接管或查看副屏、盯守或后台任务运行、预约时段内、你在接入设置页面时保持运行。此模式下内置 Tailscale 和公网接入随服务在线：服务运行时在线，停止后离线，其它设备上的 agent 无法启动服务；需要固定时间可用时请预约时段。服务运行期间再次点“按需启动”可立即停止。⏎⏎关闭：立即停止并移除通知，不会被任何方式启动；预约时间到时只通知你。通知上的“关闭”按钮作用相同。⏎⏎以下两个操作不改变服务状态：悬浮窗上的 × 只关闭副屏；“停止 agent”只拒绝 agent 的操作，直到你点“解除停止”。从最近任务中划掉应用也不影响服务。	The power button at the top chooses how the service runs. Pick one; it applies at once.⏎⏎Always running: the service keeps running with a persistent notification; agents on this and other devices can connect at any time.⏎⏎On demand: not running normally. It starts when a local agent sends a command or a schedule is due. When the agent is finished (done, release, or no commands for a while), the background screen and its apps close, then the service stops. It keeps running while you control or view the screen, a watch or background task runs, a booked window is open, or you are on a connection settings page. In this mode the built-in Tailscale and public access follow the service: online while it runs, offline after it stops, and agents on other devices cannot start it. Book a window to have them online at set times. While it is running, choosing On demand again stops it immediately.⏎⏎Off: stops immediately and removes the notification; nothing starts it. A schedule that comes due only sends you a notification. The Off button on the notification does the same.⏎⏎Two other buttons do not change the service: the × on the floating window only closes the background screen, and Stop agent only refuses the agent's actions until you tap Resume agent. Swiping the app away from recents does not change it either.	右上の電源ボタンでサービスの実行方法を選びます。3つから1つを選ぶと、すぐに反映されます。⏎⏎常時実行：サービスは常に実行され、通知を表示し続けます。この端末と他の端末のエージェントがいつでも接続できます。⏎⏎オンデマンド：通常は実行しません。この端末のエージェントがコマンドを送るか予約時刻になると起動します。エージェントの作業が終わると（done、release、または一定時間操作なし）、バックグラウンド画面とその上のアプリを閉じてからサービスを停止します。画面を操作・表示中、監視やバックグラウンドタスクの実行中、予約時間内、接続設定ページを表示中は実行を続けます。このモードでは内蔵 Tailscale と公開アクセスはサービスと連動し、実行中はオンライン、停止後はオフラインになります。他の端末のエージェントはサービスを起動できません。決まった時間に使うには時間帯を予約してください。実行中にもう一度「オンデマンド」を選ぶとすぐに停止します。⏎⏎オフ：すぐに停止して通知を消します。どの方法でも起動しません。予約時刻には通知だけが届きます。通知の「オフ」ボタンも同じです。⏎⏎次の2つはサービスの状態を変えません：フローティングウィンドウの × はバックグラウンド画面を閉じるだけです。「エージェントを停止」は「停止を解除」をタップするまでエージェントの操作を拒否するだけです。履歴からアプリをスワイプして消してもサービスは変わりません。
 service_control_the_user_turned_agent_vscreen	ui	用户关闭了 Agent-VScreen	The user turned Agent-VScreen off	ユーザーが Agent-VScreen をオフにしました
 service_control_the_user_turned_the_service	ui	用户关闭了服务	the user turned the service off	ユーザーがサービスをオフにしました
 service_control_will_not_start_automatically_use	ui	不会自动启动，点右上角电源键重新打开	Will not start automatically; use the power button at the top to turn it on	自動では起動しません。右上の電源ボタンでオンにしてください

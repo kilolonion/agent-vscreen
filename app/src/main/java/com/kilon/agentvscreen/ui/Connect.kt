@@ -969,6 +969,7 @@ fun RemotePage() {
     fun open(url: String) { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
 
     MiuixPage(tr(S.connect_remote_access), subtitle = tr(S.connect_only_from_your_own_tailscale)) {
+        HoldServiceWhileShown("remote")
         Group(tr(S.connect_mode)) {
             listOf(
                 tr(S.connect_off_2) to tr(S.connect_only_agents_on_this_phone),
