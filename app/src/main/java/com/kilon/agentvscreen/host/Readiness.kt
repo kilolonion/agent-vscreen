@@ -72,7 +72,10 @@ object Readiness {
         val unhealthyWatchdogs: List<String> = emptyList(),
         /** Root was authorized and intentionally stopped for on-demand sleep (restarts on wake/command). */
         val rootSleeping: Boolean = false,
-        /** 2.0.4-beta6: reconnects tried on a dead picture feed (PictureFeed); null = the picture feed is fine. */
+        /**
+         * 2.0.4-beta6: the picture stays flat while accessibility reads a page that does not forbid screenshots
+         * (PictureFeed); the number is how many silent reconnects ran by themselves. null = the picture is fine.
+         */
         val pictureStuckTries: Int? = null,
     )
 
@@ -112,10 +115,10 @@ object Readiness {
         }
         if (i.ownFocus == false)
             add(Item("no_display_focus", false, tr(S.readiness_the_screen_has_no_input)))
+        // 2.0.4-beta7: worded as what is known. A flat picture may be the page itself; only `fix picture_stuck` detaches.
         i.pictureStuckTries?.let { tries ->
             add(Item("picture_stuck", false,
-                if (tries >= com.kilon.agentvscreen.core.PictureFeed.MAX_TRIES) tr(S.readiness_picture_stuck_gave_up, tries)
-                else tr(S.readiness_picture_stuck_reconnecting)))
+                if (tries > 0) tr(S.readiness_picture_flat_reconnected, tries) else tr(S.readiness_picture_flat)))
         }
         if (i.shellOwned == false) {
             val srcName = Privileged.name()

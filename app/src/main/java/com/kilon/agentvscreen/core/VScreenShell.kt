@@ -198,6 +198,15 @@ internal object VScreenShell {
     }
 
     /**
+     * 2.0.4-beta7: does a visible window on [displayId] forbid screenshots (FLAG_SECURE)? Every capture shows such a
+     * page black while accessibility still reads it. Null = could not look.
+     */
+    fun secureWindowOn(displayId: Int): Boolean? = runCatching {
+        val r = run(arrayOf("dumpsys", "window", "windows"), 8_000L)
+        if (r.exitCode != 0) null else PictureFeed.secureWindowIn(r.stdout, displayId)
+    }.getOrNull()
+
+    /**
      * Ask the system not to render [pkg] at a reduced resolution (vendor/game downscaling). Takes
      * effect at the app's next start. Best effort; returns what each step said.
      */

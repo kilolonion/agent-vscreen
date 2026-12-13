@@ -90,8 +90,15 @@ internal fun diagReport(context: android.content.Context, request: DiagRequest =
             appendLine("input reach: ${com.kilon.agentvscreen.core.InputReach.diagSummary(st.displayId)}")
             // 2.0.4-beta6: dead picture feed (flat picture while accessibility reads a page), reconnects and recoveries.
             com.kilon.agentvscreen.core.PictureFeed.let { pf ->
-                val now = BackgroundOperation.currentDisplay()?.let { com.kilon.agentvscreen.core.VScreenPerception.pictureStuck(it.displayId) }
-                appendLine("picture feed: ${if (now != null) "stuck, ${now.tries} reconnect(s) this time" else "ok"}; reconnects ${pf.reattaches}, came back ${pf.recoveries}")
+                val shown = BackgroundOperation.currentDisplay()
+                val now = shown?.let { com.kilon.agentvscreen.core.VScreenPerception.pictureStuck(it.displayId) }
+                val secure = shown?.let { com.kilon.agentvscreen.core.VScreenPerception.secureShown(it.displayId) } == true
+                val state = when {
+                    secure -> "flat, the page forbids screenshots"
+                    now != null -> "flat over a readable page, ${now.tries} silent reconnect(s) this time"
+                    else -> "ok"
+                }
+                appendLine("picture feed: $state; reconnects ${pf.reattaches}, came back ${pf.recoveries}")
             }
             append("hold: ${ActHold.diagSummary()}")
         }, topics = screenTopics)
