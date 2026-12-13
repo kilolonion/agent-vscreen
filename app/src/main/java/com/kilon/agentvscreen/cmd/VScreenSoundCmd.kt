@@ -41,10 +41,23 @@ internal fun VScreenOffloadHandler.soundCmd(args: OffloadArgs): NativeOffloadRes
                         else -> "left_silent"
                     }))
             }
-            ok(args, JSONObject().put("screen_mute", VScreenMute.enabled).put("silent", arr)
-                .put("muted_by_hand", JSONArray(VScreenMute.manual().sorted())).put("plays_on_screen", JSONArray(VScreenMute.plays().sorted())))
+            // #132: what sounds now, read from the audio service; silenced is a request, this is what took.
+            val heard = VScreenMute.heardNow()
+            val out = JSONObject().put("screen_mute", VScreenMute.enabled).put("silent", arr)
+                .put("muted_by_hand", JSONArray(VScreenMute.manual().sorted())).put("plays_on_screen", JSONArray(VScreenMute.plays().sorted()))
+            if (heard != null) {
+                out.put("heard", JSONArray().apply {
+                    heard.forEach { h ->
+                        put(JSONObject().put("package", h.packages.first()).put("name", name(h.packages.first())).put("uid", h.uid)
+                            .put("packages", JSONArray(h.packages)).put("muted_but_playing", h.mutedButPlaying))
+                    }
+                })
+                if (heard.isNotEmpty()) out.put("hint", tr(S.vscreen_sound_cmd_heard_hint))
+            }
+            ok(args, out)
         }
-        "mute" -> { val a = app(1); done(VScreenMute.mute(a), tr(S.vscreen_sound_cmd_is_muted_on_every_screen, name(a))) }
+        "mute" -> { val a = app(1); val c = VScreenMute.mute(a)
+            done(c, if (c.stillHeard) tr(S.vscreen_sound_cmd_muted_but_still_heard, name(a)) else tr(S.vscreen_sound_cmd_is_muted_on_every_screen, name(a))) }
         "unmute" -> { val a = app(1); done(VScreenMute.unmute(a), tr(S.vscreen_sound_cmd_has_its_sound_back_what, name(a))) }
         "plays" -> { val a = app(1); val on = onOff(2); VScreenMute.setPlays(a, on)
             ok(args, JSONObject().put("message", if (on) tr(S.vscreen_sound_cmd_keeps_its_sound_on_the, name(a)) else tr(S.vscreen_sound_cmd_is_silent_on_the_screen, name(a)))) }

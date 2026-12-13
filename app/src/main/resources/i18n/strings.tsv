@@ -1685,12 +1685,17 @@ sound_page_clone	ui	分身	clone	クローン	clon
 sound_page_could_not_be_restored	ui	{0} 个没恢复。	 {0} could not be restored.	 {0}を復元できませんでした。	 No se pudo restaurar {0}.
 sound_page_each_one_is_restored_and	ui	逐个恢复并核实，应用多时要几十秒	Each one is restored and read back; many apps take a while	1つずつ復元して読み戻します。多くのアプリでは時間がかかります	Cada una se restaura y se verifica; con muchas apps puede tardar
 sound_page_has_its_sound_back_start	ui	{0} 的声音恢复了，回到应用重新点一次播放。	{0} has its sound back; start playing again in the app.	{0}の音声を戻しました。アプリで再生し直してください。	El sonido de {0} se ha restaurado; vuelve a reproducir en la app.
+sound_page_heard_muted_still_playing	ui	已静音，正在放的声音要在应用里暂停再播放才会停	Muted; what is already playing stops once paused and played again in the app	ミュート済み。再生中の音はアプリで一時停止して再生し直すと止まります	Silenciada; lo que ya suena se detiene al pausar y volver a reproducir en la app
+sound_page_heard_not_muted	ui	未静音	Not muted	ミュートされていません	Sin silenciar
+sound_page_heard_now	ui	正在出声的应用	Heard now	現在音が出ているアプリ	Apps con sonido ahora
 sound_page_is_muted_until_you_unmute	ui	{0} 已静音，直到你在这里恢复。	{0} is muted until you unmute it here.	{0}はここでミュートを解除するまで無音です。	{0} está silenciada hasta que se restaure aquí.
 sound_page_it_did_not_change_the	ui	没有改成，系统读回来还是原样。	It did not change; the system still reads the same.	変化がありません。システムの値は同じままです。	No se aplicó el cambio; el sistema sigue mostrando el valor anterior.
 sound_page_keeps_its_sound_on_the	ui	副屏中仍出声的应用	Keeps its sound on the screen	画面上でも音を出す	Apps que conservan el sonido en la pantalla en segundo plano
 sound_page_left_silent	ui	被留下的静音	left silent	無音のまま	silenciada al salir
+sound_page_mute	ui	静音	Mute	ミュート	Silenciar
 sound_page_mute_an_app	ui	手动静音应用	Mute an app	アプリをミュート	Silenciar una app manualmente
 sound_page_mute_which_app	ui	静音哪个应用	Mute which app	ミュートするアプリ	Qué app silenciar
+sound_page_muted_but_still_heard	ui	{0} 已静音。正在放的声音系统还没停，在应用里暂停再播放一次。	{0} is muted. What is already playing was not stopped by the system; pause and play again in the app.	{0}をミュートしました。再生中の音はシステムで止まっていません。アプリで一時停止して再生し直してください。	{0} está silenciada. El sistema no detuvo lo que ya suena; pausa y vuelve a reproducir en la app.
 sound_page_muted_by_hand	ui	手动静音	muted by hand	手動でミュート	silenciada manualmente
 sound_page_muting	ui	正在静音…	Muting…	ミュート中…	Silenciando…
 sound_page_none	ui	没有	None	なし	Ninguna
@@ -2742,11 +2747,13 @@ vscreen_shell_unknown_key_in_the_shortcut	agent	组合键里不认识的键 {0}	
 vscreen_shell_unknown_modifier_available_ctrl_shift	agent	不认识的修饰键 {0}（可用：ctrl shift alt）	unknown modifier {0} (available: ctrl shift alt)
 vscreen_sound_cmd_after_sound_write_list_mute	agent	sound 后面写 list、mute、unmute、plays 或 screen（不认识 {0}）	after sound write list, mute, unmute, plays or screen (not {0})
 vscreen_sound_cmd_has_its_sound_back_what	agent	{0} 的声音恢复了；已经在播放的要重新播放才出声	{0} has its sound back; what is already playing sounds once played again
+vscreen_sound_cmd_heard_hint	agent	heard 是现在正在出声的应用。muted_but_playing=true：已静音但正在放的声音系统没停，要在应用里暂停再播放一次；false：没有静音，需要的话 sound mute 它	heard lists what is sounding now. muted_but_playing=true: muted, but what was already playing was not stopped by the system; pause and play again in the app. false: not muted; sound mute it if needed
 vscreen_sound_cmd_is_muted_on_every_screen	agent	{0} 已静音（所有屏幕），直到 sound unmute	{0} is muted on every screen until sound unmute
 vscreen_sound_cmd_is_silent_on_the_screen	agent	{0} 在副屏里静音	{0} is silent on the screen
 vscreen_sound_cmd_it_did_not_change_the	agent	没有改成：系统读回来是 包={0}、UID={1}	It did not change: the system reads package={0}, UID={1}
 vscreen_sound_cmd_keeps_its_sound_on_the	agent	{0} 在副屏里也出声	{0} keeps its sound on the screen
 vscreen_sound_cmd_must_be_connected	ui	需要 {0} 已连接	{0} must be connected	{0}の接続が必要です	{0} debe estar conectado
+vscreen_sound_cmd_muted_but_still_heard	agent	{0} 已静音（所有屏幕），但它正在放的声音系统没有停：要在应用里暂停再播放一次才会静音，告诉用户	{0} is muted on every screen, but what it is already playing was not stopped by the system: it goes quiet once paused and played again in the app; tell the user
 vscreen_sound_cmd_name_the_app_or_package	agent	写上应用名或包名	name the app or package
 vscreen_sound_cmd_not_found_apps_lists_installed	agent	没找到“{0}”：apps {0} 看看已安装的应用	"{0}" not found: apps {0} lists installed apps
 vscreen_sound_cmd_screen_muting_is_off_apps	agent	副屏静音已关闭，副屏静的应用都恢复了	Screen muting is off; apps the screen muted have their sound back

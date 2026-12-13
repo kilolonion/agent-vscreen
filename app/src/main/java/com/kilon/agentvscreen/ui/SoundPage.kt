@@ -54,13 +54,24 @@ fun SoundPage() {
     var msg by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<Boolean?>(null) } // true: mute an app, false: an app that keeps its sound
     var screenMute by remember { mutableStateOf(VScreenMute.enabled) }
-    LaunchedEffect(tick) { scanning = true; withContext(Dispatchers.IO) { VScreenMute.silenced() }?.let { silent = it }; scanning = false }
+    // #132: what is heard now, from the audio service's players (muted is a request; this is what took).
+    var heard by remember { mutableStateOf<List<PlayAudio.Heard>?>(null) }
+    LaunchedEffect(tick) {
+        scanning = true
+        heard = withContext(Dispatchers.IO) { VScreenMute.heardNow() }
+        withContext(Dispatchers.IO) { VScreenMute.silenced() }?.let { silent = it }
+        scanning = false
+    }
     fun label(p: String) = runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(p, 0)).toString() }.getOrDefault(p)
     fun said(c: VScreenMute.Change, done: String) = when {
         c.ok -> done
         c.why == "no-shizuku" -> tr(S.sound_page_shizuku_must_be_connected)
         c.why == "denied" -> tr(S.sound_page_the_system_refused_on_xiaomi)
         else -> tr(S.sound_page_it_did_not_change_the)
+    }
+    // #132: muting is read back from the players; when what already plays was not stopped, the message says so.
+    fun muteNow(pkg: String, name: String): String = VScreenMute.mute(pkg).let { c ->
+        said(c, if (c.stillHeard) tr(S.sound_page_muted_but_still_heard, name) else tr(S.sound_page_is_muted_until_you_unmute, name))
     }
     // rainbow (beta13): a tap gave no sign of work and the list kept the restored apps, so people tapped again.
     // Every change now has one pending state: the tapped row shows a spinner and what it is doing, every other row
@@ -89,6 +100,20 @@ fun SoundPage() {
         Group {
             SwitchPreference(checked = screenMute, onCheckedChange = { screenMute = it; VScreenMute.enabled = it },
                 title = tr(S.settings_mute_the_screen), summary = tr(S.sound_page_apps_on_the_screen_are))
+        }
+        heard?.takeIf { it.isNotEmpty() }?.let { hs ->
+            Group(tr(S.sound_page_heard_now)) {
+                hs.forEach { h ->
+                    val pkg = h.packages.first()
+                    if (h.mutedButPlaying) BasicComponent(title = label(pkg), summary = tr(S.sound_page_heard_muted_still_playing))
+                    else {
+                        val key = "heard/${h.uid}"
+                        ArrowPreference(title = label(pkg), summary = tr(S.sound_page_heard_not_muted), enabled = busy == null || busy == key,
+                            endActions = { if (busy == key) Working(tr(S.sound_page_muting)) else Value(tr(S.sound_page_mute)) },
+                            onClick = { run(key) { muteNow(pkg, label(pkg)) to null } })
+                    }
+                }
+            }
         }
         Group(tr(S.sound_page_silent_now)) {
             val l = silent
@@ -143,7 +168,7 @@ fun SoundPage() {
                         apps.forEach { (name, pkg) ->
                             Text(name, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clickable {
                                 picking = null
-                                if (mute) run("mute") { said(VScreenMute.mute(pkg), tr(S.sound_page_is_muted_until_you_unmute, name)) to null }
+                                if (mute) run("mute") { muteNow(pkg, name) to null }
                                 else { VScreenMute.setPlays(pkg, true); tick++ }
                             }.padding(vertical = 10.dp))
                         }
