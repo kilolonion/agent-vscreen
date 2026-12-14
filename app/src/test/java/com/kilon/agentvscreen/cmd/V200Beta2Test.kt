@@ -433,8 +433,8 @@ class V200Beta2Test {
 
     @Test
     fun serviceGateBinderTransactionLifecycleAndProtocolVersion() {
-        assertEquals(24, VScreenDisplayService.PROTOCOL)
-        assertEquals(VScreenDisplayService.KEEP_DISPLAY_AWAKE, VScreenDisplayService.LAST_CALL)
+        assertEquals(25, VScreenDisplayService.PROTOCOL)
+        assertEquals(VScreenDisplayService.SLEEP, VScreenDisplayService.LAST_CALL)
         val svc = VScreenDisplayService().apply { ownAppUidFn = { android.os.Binder.getCallingUid() } }
         val wantPort = freePort()
 
@@ -467,6 +467,19 @@ class V200Beta2Test {
             val st = JSONObject(statusStr)
             assertEquals(wantPort, st.getInt("port"))
             assertTrue(st.has("stale_count") && st.has("wake_ok") && st.has("wake_fail") && st.has("not_ready") && st.has("last_wake_ms") && st.has("last_wake_cmds"))
+
+            // 2.0.4: on-demand sleep gives back the screens but keeps the Gate on its port.
+            val sd = Parcel.obtain(); val sr = Parcel.obtain()
+            try {
+                sd.writeInterfaceToken(VScreenDisplayService.DESCRIPTOR)
+                assertTrue(svc.transact(VScreenDisplayService.SLEEP, sd, sr, 0))
+                sr.setDataPosition(0)
+                assertEquals(0, sr.readInt())
+                assertEquals(0, sr.readInt()) // no screens to release
+            } finally { sd.recycle(); sr.recycle() }
+            var afterSleep = ""
+            transactGate({ it.writeInt(3) }) { afterSleep = it.readString().orEmpty() }
+            assertEquals(wantPort, JSONObject(afterSleep).getInt("port"))
         } finally {
             transactGate({ it.writeInt(2) }) {}
         }

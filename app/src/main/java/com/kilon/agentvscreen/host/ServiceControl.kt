@@ -237,8 +237,9 @@ object ServiceControl {
 
     /**
      * The woken on-demand service went back by itself ([HostService] has stopped): the privileged screen service
-     * process goes too, as with "off", so nothing of ours is left running. The next command or booked window starts
-     * both again. Not when the user changed the mode in between, or something woke it again.
+     * gives back its screens and what they held, and keeps only its Gate on the local port so that any local client,
+     * not just the CLI, wakes the app again (2.0.4; before, the whole process ended). Not when the user changed the
+     * mode in between, or something woke it again. Off ([block]) still ends it.
      */
     fun sleptOnDemand(ctx: Context) {
         val app = ctx.applicationContext
@@ -246,8 +247,8 @@ object ServiceControl {
         Thread({
             runCatching { Thread.sleep(1_500) }
             if (!shouldFinishOnDemandSleep(gen, now(app), HostService.isAlive)) return@Thread
-            runCatching { com.kilon.agentvscreen.core.VScreenRemoteDisplay.shutdown(forSleep = true) }
-            AppLogger.info("ServiceControl", "on demand: screen service ended")
+            runCatching { com.kilon.agentvscreen.core.VScreenRemoteDisplay.sleep() }
+            AppLogger.info("ServiceControl", "on demand: screens released, Gate kept")
         }, "vscreen-on-demand-sleep").apply { isDaemon = true }.start()
     }
 

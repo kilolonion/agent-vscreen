@@ -392,6 +392,20 @@ class VScreenDisplayService : Binder {
         throw IllegalStateException("exit returned")
     }
 
+    /**
+     * 2.0.4 (rainbow: on demand, keep the helper guarding the port): the app's on-demand service went to sleep. Before,
+     * this process ended too ([endService]) and its Gate with it, so while the app slept only the CLI's wake broadcast
+     * could bring it back; any other local client met a refused connection. Now only what costs something goes: the
+     * screens (parking included), apps held frozen, muted sound. The Gate keeps the port and wakes the app on the next
+     * request. Off, uninstall, update and a newer helper still end the process.
+     */
+    private fun sleepKeepingGate(): Int {
+        val n = synchronized(displays) { displays.keys.toList().also { ids -> ids.forEach { runCatching { releaseLocked(it) } } }.size }
+        runCatching { gate.unhold() }
+        sound.giveAll()
+        return n
+    }
+
     // 2.0.4 (issue #124): one helper per Android user, see [HelperOwner].
     private val owner by lazy { HelperOwner() }
     @Volatile private var ownedUser = -1
@@ -793,6 +807,7 @@ class VScreenDisplayService : Binder {
                     val woke = wakeDisplay(data.readInt())
                     out.writeInt(0); out.writeInt(if (woke) 1 else 0)
                 }
+                SLEEP -> { val n = sleepKeepingGate(); out.writeInt(0); out.writeInt(n) }
                 KEEP_DISPLAY_AWAKE -> {
                     val kept = keepDisplayAwake(data.readInt())
                     out.writeInt(0); out.writeInt(if (kept) 1 else 0)
@@ -1756,6 +1771,11 @@ class VScreenDisplayService : Binder {
         const val WAKE_DISPLAY = FIRST_CALL_TRANSACTION + 29
         /** Protocol 24: in displayId; out status, per-display userActivity heartbeat issued (0/1). */
         const val KEEP_DISPLAY_AWAKE = FIRST_CALL_TRANSACTION + 30
+        /**
+         * Protocol 25: on-demand sleep. Out status, screens released. Screens, held apps and muted sound are given
+         * back; the process and its Gate stay, so any local request still wakes the app ([sleepKeepingGate]).
+         */
+        const val SLEEP = FIRST_CALL_TRANSACTION + 31
         private const val WAKE_REASON_APPLICATION = 2 // PowerManager.WAKE_REASON_APPLICATION (@hide).
         private const val USER_ACTIVITY_EVENT_OTHER = 0 // PowerManager.USER_ACTIVITY_EVENT_OTHER (@hide).
         /** The rule of [mayInject]: never the main screen; a display this service created, or one the app owns. */
@@ -1788,7 +1808,7 @@ class VScreenDisplayService : Binder {
             }.getOrDefault(false)
         }
         /** The newest call code; onTransact serves CREATE..LAST_CALL. A new code moves this. */
-        const val LAST_CALL = KEEP_DISPLAY_AWAKE
+        const val LAST_CALL = SLEEP
         /** Apps the service silenced, so a service that was killed gives them back on its next start. Shell-owned. */
         const val FILE = "/data/local/tmp/agent-vscreen-muted.json"
         /** How long a new helper waits for an old one to leave the port before its Gate moves on. */
@@ -1808,7 +1828,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 24
+        const val PROTOCOL = 25
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"

@@ -136,6 +136,23 @@ internal object VScreenRemoteDisplay {
      * app and releases its screens on the way out (DESTROY); Shizuku's copy is also unbound and removed.
      * [forSleep]: true on on-demand sleep / service off so Root rests in [RootBackend.Phase.SLEEPING] instead of IDLE.
      */
+    /**
+     * 2.0.4: on-demand sleep keeps the privileged process and its Gate (see [VScreenDisplayService.SLEEP]); only the
+     * screens and what they hold are given back. No live service: nothing to do. A service that does not know the call
+     * (an older helper) is ended as before.
+     */
+    fun sleep() {
+        val b = binder?.takeIf { it.isBinderAlive } ?: return
+        val ok = runCatching {
+            val d = Parcel.obtain(); val r = Parcel.obtain()
+            try {
+                d.writeInterfaceToken(VScreenDisplayService.DESCRIPTOR)
+                b.transact(VScreenDisplayService.SLEEP, d, r, 0) && r.readInt() == 0
+            } finally { d.recycle(); r.recycle() }
+        }.getOrDefault(false)
+        if (!ok) { AppLogger.warning(TAG, "sleep not served, ending the service"); shutdown(forSleep = true) }
+    }
+
     fun shutdown(forSleep: Boolean = false) {
         if (Privileged.via == Privileged.Via.ROOT) { RootBackend.stop(sleeping = forSleep); return }
         val b = shizukuBinder
