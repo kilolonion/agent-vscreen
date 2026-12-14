@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Behavior and request counts from the real installed CLI against local HTTP fixtures."""
+import contextlib
 import hashlib
 import http.server
 import json
@@ -134,6 +135,32 @@ def phone(port=0, token=TOKEN):
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
     return srv
+
+
+@contextlib.contextmanager
+def unanswered_phone():
+    """A phone elsewhere that does not answer (an offline Tailscale node): 127.0.0.2 counts as remote to the CLI, and
+    a listener whose accept queue is full drops new connection attempts, so curl's connect timeout runs out."""
+    srv = socket.socket()
+    fillers = []
+    try:
+        srv.bind(("127.0.0.2", 0))
+        srv.listen(0)
+        port = srv.getsockname()[1]
+        for _ in range(4):
+            c = socket.socket()
+            c.setblocking(False)
+            try:
+                c.connect(("127.0.0.2", port))
+            except BlockingIOError:
+                pass
+            fillers.append(c)
+        time.sleep(0.2)
+        yield f"http://127.0.0.2:{port}"
+    finally:
+        for c in fillers:
+            c.close()
+        srv.close()
 
 
 class ConnectionTest(unittest.TestCase):
@@ -321,6 +348,20 @@ class ConnectionTest(unittest.TestCase):
         self.assertIn("RESULT_UNKNOWN", p.stderr)
         self.assertIn("request_id=", p.stderr)
         self.assertEqual(["challenge", "/v2/run"], self.srv.trace)
+
+    def test_a_phone_that_never_answers_gets_no_command_and_says_so(self):
+        # The POST has only a connect timeout: running out of it means the request never left this machine. It must
+        # not be reported as a result that may have run (2.0.4-beta2 to beta6 did).
+        self.strict_install()
+        with unanswered_phone() as url:
+            t0 = time.monotonic()
+            p = self.cli("status", VSCREEN_URL=url)
+            took = time.monotonic() - t0
+        self.assertEqual(3, p.returncode, p.stdout + p.stderr)
+        self.assertNotIn("RESULT_UNKNOWN", p.stderr)
+        self.assertIn("NOT_READY", p.stderr)
+        self.assertIn("the command was not sent", p.stderr)
+        self.assertLess(took, 12, p.stderr)
 
     def test_cutover_skips_ready_but_unproved_app_on_configured_port(self):
         self.strict_install()

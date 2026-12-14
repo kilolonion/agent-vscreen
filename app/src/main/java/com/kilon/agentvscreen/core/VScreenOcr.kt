@@ -69,11 +69,37 @@ internal object VScreenOcr {
         val fallback: String? = null,
     )
 
-    private val recognizer by lazy {
+    /** Made on first use, closed by [releaseMlIfIdle] when long unused (issue #124); only touched holding [mlSlot]. */
+    @Volatile private var recognizer: com.google.mlkit.vision.text.TextRecognizer? = null
+    @Volatile private var mlLastUse = 0L
+
+    private fun mlReader(): com.google.mlkit.vision.text.TextRecognizer = recognizer ?: run {
         // 1.4.0-beta2: beta1 on a phone failed inside getClient (its component lookup returned null). Initialise ML Kit
         // here with the app context, which is a no-op when its provider already did it.
         BackgroundOperation.appContextOrNull()?.let { runCatching { com.google.mlkit.common.MlKit.initialize(it) } }
-        TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+        TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()).also {
+            recognizer = it
+            mlLastUse = android.os.SystemClock.elapsedRealtime()
+            ModelIdle.used()
+        }
+    }
+
+    /** Since when ML Kit's recognizer is unused; null when not made. A reading in progress counts as use now. */
+    fun mlIdleSince(): Long? = if (recognizer == null) null
+        else if (mlSlot.availablePermits() == 0) android.os.SystemClock.elapsedRealtime() else mlLastUse
+
+    /** Close ML Kit's recognizer when no reading is running. True when closed. */
+    fun releaseMlIfIdle(): Boolean {
+        if (!mlSlot.tryAcquire()) return false
+        try {
+            val r = recognizer ?: return false
+            recognizer = null
+            runCatching { r.close() }
+        } finally {
+            mlSlot.release()
+        }
+        AppLogger.info(TAG, "released the ML Kit reader")
+        return true
     }
     @Volatile private var cache: Result? = null
 
@@ -90,12 +116,12 @@ internal object VScreenOcr {
         val task: com.google.android.gms.tasks.Task<Text>
         try {
             own = frame.copy(Bitmap.Config.ARGB_8888, false) ?: throw IllegalStateException("ML Kit: could not copy the frame")
-            task = try { recognizer.process(InputImage.fromBitmap(own, 0)) } catch (t: Throwable) { own.recycle(); throw t }
+            task = try { mlReader().process(InputImage.fromBitmap(own, 0)) } catch (t: Throwable) { own.recycle(); throw t }
         } catch (t: Throwable) {
             mlSlot.release()
             throw t
         }
-        task.addOnCompleteListener({ it.run() }) { own.recycle(); mlSlot.release() }
+        task.addOnCompleteListener({ it.run() }) { own.recycle(); mlLastUse = android.os.SystemClock.elapsedRealtime(); mlSlot.release() }
         return Tasks.await(task, timeoutS, TimeUnit.SECONDS)
     }
     /** The fast engine's last failure, cleared by its next success: lets a reused or skipped reading still say OCR is down. */

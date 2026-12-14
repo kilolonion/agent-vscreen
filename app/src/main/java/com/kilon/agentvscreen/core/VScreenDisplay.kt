@@ -16,25 +16,36 @@ import com.kilon.agentvscreen.host.AppLogger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /** Passive subscribers don't change the cadence. A direct request bypasses it once, without falsifying frame age. */
 internal class CaptureThrottle {
-    private val urgent = AtomicBoolean(false)
+    /** Elapsed realtime of the newest request nothing has answered yet; [NONE] = no request. */
+    private val askedAt = AtomicLong(NONE)
     private var lastStartMs: Long? = null // pump thread only
 
-    fun request() { urgent.set(true) }
-    fun isUrgent(): Boolean = urgent.get()
+    /** A reader wants the picture as of [now]: frames skip the limit until one captured since then is converted. */
+    fun request(now: Long = 0L) { askedAt.accumulateAndGet(now) { a, b -> maxOf(a, b) } }
+    fun isUrgent(): Boolean = askedAt.get() != NONE
 
     fun delayMs(now: Long, intervalMs: Long): Long = when {
-        urgent.get() -> 0L
+        isUrgent() -> 0L
         else -> lastStartMs?.let { (intervalMs - (now - it)).coerceAtLeast(0) } ?: 0L
     }
 
-    fun onConvert(now: Long) {
-        urgent.getAndSet(false)
+    /**
+     * A frame captured at [capturedAt] was converted at [now]. It answers the requests made up to its capture; a frame
+     * the limit held back since before a request does not (2.0.4-beta7), so the next frame is still taken at once.
+     */
+    fun onConvert(now: Long, capturedAt: Long = now) {
         lastStartMs = now
+        while (true) {
+            val a = askedAt.get()
+            if (a == NONE || capturedAt < a || askedAt.compareAndSet(a, NONE)) return
+        }
     }
+
+    private companion object { const val NONE = -1L }
 }
 
 /**
@@ -303,8 +314,11 @@ class VScreenDisplay private constructor(
         }
     }
 
-    /** Pump thread only: sample all active [colorWatches] directly from [img]'s raw RGBA buffer (zero allocations). */
-    private fun sampleColors(img: android.media.Image, capturedAt: Long) {
+    /**
+     * Pump thread only: sample all active [colorWatches] directly from [img]'s raw RGBA buffer (zero allocations).
+     * [onlyNewer]: a held-back frame delivered late; watches that already hold it (or a later one) keep their sample.
+     */
+    private fun sampleColors(img: android.media.Image, capturedAt: Long, onlyNewer: Boolean = false) {
         if (released || colorWatches.isEmpty()) return
         try {
             val plane = img.planes[0]
@@ -315,6 +329,7 @@ class VScreenDisplay private constructor(
             val imgAge = (capturedAt - img.timestamp / 1_000_000L).coerceAtLeast(0L)
             var updated = false
             for (w in colorWatches) {
+                if (onlyNewer && w.sampledAtMs >= capturedAt) continue
                 val c = sampleRgbaColor(buf, img.width, img.height, rowStride, pixelStride, turn, w.x, w.y, w.radius)
                 if (c != null) {
                     w.color = c
@@ -336,31 +351,58 @@ class VScreenDisplay private constructor(
         }
     }
 
-    /** Pump-thread only: the newest frame skipped by the throttle, converted when the throttle opens. */
+    /**
+     * Pump-thread only: the newest frame the throttle held back, delivered when the throttle opens, when a reader asks
+     * for the picture ([requestFreshFrame], [catchUp]) or when a pure-color hold ends. Never dropped while it is the
+     * newest (2.0.4-beta7): between commands it can be held for up to [IDLE_FRAME_INTERVAL_MS], and a press-hold that
+     * started then and closed it judged a static screen by the picture before it.
+     */
     private var pending: android.media.Image? = null
     @Volatile private var pumpHandler: Handler? = null
     private val pumpLock = Any()
     @Volatile private var pumpWatchdog: LoopWatchdog.ExternalHandle? = null
-    private var pendingCaptureMs = 0L
+    /** When [pending] arrived (elapsed realtime), -1 = no frame is held back. Written on the pump thread only. */
+    @Volatile private var heldAtMs = -1L
     private var pendingWasPreviewed = false
+
+    /** Pump thread only: keep [img] as the held-back frame; the one held before is older and is closed. */
+    private fun hold(img: android.media.Image, at: Long, previewed: Boolean) {
+        pending?.let { old -> com.kilon.agentvscreen.host.quiet("VScreenDisplay:hold") { old.close() } }
+        pending = img
+        pendingWasPreviewed = previewed
+        heldAtMs = at
+    }
+
+    /** Pump thread only: close the held-back frame because a newer frame is delivered instead. */
+    private fun dropHeld() {
+        pending?.let { old -> com.kilon.agentvscreen.host.quiet("VScreenDisplay:245") { old.close() } }
+        pending = null
+        pendingWasPreviewed = false
+        heldAtMs = -1L
+    }
+
     private val flushPending = Runnable {
+        val p = pending ?: return@Runnable
+        val at = heldAtMs
+        pending = null
+        var handed = false
         try {
-            val p = pending ?: return@Runnable
-            pending = null
-            if (colorFastMode && latestRaw != null) {
-                pendingWasPreviewed = false
-                com.kilon.agentvscreen.host.quiet("VScreenDisplay:fast-flush") { p.close() }
-                return@Runnable
-            }
+            // Watches set up while the frame was held (a hold that starts on a static screen gets no other frame).
+            if (colorWatches.isNotEmpty()) sampleColors(p, at, onlyNewer = true)
             // The trailing frame is also the picture the viewer must end on.
             val copiedScratch = if (previewIntervalMs != Long.MAX_VALUE && !pendingWasPreviewed) drawPreview(p) else null
             pendingWasPreviewed = false
-            convert(p, pendingCaptureMs, preCopied = copiedScratch)
+            handed = true
+            convert(p, at, preCopied = copiedScratch)
         } catch (vm: VirtualMachineError) {
             throw vm
         } catch (t: Throwable) {
             AppLogger.warning(TAG, "flushPending failed on display $displayId: ${t.javaClass.simpleName}: ${t.message}")
             pumpWatchdog?.recordError(t)
+        } finally {
+            if (!handed) com.kilon.agentvscreen.host.quiet("VScreenDisplay:flush-close") { p.close() }
+            heldAtMs = -1L
+            synchronized(frameSignal) { frameSignal.notifyAll() }
         }
     }
 
@@ -424,37 +466,36 @@ class VScreenDisplay private constructor(
                 lastFrameAtMs = now
                 if (colorWatches.isNotEmpty()) sampleColors(img, now)
                 if (colorFastMode && latestRaw != null) {
-                    // 5.7 #1: never hold a pending ImageReader buffer or allocate a 10MB full-res LOS bitmap during
-                    // pure-color hold; sample ColorWatch on every frame, and every 500ms update preview (reusing scratch)
-                    // plus a lightweight 480px thumbnail for VScreenRecorder on the low-priority perception thread.
-                    h.removeCallbacks(flushPending)
-                    com.kilon.agentvscreen.host.quiet("VScreenDisplay:fast-pending") { pending?.close() }
-                    pending = null
-                    pendingWasPreviewed = false
-                    val ref = maxOf(lastColorFastFrameMs, latestCaptureAtMs)
-                    if (!colorFastFrameDue(now, ref)) {
-                        com.kilon.agentvscreen.host.quiet("VScreenDisplay:fast-close") { img.close() }
-                        return@setOnImageAvailableListener
-                    }
-                    lastColorFastFrameMs = now
-                    val iw = img.width
-                    val ih = img.height
-                    val turn = bufferTurn
-                    val sc = runCatching { copyToScratch(img) }.getOrNull()
-                    com.kilon.agentvscreen.host.quiet("VScreenDisplay:fast-close") { img.close() }
-                    if (sc != null && !sc.isRecycled) {
-                        if (previewIntervalMs != Long.MAX_VALUE) {
-                            runCatching { paintPreview(sc, iw, ih, turn) }
-                        }
-                        val small = runCatching { scaleForRecorder(sc, iw, ih, turn) }.getOrNull()
-                        if (small != null) {
-                            val recVer = _frameVersion.value * 1_000L + (++colorFastRecSeq)
-                            val old = synchronized(colorFastRecLock) {
-                                colorFastRecFrame.also { colorFastRecFrame = small to recVer }
+                    // 5.7 #1: no 10MB full-res LOS bitmap per frame during a pure-color hold; ColorWatch is sampled on
+                    // every frame (above), and every 500ms the preview (reusing scratch) and a lightweight 480px
+                    // thumbnail for VScreenRecorder on the low-priority perception thread are refreshed.
+                    // 2.0.4-beta7: the newest frame is held (one at a time, like the throttle) and delivered when the
+                    // hold ends, a reader asks or the screen has been quiet that long: the picture after a hold is the
+                    // last one the screen showed, not the one from before the finger went down.
+                    val previewBefore = _previewVersion.value
+                    if (colorFastFrameDue(now, maxOf(lastColorFastFrameMs, latestCaptureAtMs))) {
+                        lastColorFastFrameMs = now
+                        val iw = img.width
+                        val ih = img.height
+                        val turn = bufferTurn
+                        val sc = runCatching { copyToScratch(img) }.getOrNull()
+                        if (sc != null && !sc.isRecycled) {
+                            if (previewIntervalMs != Long.MAX_VALUE) {
+                                runCatching { paintPreview(sc, iw, ih, turn) }
                             }
-                            old?.first?.recycle()
+                            val small = runCatching { scaleForRecorder(sc, iw, ih, turn) }.getOrNull()
+                            if (small != null) {
+                                val recVer = _frameVersion.value * 1_000L + (++colorFastRecSeq)
+                                val old = synchronized(colorFastRecLock) {
+                                    colorFastRecFrame.also { colorFastRecFrame = small to recVer }
+                                }
+                                old?.first?.recycle()
+                            }
                         }
                     }
+                    hold(img, now, previewed = _previewVersion.value != previewBefore)
+                    h.removeCallbacks(flushPending)
+                    h.postDelayed(flushPending, if (throttle.isUrgent()) 0L else COLOR_FAST_INTERVAL_MS)
                     return@setOnImageAvailableListener
                 }
                 val previewBefore = _previewVersion.value
@@ -466,18 +507,15 @@ class VScreenDisplay private constructor(
                     // otherwise the LAST frame of an animation (a list snapping back, a page
                     // sliding in) can be lost and a static screen keeps showing a mid-animation
                     // picture (e.g. two stacked title bars) until something else redraws.
-                    com.kilon.agentvscreen.host.quiet("VScreenDisplay:238") { pending?.close() }
-                    pending = img
-                    pendingCaptureMs = now
-                    pendingWasPreviewed = previewed
+                    hold(img, now, previewed)
                     h.removeCallbacks(flushPending)
-                    h.postDelayed(flushPending, wait)
+                    // A reader that asked for the picture while this frame was being put aside does not wait out the
+                    // limit ([requestFreshFrame] looks at the held frame after asking; this looks after holding).
+                    h.postDelayed(flushPending, if (throttle.isUrgent()) 0L else wait)
                     return@setOnImageAvailableListener
                 }
                 h.removeCallbacks(flushPending)
-                com.kilon.agentvscreen.host.quiet("VScreenDisplay:245") { pending?.close() }
-                pending = null
-                pendingWasPreviewed = false
+                dropHeld()
                 convert(img, now, preCopied = copiedScratch)
             } catch (vm: VirtualMachineError) {
                 throw vm
@@ -509,7 +547,7 @@ class VScreenDisplay private constructor(
     private fun convert(img: android.media.Image, capturedAt: Long, preCopied: Bitmap? = null) {
         try {
             if (released) return
-            throttle.onConvert(SystemClock.elapsedRealtime())
+            throttle.onConvert(SystemClock.elapsedRealtime(), capturedAt)
             val plane = img.planes[0]
             val rowPx = plane.rowStride / plane.pixelStride
             val turn = bufferTurn
@@ -790,10 +828,33 @@ class VScreenDisplay private constructor(
         return synchronized(frameLock) { (latestRaw ?: b) to _frameVersion.value }
     }
 
-    /** Make the pump convert the very next frame regardless of the throttle. */
+    /** Make the pump convert the very next frame regardless of the throttle, and deliver a frame it holds back now. */
     fun requestFreshFrame() {
         ensurePumpAlive()
-        throttle.request()
+        throttle.request(SystemClock.elapsedRealtime())
+        // 2.0.4-beta7: a frame the throttle put aside is the newest picture there is (the pump looks again after it
+        // holds one, so a frame put aside while this runs is not missed either).
+        if (heldAtMs >= 0L) pumpHandler?.let { h -> h.removeCallbacks(flushPending); h.post(flushPending) }
+    }
+
+    /**
+     * 2.0.4-beta7: between commands the pump converts about one frame a second and holds the newest one back until
+     * then. Deliver it now and wait (at most [timeoutMs]) until it, or a newer frame, is the latest one, so a command
+     * or a closed-loop check starts from the picture the screen shows now, not from one up to a second old. Returns at
+     * once when nothing is held back (a static screen). Not on the frame pump thread.
+     */
+    fun catchUp(timeoutMs: Long = CATCH_UP_MS) {
+        val held = heldAtMs
+        if (released || held < 0L || Thread.currentThread() === thread) return
+        requestFreshFrame()
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        synchronized(frameSignal) {
+            while (!released && heldAtMs >= 0L && latestCaptureMs < held) {
+                val left = deadline - SystemClock.elapsedRealtime()
+                if (left <= 0L) break
+                frameSignal.wait(minOf(left, 20L))
+            }
+        }
     }
 
     /**
@@ -837,12 +898,12 @@ class VScreenDisplay private constructor(
         // whole process (seen right after a rebuild), which took the screen and the chat down.
         val queued = h != null && runCatching {
             h.post {
-                runCatching { pending?.close() }; pending = null
+                dropHeld()
                 dropPreviewBuffers()
                 com.kilon.agentvscreen.host.quiet("VScreenDisplay:414") { reader.close() }
             }
         }.getOrDefault(false)
-        if (!queued) { runCatching { pending?.close() }; pending = null; dropPreviewBuffers(); runCatching { reader.close() } }
+        if (!queued) { dropHeld(); dropPreviewBuffers(); runCatching { reader.close() } }
         com.kilon.agentvscreen.host.quiet("VScreenDisplay:418") { thread.quitSafely() }
         synchronized(frameLock) { latestRaw = null }
     }
@@ -854,6 +915,9 @@ class VScreenDisplay private constructor(
         const val RESUME_FAILED = 3
         private const val TAG = "VScreenDisplay"
         const val DEFAULT_FRAME_INTERVAL_MS = 120L
+
+        /** 2.0.4-beta7: longest [catchUp] wait for a held-back frame (one conversion, normally a few ms). */
+        const val CATCH_UP_MS = 300L
 
         /**
          * 2.0.4-beta5 (rainbow: a game on the background screen made the phone hot and stutter, seconds per frame, while

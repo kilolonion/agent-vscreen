@@ -2,6 +2,18 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.4-beta8 (versionCode 94)
+
+- **Muting is checked against what is heard** (#133): muting sets a system switch, and a track that is already playing may only follow it when the app plays again. The players in `dumpsys audio` are now read back: App sound lists what is heard now, marks an app that is muted but still playing (pause and play again in the app), and lists sound from another package such as a game runtime with its own uid, which can be muted there; manual mute and `sound mute` say when the playing track was not stopped; `sound list` adds `heard`.
+
+## 2.0.4-beta7 (versionCode 93)
+
+- **Spanish interface** (#127): the app can be shown in Spanish.
+- **Closed loops start from the current picture** (#128): between commands the newest frame can be held back for up to a second; it is no longer dropped, each command and each closed-loop check (`until`) takes it first, and a pure-color hold keeps the last frame, so `press … hold until color:` right after the screen changed no longer lets go at once.
+- **Pages that forbid screenshots are not a picture fault** (#129): a flat picture over a readable page is checked for a window that forbids screenshots (FLAG_SECURE); such a page is not reconnected or reported, and `look` says why the picture is black. Otherwise only the silent reconnect runs by itself; detaching the picture (the app pauses briefly) runs only as `fix picture_stuck`.
+- **CLI: an unreachable phone gets no command** (#130): a connection that never came up within 5 s is reported as `NOT_READY … the command was not sent`, not `RESULT_UNKNOWN`; CI now runs the CLI tests.
+- **Reading models are unloaded when idle, one screen helper** (#125): the reading models (PP-OCR, the element detector, ML Kit) are released after 5 minutes without use in every service mode; a new screen helper takes over the port and the old one exits, so the port stays 18765.
+
 ## 2.0.4-beta6 (versionCode 92)
 
 - **Dead picture feed reconnects** (#122): when the background screen's picture stays one flat color for 20 s while accessibility still reads at least 3 texts, the capture surface is handed to the display again (as is, then detached and given back, at most 3 times) without rebuilding the screen, so the app keeps its page. `status` warns `picture_stuck`, `fix picture_stuck` reconnects at once, and the diagnostic counts reconnects and recoveries.

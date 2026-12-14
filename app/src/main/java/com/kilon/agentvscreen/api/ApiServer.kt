@@ -945,6 +945,8 @@ class ApiServer(private val ctx: Context) {
         val passive = com.kilon.agentvscreen.cmd.CommandSpec.isPassiveReadOnly(argv)
         val joinedTurn = Turns.beginCommand(session, passive)
         try {
+            // 2.0.4-beta7: between commands the newest frame can be held back for up to a second; a command starts from it.
+            com.kilon.agentvscreen.core.BackgroundOperation.currentDisplay()?.catchUp()
             val res0 = handler.handle(NativeOffloadRequest(listOf("vscreen") + argv, session))
             // 1.3 beta4: the agent's note is for an older version: what changed, and how to refresh it (AgentNews).
             val cur = com.kilon.agentvscreen.cmd.Call.current()

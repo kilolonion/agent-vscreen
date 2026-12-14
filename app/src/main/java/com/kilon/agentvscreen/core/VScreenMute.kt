@@ -206,8 +206,11 @@ object VScreenMute {
             .firstOrNull { it.trim().startsWith("package:$pkg ") }?.let { Regex("uid:(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull() }
     }.getOrNull()
 
-    /** What changing one app's sound did: ok, the modes read after, and why not when refused. */
-    data class Change(val ok: Boolean, val modes: PlayAudio.Modes?, val why: String? = null)
+    /**
+     * What changing one app's sound did: ok, the modes read after, and why not when refused. [stillHeard] (#132): muted,
+     * but a player it already had is still heard (read from the audio service, not assumed).
+     */
+    data class Change(val ok: Boolean, val modes: PlayAudio.Modes?, val why: String? = null, val stillHeard: Boolean = false)
 
     private fun applyArgvs(setArgvs: List<List<String>>, readArgv: List<String>, want: (PlayAudio.Modes) -> Boolean): Change {
         val sb = StringBuilder()
@@ -226,8 +229,15 @@ object VScreenMute {
     fun mute(pkg: String): Change {
         if (!PackageNames.isValid(pkg)) return Change(false, null, "invalid-package")
         val uid = uidOf(pkg)?.takeIf { it >= 10_000 }
-        return applyArgvs(PlayAudio.silenceArgvs(0, pkg, uid), PlayAudio.readArgv(0, pkg)) { PlayAudio.silent(it) }
-            .also { if (it.ok) { put(K_MANUAL, manual() + pkg); put(K_PLAYS, plays() - pkg) } }
+        val c = applyArgvs(PlayAudio.silenceArgvs(0, pkg, uid), PlayAudio.readArgv(0, pkg)) { PlayAudio.silent(it) }
+        if (!c.ok) return c
+        put(K_MANUAL, manual() + pkg); put(K_PLAYS, plays() - pkg)
+        // #132: the op is set; whether the system reached what is playing is read back from the players.
+        val heard = uid != null && runCatching {
+            Thread.sleep(300)
+            PlayAudio.audible(VScreenShell.run(arrayOf("dumpsys", "audio"), 6_000L).combined, uid)
+        }.getOrNull() == true
+        return c.copy(stillHeard = heard)
     }
 
     /** Give [pkg] its sound back on both records (whoever muted it). */
@@ -249,6 +259,26 @@ object VScreenMute {
     fun state(pkg: String): PlayAudio.Modes? =
         if (!PackageNames.isValid(pkg)) null
         else runCatching { PlayAudio.parse(VScreenShell.run(arrayOf("cmd", "appops", "get", pkg, "PLAY_AUDIO"), 4_000L).combined) }.getOrNull()
+
+    /**
+     * 2.0.4-beta8 (#132): what can be heard right now, read from the audio service's players. Muting sets a system
+     * switch and the system applies it to players it already has only when it gets to them (on some phones only when
+     * the app plays again), so "silenced" is not "quiet": this is the reading that says which. It also finds sound that
+     * comes from a package other than the app the user picked (a game runtime, a plug-in with a uid of its own), which
+     * muting the picked app does not reach. Null without the privileged connection or when this system does not say.
+     */
+    fun heardNow(): List<PlayAudio.Heard>? = runCatching {
+        val players = PlayAudio.players(VScreenShell.run(arrayOf("dumpsys", "audio"), 6_000L).combined) ?: return@runCatching null
+        if (players.none { it.heard }) return@runCatching emptyList()
+        val byUid = PlayAudio.packagesByUid(VScreenShell.run(arrayOf("pm", "list", "packages", "-U", "--user", "0"), 6_000L).combined)
+        // Read the app-op of just the packages that sound now (a handful), not the last full scan, which may be old.
+        val sounding = players.filter { it.heard }.flatMap { byUid[it.uid].orEmpty() }.distinct()
+        val silent = sounding.filter { p ->
+            runCatching { PlayAudio.silent(PlayAudio.parse(VScreenShell.run(PlayAudio.readArgv(0, p).toTypedArray(), 4_000L).combined)) }.getOrDefault(false)
+        }.toSet()
+        val own = ctx?.packageName
+        PlayAudio.heard(players, byUid, silent).filterNot { h -> h.packages.all { it == own } }
+    }.getOrNull()
 
     /** Apps muted by the last [sync] whose sound already playing was still heard. */
     @Volatile var heard: List<String> = emptyList()

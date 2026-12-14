@@ -389,7 +389,7 @@ class HostService : Service() {
         if (ServiceControl.now(this) == ServiceControl.State.BLOCKED) dropServer() else server?.onChange = null
         Liveness.serviceGone()
         if (!Prefs.serviceOn(this)) BackgroundOperation.setEnabled(false)
-        com.kilon.agentvscreen.host.quiet("HostService:ocr-release") { com.kilon.agentvscreen.core.VScreenPaddleOcr.releaseIfIdle() }
+        com.kilon.agentvscreen.host.quiet("HostService:model-release") { com.kilon.agentvscreen.core.ModelIdle.releaseAll() }
         super.onDestroy()
     }
 

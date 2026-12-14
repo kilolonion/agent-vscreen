@@ -88,6 +88,9 @@ internal class Probe(
     private val colorWatches: Map<Int, VScreenDisplay.ColorWatch> = conds.withIndex()
         .filter { it.value.kind == CondKind.COLOR }
         .associate { (i, c) -> i to d.watchColor(c.x, c.y) }
+    // 2.0.4-beta7: judge from the picture the screen shows now. A frame the pump still holds back is delivered first
+    // (it also reaches the color watches above): a hold that started on a static screen took the frame before it.
+    init { d.catchUp() }
     private var base: Bitmap? = if (needsSmall) d.latestFrame()?.let { VScreenPerception.small(it) } else null
     private var prev: Bitmap? = null
     private val stillMs = HashMap<Int, Long>()

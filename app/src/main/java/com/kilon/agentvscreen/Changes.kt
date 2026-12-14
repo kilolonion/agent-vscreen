@@ -38,6 +38,48 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 94,
+            versionName = "2.0.4-beta8",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.BOTH, "静音后核实是否真的安静",
+                    "静音后按系统正在播放的音轨核实：应用声音页新增“正在出声的应用”，已静音但正在放的声音系统还没停的会说明要在应用里暂停再播放一次；由其它包（例如游戏运行时）发出的声音也会列出，可直接静音。sound list 增加 heard。",
+                    "Muting is checked against what is actually heard",
+                    "After muting, the system's playing tracks are read back: App sound has a new Heard now list; an app that is muted but whose playing track the system has not stopped is marked, with a note to pause and play again in the app; sound from another package (such as a game runtime) is listed too and can be muted there. sound list adds heard.",
+                    null),
+            ),
+        ),
+        Release(
+            versionCode = 93,
+            versionName = "2.0.4-beta7",
+            items = listOf(
+                Item(Kind.NEW, Audience.USER, "界面支持西班牙语",
+                    "设置里的“语言 / Language”可以选西班牙语。",
+                    "Spanish interface",
+                    "Language in Settings can now be set to Spanish.",
+                    null),
+                Item(Kind.IMPROVED, Audience.BOTH, "禁止截屏的页面不再被断开重连",
+                    "支付、密码等禁止截屏的页面在副屏截图里是黑的，以前会被当成画面断开而反复重连，让应用暂停；现在识别出这类页面后不做处理，look 会说明画面为何是黑的。自动重连只做应用无感的一步，断开重连只在 fix picture_stuck 时执行。",
+                    "Pages that forbid screenshots are left alone",
+                    "Pages that forbid screenshots, such as payments or passwords, are black in captures and used to be taken for a lost picture and reconnected, pausing the app; such pages are now recognized and left alone, and look says why the picture is black. Reconnecting by itself only takes the step the app does not notice; detaching the picture runs only as fix picture_stuck.",
+                    null),
+                Item(Kind.IMPROVED, Audience.USER, "读屏模型不用时释放内存",
+                    "读屏用的识别模型 5 分钟没有使用就释放内存，常驻运行时也一样；副屏助手只保留一个，端口不会再被旧助手占住。",
+                    "Reading models free their memory when idle",
+                    "The recognition models used to read the screen release their memory after 5 minutes without use, also when Always running; only one screen helper is kept, so an old one no longer holds the port.",
+                    null),
+                Item(Kind.IMPROVED, Audience.AGENT, "闭环判断从当前画面开始",
+                    "命令之间被节流挂起的最新一帧不再丢弃，每条命令和每个 until 判断先取到当前画面；画面刚变过时 press … hold until color: 不会刚按下就松手。",
+                    "Closed loops start from the current picture",
+                    "The newest frame held back between commands is no longer dropped: each command and each until check takes the current picture first, so press … hold until color: right after the screen changed no longer lets go at once.",
+                    null),
+                Item(Kind.IMPROVED, Audience.AGENT, "命令行连不上手机时说明命令没有发出",
+                    "5 秒内连不上手机时 vscreen 报 NOT_READY 并说明命令没有发出，可以直接重试；RESULT_UNKNOWN 只用于命令已发出却没收到结果的情况。",
+                    "The CLI says when a command was not sent",
+                    "When the phone cannot be reached within 5 s, vscreen reports NOT_READY and says the command was not sent, so it can simply be retried; RESULT_UNKNOWN is kept for a command that was sent but got no result.",
+                    null),
+            ),
+        ),
+        Release(
             versionCode = 92,
             versionName = "2.0.4-beta6",
             items = listOf(

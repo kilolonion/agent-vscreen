@@ -24,7 +24,13 @@ import com.kilon.agentvscreen.cmd.VScreenOffloadHandler.Companion.lastActivity
 // Part of VScreenOffloadHandler (see that file for the command table and shared state).
 
 private val AUTO_FIXABLE = setOf("background_network", "not_connected", "no_accessibility", "app_owned_display", "a11y_not_ready", "accessibility_cannot_see_display",
-    "not_foreground_service", "remote_down", "silent_apps", "picture_stuck")
+    "not_foreground_service", "remote_down", "silent_apps")
+
+/**
+ * 2.0.4-beta7: repairs a plain `fix` leaves out, because they disturb the app on the screen: reconnecting the picture
+ * detaches the surface, so the app is paused and resumed. Only `fix <code>` runs them.
+ */
+private val ASKED_ONLY = setOf("picture_stuck")
 
 private val FIX_KEYS = listOf(
     "not_connected", "not_foreground_service", "remote_down", "silent_apps", "frozen_in_background",
@@ -198,7 +204,7 @@ internal fun VScreenOffloadHandler.fix(sid: String?, args: OffloadArgs): NativeO
     val codes: List<String> = if (what == "auto") {
         val (deg, _) = degraded(BackgroundOperation.previewDisplayFor(sid ?: ""))
         // 1.4.0-beta13 (rainbow: fix was too weak): also the leftovers status can't see cheaply (apps left silent).
-        (0 until deg.length()).map { deg.getString(it) } + "silent_apps"
+        (0 until deg.length()).map { deg.getString(it) }.filter { it !in ASKED_ONLY } + "silent_apps"
     } else listOf(when (what) { "accessibility", "a11y" -> "no_accessibility"; "shizuku", "privilege" -> "no_privilege"
         "connect", "reconnect", "connection" -> "not_connected"; "sound", "mute", "audio" -> "silent_apps"
         "tailscale", "remote" -> "remote_down"; "foreground" -> "not_foreground_service"; else -> what })
@@ -306,6 +312,9 @@ internal fun VScreenOffloadHandler.fixOne(sid: String?, code: String, args: Offl
         "picture_stuck" -> {
             val d = BackgroundOperation.previewDisplayFor(sid ?: "") ?: return false to tr(S.vscreen_screen_commands_there_is_no_screen_right_2)
             if (d.parked) return false to tr(S.vscreen_screen_commands_picture_feed_parked)
+            // 2.0.4-beta7: a page that forbids screenshots is black in any capture; reconnecting would only pause the app.
+            if (com.kilon.agentvscreen.core.VScreenShell.secureWindowOn(d.displayId) == true)
+                return false to tr(S.vscreen_screen_commands_picture_feed_secure)
             // A detach and give-back, like a very short park: the screen is not rebuilt, the app keeps its page.
             val t0 = android.os.SystemClock.elapsedRealtime()
             if (!d.reattachSurface(hard = true)) return false to tr(S.vscreen_screen_commands_picture_feed_refused)

@@ -1454,7 +1454,11 @@ internal fun VScreenOffloadHandler.fourBlocks(
         com.kilon.agentvscreen.core.VScreenDownscale.takeNote(d.displayId)?.let { notes += it }
         s.ocrProblem?.let { notes.add("OCR_DOWN", it) } ?: s.ocrFallback?.let { notes += it }
         s.staleNote?.let { notes += it }
-        VScreenPerception.blankFor(d.displayId)?.let { ms -> notes += tr(S.vscreen_report_the_picture_has_been_one, (ms / 100) / 10.0) }
+        VScreenPerception.blankFor(d.displayId)?.let { ms ->
+            notes += tr(S.vscreen_report_the_picture_has_been_one, (ms / 100) / 10.0) +
+                // 2.0.4-beta7: the usual reason behind a black picture over a readable page.
+                (if (VScreenPerception.secureShown(d.displayId)) tr(S.vscreen_report_the_page_forbids_screenshots) else "")
+        }
     }
     attachSnapNotes(snap)
 

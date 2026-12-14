@@ -53,6 +53,11 @@ internal object VScreenPaddleOcr {
 
     @Volatile private var engine: Engine? = null
     @Volatile private var loadError: String? = null
+    /** Elapsed-realtime when the last reading ended (or the engine was built): [ModelIdle] closes it when long unused. */
+    @Volatile private var lastUse = 0L
+
+    /** Since when the loaded engine is unused; null when not loaded. A running reading counts as use now. */
+    fun idleSince(): Long? = if (engine == null) null else if (busy()) android.os.SystemClock.elapsedRealtime() else lastUse
 
     fun available(context: Context): Boolean = loadError == null &&
         runCatching { context.assets.open("$DIR/det.onnx").close(); true }.getOrDefault(false)
@@ -124,6 +129,8 @@ internal object VScreenPaddleOcr {
             val chars = (listOf("") + dict + listOf(" ")).toTypedArray()
             val det = session("det.onnx")
             val rec = try { session("rec.onnx") } catch (t: Throwable) { runCatching { det.close() }; throw t }
+            lastUse = android.os.SystemClock.elapsedRealtime()
+            ModelIdle.used()
             return Engine(appCtx, env, det, rec, chars).also { engine = it }
         } catch (t: Throwable) {
             loadError = "${t.javaClass.simpleName}: ${t.message}"
@@ -159,8 +166,9 @@ internal object VScreenPaddleOcr {
 
     /**
      * 2.0.4-beta5 (a diagnostic showed 600 MB of native memory in an app with the service stopped): the two sessions
-     * keep their working buffers, sized by the largest frame they read, for as long as the process lives. When the
-     * service stops they are closed, if no reading is running; the next reading builds them again. True when closed.
+     * keep their working buffers, sized by the largest frame they read, for as long as they live. They are closed when
+     * long unused ([ModelIdle], every service mode) and when the service stops, if no reading is running; the next
+     * reading builds them again. True when closed.
      */
     fun releaseIfIdle(): Boolean {
         if (!slot.tryAcquire()) return false
@@ -230,6 +238,7 @@ internal object VScreenPaddleOcr {
                     throw t
                 } finally {
                     own.recycle()
+                    lastUse = android.os.SystemClock.elapsedRealtime()
                     slot.release()
                     if (timedOut.get()) {
                         val totalDur = (android.os.SystemClock.elapsedRealtime() - readStartMono).coerceAtLeast(0L)

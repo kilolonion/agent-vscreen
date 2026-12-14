@@ -162,6 +162,10 @@ jobs:
       - name: CI script unit tests
         run: python3 -m unittest discover -s tools/ci -p "test_*.py" -v
 
+      # The command-line client (POSIX sh + curl) against fixture phones on loopback: install, signing, no resend.
+      - name: Command-line client tests
+        run: python3 -m unittest discover -s tools/cli -p "test_*.py" -v
+
       # Release signing NEVER happens in the build job: CI always produces an unsigned release APK signed only
       # in the isolated `release` job (environment: release) that has no checkout, build tools, or untrusted deps.
       - name: Debug and unsigned release APKs

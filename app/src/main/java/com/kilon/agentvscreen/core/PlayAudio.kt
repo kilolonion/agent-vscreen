@@ -103,14 +103,70 @@ object PlayAudio {
     }
 
     /**
+     * One player in the audio service's list (`dumpsys audio`, the `AudioPlaybackConfiguration` lines). [mutes] = what
+     * `mutedState:` names, without `none` (empty = nothing mutes it). The event log above that list (`new player …
+     * uid/pid:`) is not a player and is skipped.
+     */
+    data class Player(val piid: Int, val uid: Int, val started: Boolean, val mutes: Set<String>) {
+        /** The app-op has reached this player (AOSP names it appOps, newer releases opPlayAudio). */
+        val opMuted: Boolean get() = mutes.any { it.equals("opPlayAudio", true) || it.equals("appOps", true) }
+        /** Playing and muted by nothing: it is heard. */
+        val heard: Boolean get() = started && mutes.isEmpty()
+    }
+
+    private val PIID = Regex("piid:(\\d+)")
+    private val UPID = Regex("\\bu/pid:(\\d+)/")
+
+    /**
+     * The players of a `dumpsys audio` reading. Null when this system's dump does not say what mutes them (no
+     * `mutedState`, before Android 13 or another format): unknown, never "nothing is playing".
+     */
+    fun players(dump: String): List<Player>? {
+        if (!dump.contains("mutedState")) return null
+        return dump.lineSequence().filter { it.contains("AudioPlaybackConfiguration") || it.contains("state:") }.mapNotNull { l ->
+            val uid = UPID.find(l)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
+            val piid = PIID.find(l)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+            // mutedState is the last field of the line and may name several reasons ("streamVolume appOps").
+            val mutes = l.substringAfter("mutedState:", "").trim().split(Regex("[\\s,|\\[\\]]+"))
+                .filter { it.isNotEmpty() && !it.equals("none", true) }.toSet()
+            Player(piid, uid, Regex("\\bstate:started\\b").containsMatchIn(l), mutes)
+        }.distinctBy { it.piid to it.uid }.toList()
+    }
+
+    /**
      * Whether `dumpsys audio` shows a player of [uid] playing and NOT muted by the app-op. Null when this system's dump
      * does not say (no `mutedState`, before Android 13 or another format): unknown, never "fine".
      */
     fun audible(dump: String, uid: Int): Boolean? {
-        if (uid < 0 || !dump.contains("mutedState")) return null
-        val mine = dump.lines().filter { it.contains("u/pid:$uid/") && it.contains("state:started") }
-        return mine.any { l -> !Regex("mutedState:[^\\s]*(opPlayAudio|appOps)", RegexOption.IGNORE_CASE).containsMatchIn(l) }
+        if (uid < 0) return null
+        val ps = players(dump) ?: return null
+        return ps.any { it.uid == uid && it.started && !it.opMuted }
     }
+
+    /**
+     * 2.0.4-beta8 (#132): what is heard now, by who plays it. Muting is a request to the system; whether it took is
+     * read from the players, never assumed from the app-op. For every uid with a [Player.heard] player: its packages
+     * ([packagesOf], from `pm list packages -U`), and [Heard.mutedButPlaying] when one of them is silenced by its app-op
+     * ([silenced]) yet the player still sounds: the system did not reach a player that already existed (it changes when
+     * the app plays again). A uid that [packagesOf] does not know (a system or shared process) is left out.
+     */
+    data class Heard(val uid: Int, val packages: List<String>, val mutedButPlaying: Boolean)
+
+    fun heard(players: List<Player>, packagesOf: Map<Int, List<String>>, silenced: Set<String>): List<Heard> =
+        players.filter { it.heard }.map { it.uid }.distinct().mapNotNull { uid ->
+            val pkgs = packagesOf[uid]?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            Heard(uid, pkgs, pkgs.any { it in silenced })
+        }
+
+    /** uid → its packages, from `pm list packages -U` (a shared uid lists several). */
+    fun packagesByUid(out: String): Map<Int, List<String>> = out.lineSequence().mapNotNull { raw ->
+        val t = raw.trim()
+        if (!t.startsWith("package:")) return@mapNotNull null
+        val rest = t.removePrefix("package:")
+        val pkg = rest.substringBefore(' ').trim()
+        val uid = PKG_UID_RE.find(rest)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
+        if (PackageNames.isValid(pkg)) uid to pkg else null
+    }.groupBy({ it.first }, { it.second }).mapValues { (_, v) -> v.distinct() }
 
     /**
      * A shell script that reads PLAY_AUDIO of every package of every user it may read (`pm list users`; a user the
