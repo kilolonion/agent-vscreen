@@ -15,8 +15,8 @@ android {
         applicationId = "com.kilon.agentvscreen"
         minSdk = 30
         targetSdk = 35
-        versionCode = (project.findProperty("avsVersionCode") as String?)?.toIntOrNull() ?: 95
-        versionName = "2.0.4"
+        versionCode = (project.findProperty("avsVersionCode") as String?)?.toIntOrNull() ?: 99
+        versionName = "2.0.5"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     // Unsigned CI builds do not even read local keystore settings. Local release builds keep existing behavior.

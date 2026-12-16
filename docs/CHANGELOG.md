@@ -2,6 +2,12 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.0.5 (versionCode 99)
+
+A fix release on top of 2.0.4, same signature, installs over it:
+
+- **No more false "frozen in the background" warning**: on demand, the service sleeps and the app becomes an ordinary background process that the system may freeze; that was counted as a background-setting problem and could not be cleared even after allowing background activity in the system. Now only a freeze while the service runs as a foreground service and the screen is on counts. Once the home card's Fix grants every exemption, the card clears at once; the fix runs in the background instead of blocking the screen, and opens the system's background management page when it cannot grant everything. The warning also clears after 30 minutes with no new freeze. Such warnings do not stop agents, so the top of the home page no longer says agents cannot use the background screen. An agent's `fix frozen_in_background` clears it the same way.
+
 ## 2.0.4 (versionCode 95)
 
 Stable release covering 2.0.4-beta1 to beta8 (code 87–94), plus:

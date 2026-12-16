@@ -2,6 +2,12 @@
 
 以下按时间倒序列出完整版本历史；另见 [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) 与 [English Changelog](CHANGELOG.md)。
 
+## 2.0.5（versionCode 99）
+
+基于 2.0.4 的修复版，签名不变，可直接覆盖安装：
+
+- **「系统已冻结后台运行」不再误报**：按需启动时服务休眠，应用成了普通后台进程，系统冻结它是正常的，以前也被算成后台设置的问题，在系统里允许了后台活动也消不掉。现在只有服务以前台服务运行、亮屏时被冻结才算。首页卡片的「修复」把各项豁免设好后卡片当即消失，并且改在后台执行，不再卡住界面；设不全时打开系统的后台管理页。30 分钟内没有新的冻结，提醒也会自己消失。这类提醒不影响 agent 使用副屏，首页顶部不再说「agent 当前无法使用副屏」。agent 的 `fix frozen_in_background` 成功后同样清除这项。
+
 ## 2.0.4（versionCode 95）
 
 正式版，包含 2.0.4-beta1 至 beta8（code 87–94），另加：
