@@ -56,6 +56,17 @@ object Heal {
     /** Battery exemption and background running, as a user would grant them by hand. */
     fun power(ctx: Context): Pair<Boolean, String> = com.kilon.agentvscreen.core.VScreenPower.whitelist(ctx)
 
+    /**
+     * 2.0.5: the fix for "the system froze the app in the background". It grants the exemptions; with every one in
+     * effect the warning clears at once, and only a new screen-on freeze brings it back. (Before, the card's fix button
+     * granted them, said so, and left the card up until the app restarted.)
+     */
+    fun frozen(ctx: Context): Pair<Boolean, String> {
+        val (ok, msg) = power(ctx)
+        if (ok) Liveness.markHandled(ctx)
+        return ok to msg
+    }
+
     private fun waitFor(ms: Long, ok: () -> Boolean): Boolean {
         val wait = Clock.Wait(ms)
         while (true) {

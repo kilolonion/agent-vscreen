@@ -330,7 +330,7 @@ internal fun VScreenOffloadHandler.fixOne(sid: String?, code: String, args: Offl
         "service_off" -> false to tr(S.vscreen_screen_commands_the_user_turned_the_service)
         "user_stopped" -> false to tr(S.vscreen_screen_commands_the_user_pressed_stop_ai)
         "frozen_in_background" -> {
-            val (ok, msg) = com.kilon.agentvscreen.host.Heal.power(context)
+            val (ok, msg) = com.kilon.agentvscreen.host.Heal.frozen(context)
             (ok && !com.kilon.agentvscreen.host.Liveness.frozenUnresolved()) to tr(S.vscreen_screen_commands_system_exemptions_the_vendor_s, msg, if (ok) "（已全部生效）" else "", if (ok) " (all in effect)" else "")
         }
         else -> false to run { val keys = FIX_KEYS.joinToString(tr(S.automation_list_sep)); tr(S.vscreen_screen_commands_unknown_problem_code_available, code, keys) }

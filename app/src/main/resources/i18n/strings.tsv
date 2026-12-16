@@ -941,6 +941,7 @@ overlay_when_done_tap_hand_back	ui	用完点“交回 agent”，它从你离开
 overview_accessibility_cannot_read_the_background	ui	无障碍无法读取副屏	Accessibility cannot read the background screen	ユーザー補助がバックグラウンド画面を読み取れません	Accesibilidad no puede leer la pantalla en segundo plano
 overview_accessibility_is_off	ui	无障碍已关闭	Accessibility is off	ユーザー補助はオフです	Accesibilidad desactivada
 overview_agents_can_connect_any_time	ui	agent 可随时连接	Agents can connect any time	エージェントはいつでも接続できます	Los agentes pueden conectarse en cualquier momento
+overview_agents_can_still_use_the_background	ui	agent 仍可使用副屏，但有事需要你处理	Agents can still use the background screen, but something needs you	エージェントは引き続きバックグラウンド画面を使えますが、対応が必要な項目があります	Los agentes aún pueden usar la pantalla en segundo plano, pero hay algo que requiere tu atención
 overview_agents_can_use_the_background	ui	完成配置后，agent 才能使用副屏	Agents can use the background screen once setup is done	設定が完了すると、エージェントはバックグラウンド画面を使えます	Los agentes podrán usar la pantalla en segundo plano cuando termine la configuración
 overview_agents_cannot_use_the_background	ui	agent 当前无法使用副屏	Agents cannot use the background screen now	エージェントは現在バックグラウンド画面を使えません	Los agentes no pueden usar la pantalla en segundo plano ahora
 overview_all_records	ui	全部记录	All records	すべての記録	Todos los registros

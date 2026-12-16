@@ -38,6 +38,16 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 99,
+            versionName = "2.0.5",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.BOTH, "「系统已冻结后台运行」不再误报",
+                    "按需启动时服务休眠期间被系统冻结，不再算作后台设置的问题。首页卡片的「修复」把各项豁免设好后，卡片当即消失；只有亮屏时再被冻结才会重新出现，30 分钟内没有新的冻结也会自己消失。这类提醒不影响 agent 使用副屏，顶部不再说「agent 当前无法使用副屏」。",
+                    "No more false \"frozen in the background\" warning",
+                    "A freeze while the service sleeps on demand no longer counts as a background-setting problem. Once the home card's Fix grants every exemption, the card clears at once; it comes back only if the app is frozen again while the screen is on, and it also clears after 30 minutes with no new freeze. Such warnings do not stop agents, so the top line no longer says agents cannot use the background screen."),
+            ),
+        ),
+        Release(
             versionCode = 95,
             versionName = "2.0.4",
             items = listOf(
