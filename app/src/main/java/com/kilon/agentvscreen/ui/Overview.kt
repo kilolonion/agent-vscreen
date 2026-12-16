@@ -177,7 +177,9 @@ fun OverviewTab(bottom: Dp) {
     val eyebrow = when (home) {
         Home.ACTING -> Palette.word(mode) + (s.ownerSessionId?.let { " · " + com.kilon.agentvscreen.api.Agents.nameOfSession(it) } ?: "")
         Home.IDLE -> if (app.serviceOn) tr(S.overview_agents_can_connect_any_time) else ServiceControl.title(ctx)
-        Home.BROKEN -> tr(S.overview_agents_cannot_use_the_background)
+        // 2.0.5: a warning (frozen in the background, accessibility off…) does not stop commands: say so.
+        Home.BROKEN -> if (problems.any { it.blocking }) tr(S.overview_agents_cannot_use_the_background)
+            else tr(S.overview_agents_can_still_use_the_background)
         Home.FIRST -> tr(S.overview_no_agent_has_used_it)
     }
 
@@ -395,7 +397,19 @@ private fun FixCard(problems: List<Readiness.Item>, setupLeft: Boolean) {
                         busy = true
                         Thread { val (ok, msg) = com.kilon.agentvscreen.host.Heal.accessibility(ctx, restart = first.code != "no_accessibility"); host.say(msg); if (ok) app.bump(); busy = false }.start()
                     }
-                    "frozen_in_background" -> { val (_, msg) = com.kilon.agentvscreen.host.Heal.power(ctx); host.say(msg); app.bump() }
+                    // 2.0.5: off the main thread (five shell calls), and the card clears once every exemption is in
+                    // effect. When they cannot all be granted, the vendor's own page is the user's part: open it.
+                    "frozen_in_background" -> {
+                        busy = true
+                        Thread {
+                            val (ok, msg) = com.kilon.agentvscreen.host.Heal.frozen(ctx)
+                            if (ok) host.say(msg) else {
+                                val opened = com.kilon.agentvscreen.host.Liveness.openBackgroundSettings(ctx)
+                                host.say(msg + "\n" + tr(S.overview_opened_allow_auto_start_start, opened))
+                            }
+                            app.bump(); busy = false
+                        }.start()
+                    }
                     "remote_down", "not_foreground_service" -> {
                         busy = true
                         Thread { val (ok, msg) = if (first.code == "remote_down") com.kilon.agentvscreen.host.Heal.remote(ctx) else com.kilon.agentvscreen.host.Heal.foreground(ctx)

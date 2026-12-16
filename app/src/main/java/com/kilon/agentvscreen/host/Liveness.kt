@@ -28,6 +28,12 @@ import com.kilon.agentvscreen.core.StateRevision
  * 1.1.6: only freezes while the screen is on count against the setup ("screen-on freezes"). Vendor ROMs freeze even
  * allowed apps for a while after the screen goes off (screen-off power saving); nobody is driving the phone then, and
  * counting those made 系统后台管理 light up again every time the user came back to the app.
+ *
+ * 2.0.5: only freezes while the service keeps the process running as a foreground service count against the setup
+ * ([countsAgainstSetup]). On demand the service sleeps between agent turns; the process is then an ordinary cached app,
+ * and the system freezing it is expected and harmless (the helper wakes it for the next request). Counting those made
+ * 「系统已冻结后台运行」 show for users who had allowed everything, and nothing could clear it. The warning also clears
+ * when the fix grants every exemption ([markHandled]) and when no new screen-on freeze came for [FRESH_MS].
  */
 object Liveness {
     @Volatile var foreground = false; private set
@@ -43,6 +49,8 @@ object Liveness {
     @Volatile var lastScreenOnFreezeMs = 0L; private set
     /** Screen-on freezes since the user last opened the background settings page (or since start). */
     @Volatile var screenOnFreezesSinceVisit = 0; private set
+    /** The ticker already announced that the last screen-on freeze went stale (so the banner re-reads once). */
+    @Volatile private var staleAnnounced = false
     @Volatile private var pm: android.os.PowerManager? = null
     @Volatile private var app: Context? = null
     fun init(ctx: Context) {
@@ -121,6 +129,7 @@ object Liveness {
         ) { ctx ->
             var last = SystemClock.uptimeMillis()
             var wasOn = interactive()
+            var wasKept = kept()
             while (ctx.active) {
                 Thread.sleep(1_000)
                 ctx.beat()
@@ -128,23 +137,60 @@ object Liveness {
                 val gap = now - last - 1_000
                 last = now
                 val on = interactive()
+                val isKept = kept()
                 if (gap >= 3_000) {
                     freezes++; lastFreezeMs = gap; lastFreezeAt = SystemClock.elapsedRealtime(); lastFreezeWall = System.currentTimeMillis()
                     if (gap > longestFreezeMs) longestFreezeMs = gap
                     // On before and after the gap: the user was using the phone while we were frozen.
                     val screenOn = wasOn && on
-                    if (screenOn) noteScreenOnFreeze(gap, lastFreezeWall)
-                    AppLogger.warning("Liveness", "process was frozen for ${gap / 1000}s (${if (screenOn) "screen on" else "screen off: ignored for setup"}, " +
+                    val counts = countsAgainstSetup(wasOn, on, wasKept, isKept)
+                    if (counts) noteScreenOnFreeze(gap, lastFreezeWall)
+                    val why = when {
+                        !screenOn -> "screen off: ignored for setup"
+                        !counts -> "screen on, service asleep or not foreground: ignored for setup"
+                        else -> "screen on"
+                    }
+                    AppLogger.warning("Liveness", "process was frozen for ${gap / 1000}s ($why, " +
                         (if (AppFront.visible) "app in front" else "app in background") + ")")
                 }
-                wasOn = on
+                wasOn = on; wasKept = isKept
+                announceStale(System.currentTimeMillis())
             }
         }
     }
 
+    /** The service is up and runs as a foreground service: the process is meant to keep running. */
+    private fun kept(): Boolean = HostService.isAlive && foreground
+
+    /**
+     * 2.0.5: whether a measured freeze says the background setting is wrong. Only when the screen stayed on and the
+     * service kept the process running as a foreground service on both sides of the gap: a sleeping service (on demand)
+     * or a failed foreground start (its own warning, not_foreground_service) leaves an ordinary background process
+     * that the system is allowed to freeze.
+     */
+    internal fun countsAgainstSetup(screenOnBefore: Boolean, screenOnAfter: Boolean, keptBefore: Boolean, keptAfter: Boolean): Boolean =
+        screenOnBefore && screenOnAfter && keptBefore && keptAfter
+
+    /**
+     * 2.0.5: a screen-on freeze older than this no longer holds the warning up by itself. A vendor manager that still
+     * freezes the app does it again within minutes of the user leaving it, which brings the warning straight back.
+     */
+    internal const val FRESH_MS = 30 * 60_000L
+
     @Synchronized internal fun noteScreenOnFreeze(gap: Long, wallAt: Long) {
         screenOnFreezes++; screenOnFreezesSinceVisit++; lastScreenOnFreezeMs = gap; lastScreenOnFreezeWall = wallAt
+        staleAnnounced = false
         changes.changed()
+    }
+
+    /** Once the last screen-on freeze goes stale, tell readers once, so the banner drops it without a restart. */
+    private fun announceStale(nowWall: Long) {
+        if (staleAnnounced || screenOnFreezes == 0 || nowWall - lastScreenOnFreezeWall < FRESH_MS) return
+        synchronized(this) {
+            if (staleAnnounced) return
+            staleAnnounced = true
+            changes.changed()
+        }
     }
 
     private fun visitedAt(): Long = app?.let { prefs(it).getLong("vendor_bg_visited", 0L) } ?: 0L
@@ -156,7 +202,12 @@ object Liveness {
      * (1.1.7 fix: the banner used a separate 10-minute window and so stayed up after the user had fixed the setting,
      * while the setup item already showed it done.)
      */
-    fun frozenUnresolved(): Boolean = screenOnFreezes > 0 && lastScreenOnFreezeWall > visitedAt()
+    fun frozenUnresolved(): Boolean =
+        unresolved(screenOnFreezes, lastScreenOnFreezeWall, visitedAt(), System.currentTimeMillis())
+
+    /** [frozenUnresolved] as a plain rule: a counted freeze, after the last time it was handled, and still fresh. */
+    internal fun unresolved(count: Int, lastFreezeWall: Long, handledAt: Long, nowWall: Long): Boolean =
+        count > 0 && lastFreezeWall > handledAt && nowWall - lastFreezeWall < FRESH_MS
 
     /** What the user should know, or null when all is well. */
     fun problem(): String? = when {
@@ -246,13 +297,22 @@ object Liveness {
         return visitedAt() > 0L && !frozenUnresolved()
     }
 
-    fun openBackgroundSettings(ctx: Context): String {
+    /**
+     * 2.0.5: the frozen warning was dealt with (the user went to the background settings, or the fix granted every
+     * exemption): it clears now, and only a new screen-on freeze brings it back. Before, only opening the settings page
+     * from the app cleared it, so the home card's own fix button left it up until the app restarted.
+     */
+    fun markHandled(ctx: Context) {
         synchronized(this) {
             if (prefs(ctx).edit().putLong("vendor_bg_visited", System.currentTimeMillis()).commit()) {
                 screenOnFreezesSinceVisit = 0
                 changes.changed()
             }
         }
+    }
+
+    fun openBackgroundSettings(ctx: Context): String {
+        markHandled(ctx)
         Tailnet.resetSilences()
         for ((label, cn) in PAGES) {
             val i = Intent().setComponent(cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
