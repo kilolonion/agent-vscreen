@@ -1,6 +1,6 @@
 # One-click release: Actions → "Release tag" → Run workflow, or
 #   gh api -X POST repos/{owner}/{repo}/actions/workflows/release-tag.yml/dispatches -f ref=main -f 'inputs[version]=2.0.3'
-# Checks that main carries that version and its release notes, creates tag v<version> on that commit,
+# Checks that main (or a maintenance branch such as v2.0) carries that version and its release notes, creates tag v<version> on that commit,
 # then starts CI on the tag. A tag created with GITHUB_TOKEN does not trigger `push` workflows, but a
 # workflow_dispatch does, so CI runs on refs/tags/v<version> and its `release` job signs and publishes
 # exactly as for a pushed tag (same emulator matrix, environment `release`, certificate check).
@@ -24,7 +24,8 @@ concurrency:
 jobs:
   tag:
     name: Create tag and start the release
-    if: github.ref == 'refs/heads/main'
+    # 2.0.5: also a maintenance branch (v2.0, ...): a hotfix is tagged on the branch it was merged into.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/v')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
