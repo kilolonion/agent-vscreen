@@ -262,9 +262,6 @@ class VScreenDisplayService : Binder {
         }
 
         /**
-         * 1 = silenced now, 2 = already ours, 3 = silenced but a player of it is still heard (the system re-checks only
-         * when the app plays again), 0 = left alone (unreadable, refused, or silent by someone else's choice).
-         *
          * 1.4.0-beta13 (rainbow: on vivo a package-level ignore did not silence): where an app has a UID record the
          * system checks THAT one and the package's ignore does nothing. So both records are set to ignore (the UID's
          * only when the uid is the app's alone, never a shared one), read back, and given back together as allow.
@@ -783,6 +780,13 @@ class VScreenDisplayService : Binder {
                             val thawed = gate.unhold()
                             out.writeInt(0)
                             out.writeInt(thawed)
+                        }
+                        6 -> {
+                            val enabled = data.readInt() != 0
+                            val secret = data.readString().orEmpty()
+                            val addr = gate.setTailnet(enabled, secret)
+                            out.writeInt(0)
+                            out.writeString(addr.orEmpty())
                         }
                         else -> throw IllegalArgumentException("unknown gate op $op")
                     }

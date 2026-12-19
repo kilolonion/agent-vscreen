@@ -88,9 +88,16 @@ class ApiServer(private val ctx: Context) {
     /** 1.2: the extra socket on this phone's Tailscale address (null: off, or no tailnet address now). */
     @Volatile private var tailServer: ServerSocket? = null
     @Volatile var tailAddress: String? = null; private set
+    @Volatile private var tailNetworkHandle: Long = 0L
+    @Volatile private var gateTailnetActive: Boolean = false
+    @Volatile private var gateTailSecret: String = ""
+    private val tailWatchLock = java.util.concurrent.locks.ReentrantLock()
+    private val tailWatchCond = tailWatchLock.newCondition()
     @Volatile private var acceptHandle: com.kilon.agentvscreen.core.LoopWatchdog.Handle? = null
     @Volatile private var tailAcceptHandle: com.kilon.agentvscreen.core.LoopWatchdog.Handle? = null
     @Volatile private var tailWatchHandle: com.kilon.agentvscreen.core.LoopWatchdog.Handle? = null
+    internal var tailnetEndpointProvider: (() -> TailnetEndpoint?)? = null
+    internal var tailWatchIntervalMs: Long = 20_000L
 
     /** Called when [lastError] / listening changes (the notification shows it). */
     @Volatile var onChange: (() -> Unit)? = null
@@ -157,6 +164,7 @@ class ApiServer(private val ctx: Context) {
                 if (gen != rebindGen.get() || wantedPort != port) return@synchronized
                 if (com.kilon.agentvscreen.host.Privileged.isReady()) {
                     if (usingGate && server?.isClosed == false && internalPort > 0) {
+                        val gateTailOk = configureGateTailnetLocked()
                         val gp = com.kilon.agentvscreen.core.VScreenRemoteDisplay.gateStart(
                             port, internalPort, ctx.packageName, processName(), android.os.Build.VERSION.SDK_INT
                         ).getOrDefault(-1)
@@ -164,6 +172,11 @@ class ApiServer(private val ctx: Context) {
                             boundPort = gp
                             lastError = null; portBusy = false; bindFailures = 0
                             portNote = if (gp == port) null else tr(S.api_server_port_is_held_so_is, port, gp)
+                            if (ApiConfig.tailnet) {
+                                if (gateTailOk) startGateTailAddressSync() else startTailnet(gp)
+                            } else {
+                                stopTailnetLocked()
+                            }
                             com.kilon.agentvscreen.host.Tailnet.retarget(ctx, gp)
                             onChange?.invoke()
                             AppLogger.info(TAG, "gate rebound on 127.0.0.1:$gp -> internal 127.0.0.1:$internalPort")
@@ -197,12 +210,46 @@ class ApiServer(private val ctx: Context) {
             ?.takeIf { it.isNotBlank() } ?: ctx.applicationInfo?.processName ?: ctx.packageName
         else ctx.applicationInfo?.processName ?: ctx.packageName
 
+    private fun newGateTailSecret(): String {
+        val b = ByteArray(16)
+        java.security.SecureRandom().nextBytes(b)
+        return b.joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Ask the privileged Gate to own the system-Tailscale listener (so On-Demand mode can wake the app on
+     * remote connections). Returns true when Gate accepted tailnet management; false to fall back to in-app
+     * [startTailnet] (e.g. older privileged daemon).
+     */
+    private fun configureGateTailnetLocked(): Boolean {
+        if (!ApiConfig.tailnet) {
+            gateTailnetActive = false
+            gateTailSecret = ""
+            runCatching { com.kilon.agentvscreen.core.VScreenRemoteDisplay.gateSetTailnet(false, "") }
+            return false
+        }
+        val sec = gateTailSecret.takeIf { it.isNotEmpty() } ?: newGateTailSecret().also { gateTailSecret = it }
+        val res = com.kilon.agentvscreen.core.VScreenRemoteDisplay.gateSetTailnet(true, sec)
+        return if (res.isSuccess) {
+            gateTailnetActive = true
+            tailAddress = res.getOrNull() ?: tailnetAddress()?.hostAddress
+            true
+        } else {
+            gateTailnetActive = false
+            gateTailSecret = ""
+            AppLogger.warning(TAG, "gateSetTailnet failed (falling back to app tailnet listener): ${res.exceptionOrNull()?.message}")
+            false
+        }
+    }
+
     private fun startWithGateOrFallbackLocked(port: Int) {
         closeLocalLocked()
         if (!bindWithGateLocked(port)) {
             if (!bindAny(port)) retryBind(port)
         }
-        if (ApiConfig.tailnet) startTailnet(port)
+        if (ApiConfig.tailnet) {
+            if (gateTailnetActive) startGateTailAddressSync() else startTailnet(port)
+        }
     }
 
     private fun bindWithGateLocked(port: Int): Boolean {
@@ -228,6 +275,7 @@ class ApiServer(private val ctx: Context) {
             critical = true,
             shouldRun = { !ss.isClosed },
         ) { ctx -> acceptLoop(ss, sendAcceptAck = true, ctx = ctx) }
+        configureGateTailnetLocked()
         val gp = com.kilon.agentvscreen.core.VScreenRemoteDisplay.gateStart(
             port, intPort, ctx.packageName, processName(), android.os.Build.VERSION.SDK_INT
         ).onFailure { AppLogger.warning(TAG, "gateStart failed: ${it.message}") }.getOrDefault(-1)
@@ -235,6 +283,7 @@ class ApiServer(private val ctx: Context) {
             acceptHandle?.stop(); acceptHandle = null
             com.kilon.agentvscreen.host.quiet("ApiServer:gate-fallback") { ss.close() }
             server = null; internalPort = 0; boundPort = 0; usingGate = false
+            gateTailnetActive = false; gateTailSecret = ""
             return false
         }
         boundPort = gp; usingGate = true; lastError = null; portBusy = false; bindFailures = 0
@@ -245,14 +294,21 @@ class ApiServer(private val ctx: Context) {
         return true
     }
 
+    private fun stopTailnetLocked() {
+        tailWatchHandle?.stop(); tailWatchHandle = null
+        tailWatchLock.lock(); try { tailWatchCond.signalAll() } finally { tailWatchLock.unlock() }
+        tailAcceptHandle?.stop(); tailAcceptHandle = null
+        runCatching { tailServer?.close() }; tailServer = null; tailAddress = null; tailNetworkHandle = 0L
+    }
+
     private fun closeLocalLocked() {
         retry?.interrupt(); retry = null
         usingGate = false
+        gateTailnetActive = false
+        gateTailSecret = ""
         acceptHandle?.stop(); acceptHandle = null
         runCatching { server?.close() }; server = null; boundPort = 0; internalPort = 0; portNote = null
-        tailWatchHandle?.stop(); tailWatchHandle = null
-        tailAcceptHandle?.stop(); tailAcceptHandle = null
-        runCatching { tailServer?.close() }; tailServer = null; tailAddress = null
+        stopTailnetLocked()
     }
 
     private fun bindAny(port: Int): Boolean {
@@ -392,40 +448,99 @@ class ApiServer(private val ctx: Context) {
     }
 
     /**
-     * Other devices, off by default: listen ALSO on this phone's Tailscale address (100.64.0.0/10), never on Wi-Fi / mobile
-     * interfaces. Only devices in the user's own tailnet can reach it, over WireGuard. The address can appear or change
-     * (Tailscale started later), so it is checked every 20 s.
+     * When the privileged Gate owns the system-Tailscale listener, keep [tailAddress] fresh for UI / readiness
+     * reporting without binding a duplicate socket in the app process.
      */
-    private fun startTailnet(port: Int) {
+    private fun startGateTailAddressSync() {
+        tailWatchHandle?.stop(); tailWatchHandle = null
+        tailWatchHandle = com.kilon.agentvscreen.core.LoopWatchdog.process.startLoop(
+            name = "vscreen-tailnet-watch",
+            critical = false,
+            shouldRun = { gateTailnetActive },
+        ) { ctx ->
+            while (ctx.active && gateTailnetActive) {
+                ctx.beat()
+                val ep = (tailnetEndpointProvider ?: ::tailnetEndpoint)()
+                tailAddress = ep?.address?.hostAddress
+                tailWatchLock.lock()
+                try {
+                    if (ctx.active && gateTailnetActive) {
+                        tailWatchCond.await(tailWatchIntervalMs.coerceAtLeast(50L), TimeUnit.MILLISECONDS)
+                    }
+                } finally {
+                    tailWatchLock.unlock()
+                }
+            }
+        }
+    }
+
+    private fun bindTailSocket(addr: InetAddress, port: Int): ServerSocket {
+        val tryBind: (Int) -> ServerSocket = { p ->
+            val ss = ServerSocket()
+            try {
+                ss.reuseAddress = true
+                ss.bind(InetSocketAddress(addr, p), 50)
+                ss
+            } catch (e: Exception) {
+                runCatching { ss.close() }
+                throw e
+            }
+        }
+        return runCatching { tryBind(port) }.getOrElse {
+            val fallback = boundPort.takeIf { p -> p > 0 && p != port } ?: throw it
+            tryBind(fallback)
+        }
+    }
+
+    /**
+     * Other devices, off by default: listen ALSO on this phone's Tailscale address (100.64.0.0/10), never on Wi-Fi / mobile
+     * interfaces. Only devices in the user's own tailnet can reach it, over WireGuard. Rebinds automatically when the
+     * address changes, the VPN interface/network handle is recreated with the same IP, or the accept loop exits.
+     */
+    internal fun startTailnet(port: Int) {
+        tailWatchHandle?.stop(); tailWatchHandle = null
         tailWatchHandle = com.kilon.agentvscreen.core.LoopWatchdog.process.startLoop(
             name = "vscreen-tailnet-watch",
             critical = false,
         ) { ctx ->
             while (ctx.active) {
                 ctx.beat()
-                val want = tailnetAddress()
-                if (want?.hostAddress != tailAddress) {
+                val want = (tailnetEndpointProvider ?: ::tailnetEndpoint)()
+                val cur = tailServer
+                val healthy = cur != null && !cur.isClosed &&
+                    tailAcceptHandle?.alive == true &&
+                    want != null &&
+                    want.address.hostAddress == tailAddress &&
+                    want.networkHandle == tailNetworkHandle
+                if (!healthy) {
                     tailAcceptHandle?.stop(); tailAcceptHandle = null
-                    runCatching { tailServer?.close() }; tailServer = null; tailAddress = null
+                    runCatching { tailServer?.close() }; tailServer = null; tailAddress = null; tailNetworkHandle = 0L
                     // 1.4.0-beta15: the set port on the tailnet address, else the one the service took locally.
                     if (want != null) runCatching {
-                        val ss = runCatching { ServerSocket(port, 50, want) }.getOrElse { ServerSocket(boundPort.takeIf { it > 0 } ?: throw it, 50, want) }.apply { reuseAddress = true }
-                        tailServer = ss; tailAddress = want.hostAddress
-                        AppLogger.info(TAG, "also listening on tailnet ${want.hostAddress}:$port")
+                        val ss = bindTailSocket(want.address, port)
+                        tailServer = ss; tailAddress = want.address.hostAddress; tailNetworkHandle = want.networkHandle
+                        AppLogger.info(TAG, "also listening on tailnet ${want.address.hostAddress}:${ss.localPort} (net=${want.networkHandle})")
                         tailAcceptHandle = com.kilon.agentvscreen.core.LoopWatchdog.process.startLoop(
                             name = "vscreen-http-tail",
                             critical = false,
                             shouldRun = { !ss.isClosed },
-                        ) { tailCtx -> acceptLoop(ss, ctx = tailCtx) }
+                        ) { tailCtx -> acceptLoop(ss, ctx = tailCtx, isTailnet = true) }
                     }.onFailure { AppLogger.warning(TAG, "tailnet bind: ${it.message}") }
                 }
-                Thread.sleep(20_000)
+                tailWatchLock.lock()
+                try {
+                    if (ctx.active) {
+                        tailWatchCond.await(tailWatchIntervalMs.coerceAtLeast(50L), TimeUnit.MILLISECONDS)
+                    }
+                } finally {
+                    tailWatchLock.unlock()
+                }
             }
         }
     }
 
     /** 2.0.0-beta2 test helper: bind a loopback port directly in internal-Gate mode (writes 0x06 accept-ack). */
-    internal fun startInternalForTests(port: Int): Boolean = synchronized(bindLock) {
+    internal fun startInternalForTests(port: Int, tailSecret: String = ""): Boolean = synchronized(bindLock) {
         closeLocalLocked()
         val ss = ServerSocket()
         try {
@@ -436,6 +551,8 @@ class ApiServer(private val ctx: Context) {
             return@synchronized false
         }
         server = ss; boundPort = port; internalPort = port; usingGate = true
+        gateTailSecret = tailSecret
+        gateTailnetActive = tailSecret.isNotEmpty()
         acceptHandle = com.kilon.agentvscreen.core.LoopWatchdog.process.startLoop(
             name = "vscreen-http-accept",
             critical = true,
@@ -448,10 +565,17 @@ class ApiServer(private val ctx: Context) {
         ss: ServerSocket,
         sendAcceptAck: Boolean = false,
         ctx: com.kilon.agentvscreen.core.LoopWatchdog.LoopContext? = null,
+        isTailnet: Boolean = false,
     ) {
         ctx?.beat()
         while (!ss.isClosed && (ctx?.active != false)) {
-            val s = try { ss.accept() } catch (e: SocketException) { break } catch (e: Exception) { continue }
+            val s = try { ss.accept() } catch (e: SocketException) {
+                if (isTailnet) {
+                    runCatching { ss.close() }
+                    tailWatchLock.lock(); try { tailWatchCond.signalAll() } finally { tailWatchLock.unlock() }
+                }
+                break
+            } catch (e: Exception) { continue }
             ctx?.beat()
             if (sendAcceptAck) {
                 // 2.0.0-beta2: prove the app process itself ran accept() (not a dying/frozen kernel listen queue)
@@ -471,14 +595,14 @@ class ApiServer(private val ctx: Context) {
             // 1.2.0-beta2: a worker waiting for a request that has not come is not doing anything. When every worker
             // is taken, the connection that has been silent longest is closed and the new one gets its place, so
             // idle connections cannot keep real commands out.
-            var placed = try { pool.execute { serve(s) }; true } catch (e: RejectedExecutionException) { false }
+            var placed = try { pool.execute { serve(s, acceptGatePreface = sendAcceptAck) }; true } catch (e: RejectedExecutionException) { false }
             if (!placed) {
                 val victim = synchronized(reading) { reading.keys.firstOrNull()?.also { reading.remove(it) } }
                 if (victim != null) {
                     quiet("http-evict") { victim.close() }
                     evicted++
                     for (i in 0 until 40) {
-                        placed = try { pool.execute { serve(s) }; true } catch (e: RejectedExecutionException) { false }
+                        placed = try { pool.execute { serve(s, acceptGatePreface = sendAcceptAck) }; true } catch (e: RejectedExecutionException) { false }
                         if (placed) break
                         try { Thread.sleep(5) } catch (_: InterruptedException) { break }
                     }
@@ -525,6 +649,8 @@ class ApiServer(private val ctx: Context) {
 
         /** Who connected: loopback (this phone) or a tailnet peer. */
         @Volatile var peer: InetAddress? = null
+        /** Local tailnet IP when forwarded by the privileged Gate's tailnet listener. */
+        @Volatile var gateTailLocal: String? = null
         @Volatile internal var sock: Socket? = null
         internal var deferredCaller: DeferredCaller? = null
         @Volatile var auth: Auth? = null
@@ -611,7 +737,18 @@ class ApiServer(private val ctx: Context) {
         }
     }
 
-    private fun serve(s: Socket) {
+    private fun readAsciiLine(inp: BufferedInputStream, maxBytes: Int): String? {
+        val sb = StringBuilder(64)
+        while (sb.length < maxBytes) {
+            val b = inp.read()
+            if (b < 0) return null
+            if (b == '\n'.code) return sb.toString()
+            if (b != '\r'.code) sb.append(b.toChar())
+        }
+        return null
+    }
+
+    private fun serve(s: Socket, acceptGatePreface: Boolean = false) {
         s.use { sock ->
             runCatching {
                 // 1.2: the request must arrive promptly and be of sane size: a client that opens a connection and
@@ -619,11 +756,30 @@ class ApiServer(private val ctx: Context) {
                 sock.soTimeout = 5_000
                 val inp = BufferedInputStream(sock.getInputStream())
                 val out = sock.getOutputStream()
+                var gatePeer: InetAddress? = null
+                var gateTailLocal: String? = null
+                if (acceptGatePreface && sock.inetAddress?.isLoopbackAddress == true) {
+                    inp.mark(1)
+                    val first = inp.read()
+                    if (first == com.kilon.agentvscreen.core.Gate.TAIL_PREFACE_BYTE) {
+                        val line = readAsciiLine(inp, 256) ?: return
+                        val parts = line.split(' ')
+                        val sec = gateTailSecret
+                        if (parts.size != 3 || sec.isEmpty() || !constTimeEq(parts[0], sec)) return
+                        val parsedPeer = runCatching { InetAddress.getByName(parts[1]) }.getOrNull() ?: return
+                        if (!isTailnet(parsedPeer)) return
+                        gatePeer = parsedPeer
+                        gateTailLocal = parts[2].takeIf { it.isNotEmpty() }
+                    } else if (first >= 0) {
+                        inp.reset()
+                    }
+                }
                 synchronized(reading) { reading[sock] = Clock.monoMs() }
                 val req = try { HttpCore.readRequest(inp, sock) } catch (e: HttpError) { write(out, Resp.err(e.status, e.code, e.message ?: e.code)); return }
                     catch (e: java.net.SocketTimeoutException) { quiet("http-408") { write(out, Resp.err(408, "REQUEST_TIMEOUT", "the request did not arrive in time")) }; return }
                     finally { synchronized(reading) { reading.remove(sock) } } ?: return
-                req.peer = sock.inetAddress
+                req.peer = gatePeer ?: sock.inetAddress
+                req.gateTailLocal = gateTailLocal
                 req.sock = sock
                 sock.soTimeout = 0 // a command (act --watch, events --wait) may take minutes
                 req.onConnection(listenerBudget) {
@@ -666,7 +822,8 @@ class ApiServer(private val ctx: Context) {
             // Only a tailnet peer reaches this (the socket is bound to the Tailscale address); it must still name us by
             // that address or a tailnet name, so a web page cannot rebind a hostname onto us.
             if (!ApiConfig.tailnet || !isTailnet(r.peer)) return Resp.err(403, "NOT_ALLOWED", tr(S.api_server_access_from_other_devices_is))
-            if (host != null && host != tailAddress && !ApiConfig.tailnetHostOk(host)) return Resp.err(403, "BAD_HOST", tr(S.api_server_use_this_phone_s_tailscale))
+            val expectedTailHost = r.gateTailLocal ?: tailAddress
+            if (host != null && host != expectedTailHost && !ApiConfig.tailnetHostOk(host)) return Resp.err(403, "BAD_HOST", tr(S.api_server_use_this_phone_s_tailscale))
         } else if (host != null && host !in setOf("127.0.0.1", "localhost", "[::1]")) return Resp.err(403, "BAD_HOST", tr(S.api_server_only_127_0_0_1))
         if (r.headers["origin"].let { it != null && it != "null" } || r.headers["sec-fetch-site"].let { it != null && it != "none" })
             return Resp.err(403, "BROWSER_REFUSED", tr(S.api_server_requests_from_web_pages_are))
@@ -1244,17 +1401,30 @@ class ApiServer(private val ctx: Context) {
             return (b[0].toInt() and 0xff) == 100 && (b[1].toInt() and 0xc0) == 64
         }
 
+        internal data class TailnetEndpoint(val address: InetAddress, val networkHandle: Long)
+
+        /**
+         * This phone's address (and Android [android.net.Network.getNetworkHandle] identity) in the system Tailscale
+         * app's tailnet, if connected. Tracking [networkHandle] lets callers detect when Tailscale tears down and
+         * recreates `tun0` with the exact same IPv4 address.
+         */
+        internal fun tailnetEndpoint(): TailnetEndpoint? = runCatching {
+            val cm = com.kilon.agentvscreen.core.BackgroundOperation.appContextOrNull()?.getSystemService(android.net.ConnectivityManager::class.java) ?: return@runCatching null
+            @Suppress("DEPRECATION")
+            for (net in cm.allNetworks) {
+                if (cm.getNetworkCapabilities(net)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) != true) continue
+                val addr = cm.getLinkProperties(net)?.linkAddresses.orEmpty().map { it.address }.firstOrNull { isTailnet(it) }
+                if (addr != null) return@runCatching TailnetEndpoint(addr, net.networkHandle)
+            }
+            null
+        }.getOrNull()
+
         /**
          * This phone's address in the system Tailscale app's tailnet, if it is connected. 1.2: only addresses of a VPN
          * network count. Carriers also hand out 100.64.0.0/10 (carrier-grade NAT) on the mobile interface; taking
          * "any interface with such an address" could have put the server on the mobile network.
          */
-        fun tailnetAddress(): InetAddress? = runCatching {
-            val cm = com.kilon.agentvscreen.core.BackgroundOperation.appContextOrNull()?.getSystemService(android.net.ConnectivityManager::class.java) ?: return@runCatching null
-            @Suppress("DEPRECATION")
-            cm.allNetworks.filter { cm.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true }
-                .flatMap { cm.getLinkProperties(it)?.linkAddresses.orEmpty() }.map { it.address }.firstOrNull { isTailnet(it) }
-        }.getOrNull()
+        fun tailnetAddress(): InetAddress? = tailnetEndpoint()?.address
 
         fun parseForm(s: String): Map<String, List<String>> = HttpCore.parseForm(s)
 

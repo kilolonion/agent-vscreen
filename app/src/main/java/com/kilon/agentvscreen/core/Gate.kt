@@ -7,8 +7,10 @@ import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
@@ -42,8 +44,13 @@ internal class Gate(
     private val cleanupOnInit: Boolean = false,
     private val resolveLaunchers: (() -> Set<String>)? = null,
     private val watchdog: LoopWatchdog = if (service != null) LoopWatchdog.process else LoopWatchdog(),
+    private val tailnetEndpoint: (() -> TailnetEndpoint?)? = null,
+    private val tailWatchMs: Long = TAILNET_WATCH_MS,
+    private val allowLoopbackTailnetPeer: Boolean = false,
 ) {
     constructor(service: VScreenDisplayService) : this(service, SystemClockImpl, ProcessShell, cleanupOnInit = true)
+
+    internal data class TailnetEndpoint(val address: InetAddress, val ifIndex: Int)
 
     fun interface Clock {
         fun nowMs(): Long
@@ -99,6 +106,16 @@ internal class Gate(
     private val openSockets = Collections.synchronizedSet(HashSet<Socket>())
     @Volatile private var watchHandle: LoopWatchdog.Handle? = null
     @Volatile private var acceptHandle: LoopWatchdog.Handle? = null
+    @Volatile private var tailnetEnabled: Boolean = false
+    @Volatile private var tailSecret: String = ""
+    @Volatile private var tailServer: ServerSocket? = null
+    @Volatile var tailAddress: String? = null; private set
+    @Volatile private var tailBoundPort: Int = 0
+    @Volatile private var tailIfIndex: Int = -1
+    @Volatile private var tailAcceptHandle: LoopWatchdog.Handle? = null
+    @Volatile private var tailWatchHandle: LoopWatchdog.Handle? = null
+    private val tailWakeLock = ReentrantLock()
+    private val tailWakeCond = tailWakeLock.newCondition()
 
     // Stats & wake state (guarded by wakeLock for updates, read cleanly via statusJson).
     @Volatile private var staleCount: Long = 0L
@@ -131,6 +148,10 @@ internal class Gate(
                 this.pkg = pkg
                 this.processName = processName
                 this.sdk = sdk
+                if (tailnetEnabled) {
+                    syncTailnetOnceLocked()
+                    ensureTailWatchLocked()
+                }
                 beat()
                 ensureWatchThreadLocked()
                 return boundPort
@@ -152,12 +173,16 @@ internal class Gate(
                 this.pkg = pkg
                 this.processName = processName
                 this.sdk = sdk
-                beat()
                 acceptHandle = watchdog.startLoop(
                     name = "vscreen-gate-accept",
                     critical = true,
                     shouldRun = { !stopped && !ss.isClosed },
                 ) { ctx -> acceptLoop(ss, ctx) }
+                if (tailnetEnabled) {
+                    syncTailnetOnceLocked()
+                    ensureTailWatchLocked()
+                }
+                beat()
                 ensureWatchThreadLocked()
                 return p
             }
@@ -189,7 +214,116 @@ internal class Gate(
         }
     }
 
+    /**
+     * Configure the privileged system-Tailscale listener (`100.64.0.0/10`) so On-Demand mode can wake a frozen
+     * or killed app process when remote clients connect over system Tailscale.
+     */
+    fun setTailnet(enabled: Boolean, secret: String): String? = synchronized(lifecycleLock) {
+        tailnetEnabled = enabled
+        tailSecret = if (enabled) secret else ""
+        if (!enabled || stopped || boundPort <= 0) {
+            closeTailListenerLocked(stopWatch = true)
+        } else {
+            syncTailnetOnceLocked()
+            ensureTailWatchLocked()
+        }
+        tailAddress
+    }
+
+    private fun closeTailListenerLocked(stopWatch: Boolean) {
+        if (stopWatch) {
+            tailWatchHandle?.stop()
+            tailWatchHandle = null
+            tailWakeLock.withLock { tailWakeCond.signalAll() }
+        }
+        tailAcceptHandle?.stop()
+        tailAcceptHandle = null
+        val ts = tailServer
+        tailServer = null
+        tailAddress = null
+        tailBoundPort = 0
+        tailIfIndex = -1
+        runCatching { ts?.close() }
+    }
+
+    private fun ensureTailWatchLocked() {
+        if (tailWatchHandle?.alive == true) return
+        tailWatchHandle = watchdog.startLoop(
+            name = "vscreen-gate-tail-watch",
+            critical = false,
+            shouldRun = { !stopped && tailnetEnabled && boundPort > 0 },
+        ) { ctx ->
+            while (ctx.active) {
+                ctx.beat()
+                synchronized(lifecycleLock) {
+                    if (!stopped && tailnetEnabled && boundPort > 0) {
+                        syncTailnetOnceLocked()
+                    }
+                }
+                tailWakeLock.withLock {
+                    if (!stopped && tailnetEnabled && boundPort > 0) {
+                        tailWakeCond.await(tailWatchMs.coerceAtLeast(50L), TimeUnit.MILLISECONDS)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun syncTailnetOnceLocked() {
+        val port = boundPort
+        if (port <= 0) return
+        val ep = runCatching { (tailnetEndpoint ?: ::defaultTailnetEndpoint)() }.getOrNull()
+        val cur = tailServer
+        val healthy = cur != null && !cur.isClosed &&
+            tailAcceptHandle?.alive == true &&
+            ep != null &&
+            ep.address.hostAddress == tailAddress &&
+            ep.ifIndex == tailIfIndex &&
+            tailBoundPort == port
+        if (healthy) return
+
+        closeTailListenerLocked(stopWatch = false)
+        if (ep == null) return
+
+        val ss = ServerSocket()
+        try {
+            ss.reuseAddress = true
+            ss.bind(InetSocketAddress(ep.address, port), 50)
+        } catch (e: Exception) {
+            runCatching { ss.close() }
+            logWarn("tailnet bind ${ep.address.hostAddress}:$port failed: ${e.message}")
+            return
+        }
+        tailServer = ss
+        tailAddress = ep.address.hostAddress
+        tailBoundPort = port
+        tailIfIndex = ep.ifIndex
+        val boundAddr = ep.address.hostAddress.orEmpty()
+        logInfo("tailnet listening on $boundAddr:$port (ifindex=${ep.ifIndex}) -> internal 127.0.0.1:$internalPort")
+        tailAcceptHandle = watchdog.startLoop(
+            name = "vscreen-gate-tail-accept",
+            critical = false,
+            shouldRun = { !stopped && tailnetEnabled && !ss.isClosed },
+        ) { ctx -> acceptLoop(ss, ctx, viaTailnet = true, localTailAddr = boundAddr) }
+    }
+
+    private fun defaultTailnetEndpoint(): TailnetEndpoint? = runCatching {
+        val ifaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
+        while (ifaces.hasMoreElements()) {
+            val nif = ifaces.nextElement()
+            val name = nif.name.orEmpty()
+            if (!name.startsWith("tun") || !nif.isUp || nif.isLoopback) continue
+            val addrs = nif.inetAddresses
+            while (addrs.hasMoreElements()) {
+                val addr = addrs.nextElement()
+                if (isTailnet(addr)) return@runCatching TailnetEndpoint(addr, nif.index)
+            }
+        }
+        null
+    }.getOrNull()
+
     private fun closeListenerLocked() {
+        closeTailListenerLocked(stopWatch = true)
         acceptHandle?.stop()
         acceptHandle = null
         val ss = server
@@ -411,6 +545,8 @@ internal class Gate(
 
     fun statusJson(): JSONObject = JSONObject()
         .put("port", boundPort)
+        .put("tail_address", tailAddress ?: JSONObject.NULL)
+        .put("tail_port", tailBoundPort)
         .put("stale_count", staleCount)
         .put("wake_ok", wakeOk)
         .put("wake_fail", wakeFail)
@@ -486,12 +622,21 @@ internal class Gate(
         }
     }
 
-    private fun acceptLoop(ss: ServerSocket, ctx: LoopWatchdog.LoopContext? = null) {
+    private fun acceptLoop(
+        ss: ServerSocket,
+        ctx: LoopWatchdog.LoopContext? = null,
+        viaTailnet: Boolean = false,
+        localTailAddr: String = "",
+    ) {
         ctx?.beat()
         while (!ss.isClosed && (ctx?.active != false)) {
             val client = try {
                 ss.accept()
             } catch (_: SocketException) {
+                if (viaTailnet) {
+                    runCatching { ss.close() }
+                    tailWakeLock.withLock { tailWakeCond.signalAll() }
+                }
                 break
             } catch (_: Exception) {
                 continue
@@ -502,28 +647,33 @@ internal class Gate(
                 runCatching { client.close() }
                 continue
             }
-            Thread({ handleClient(client) }, "vscreen-gate-conn").apply { isDaemon = true }.start()
+            Thread({ handleClient(client, viaTailnet, localTailAddr) }, "vscreen-gate-conn").apply { isDaemon = true }.start()
         }
     }
 
-    private fun handleClient(client: Socket) {
+    private fun handleClient(client: Socket, viaTailnet: Boolean = false, localTailAddr: String = "") {
         openSockets.add(client)
         try {
+            if (viaTailnet) {
+                val peer = client.inetAddress
+                val allowed = isTailnet(peer) || (allowLoopbackTailnetPeer && peer?.isLoopbackAddress == true)
+                if (!allowed) return
+            }
             val stale = isBeatStale(clock.nowMs())
             if (!stale) {
                 val up = connectInternalWithAck()
-                if (up != null) {
+                if (up != null && (!viaTailnet || writeTailPreface(up, client, localTailAddr))) {
                     relayConfirmed(client, up)
                     return
                 }
                 // Heartbeat was fresh, but internal port did not send 0x06 accept-ack (refused, reset during
                 // SIGKILL teardown, frozen timeout, or unexpected byte). Zero client bytes were sent upstream,
                 // so transition directly to wake and retry once.
-                if (tryWakeAndForward(client, requireNewBeat = true)) return
+                if (tryWakeAndForward(client, requireNewBeat = true, viaTailnet = viaTailnet, localTailAddr = localTailAddr)) return
                 sendNotReady(client)
                 return
             }
-            if (tryWakeAndForward(client, requireNewBeat = false)) return
+            if (tryWakeAndForward(client, requireNewBeat = false, viaTailnet = viaTailnet, localTailAddr = localTailAddr)) return
             sendNotReady(client)
         } finally {
             openSockets.remove(client)
@@ -532,11 +682,40 @@ internal class Gate(
         }
     }
 
-    private fun tryWakeAndForward(client: Socket, requireNewBeat: Boolean): Boolean {
+    private fun tryWakeAndForward(
+        client: Socket,
+        requireNewBeat: Boolean,
+        viaTailnet: Boolean = false,
+        localTailAddr: String = "",
+    ): Boolean {
         if (!ensureAwake(requireNewBeat)) return false
         val up = connectInternalWithAck() ?: return false
+        if (viaTailnet && !writeTailPreface(up, client, localTailAddr)) return false
         relayConfirmed(client, up)
         return true
+    }
+
+    private fun writeTailPreface(up: Socket, client: Socket, localTailAddr: String): Boolean {
+        val sec = tailSecret
+        if (sec.isEmpty()) {
+            runCatching { up.close() }
+            return false
+        }
+        val peerIp = client.inetAddress?.hostAddress
+        if (peerIp.isNullOrEmpty()) {
+            runCatching { up.close() }
+            return false
+        }
+        return try {
+            val line = "${TAIL_PREFACE_BYTE.toChar()}$sec $peerIp $localTailAddr\n"
+            val out = up.getOutputStream()
+            out.write(line.toByteArray(Charsets.US_ASCII))
+            out.flush()
+            true
+        } catch (_: IOException) {
+            runCatching { up.close() }
+            false
+        }
     }
 
     /**
@@ -803,7 +982,9 @@ internal class Gate(
         const val BEAT_STALE_MS = 2_500L
         const val CONNECT_TIMEOUT_MS = 500
         const val ACCEPT_ACK_BYTE = 0x06
+        const val TAIL_PREFACE_BYTE = 0x01
         const val ACCEPT_ACK_MS = 300
+        const val TAILNET_WATCH_MS = 10_000L
         const val COPY_BUF_SIZE = 16_384
         const val WAKE_POLL_MS = 100L
         const val WAKE_WAIT_MS = 3_000L
@@ -882,6 +1063,11 @@ internal class Gate(
                 }
             }
             return out
+        }
+
+        internal fun isTailnet(a: InetAddress?): Boolean {
+            val b = (a as? Inet4Address)?.address ?: return false
+            return (b[0].toInt() and 0xff) == 100 && (b[1].toInt() and 0xc0) == 64
         }
 
         /** Fixed bilingual text: Gate runs in the privileged service without the app's language preference. */

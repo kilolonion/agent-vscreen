@@ -1,2 +1,4 @@
 # A made-up ngrok-shaped token in a unit test (commit 1c3b894); the test now builds it at run time.
 1c3b894d7f19629fd287ca3fcaaa955b582ae6ad:app/src/test/java/com/kilon/agentvscreen/cmd/V200Beta11NgrokTest.kt:generic-api-key:27
+# A made-up Gate tailnet token in a unit test (commit c3dec9e); the test now uses a low-entropy token.
+c3dec9eb3ef4fa4880fc36939e62a0c70387a22b:app/src/test/java/com/kilon/agentvscreen/core/GateTailnetRebindTest.kt:generic-api-key:78

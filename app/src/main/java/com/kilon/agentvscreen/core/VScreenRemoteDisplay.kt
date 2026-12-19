@@ -456,6 +456,14 @@ internal object VScreenRemoteDisplay {
     /** 2.0.0-beta5 (5.1): ask Gate to unfreeze all held processes and clear its hold file. */
     fun gateUnhold(): Result<Int> = call(VScreenDisplayService.GATE, { it.writeInt(5) }) { it.readInt() }
 
+    /** Configure Gate's privileged system-Tailscale listener (On-Demand wake for 100.64.0.0/10). */
+    fun gateSetTailnet(enabled: Boolean, secret: String): Result<String?> =
+        call(VScreenDisplayService.GATE, {
+            it.writeInt(6)
+            it.writeInt(if (enabled) 1 else 0)
+            it.writeString(secret)
+        }) { it.readString()?.takeIf { s -> s.isNotEmpty() } }
+
     /** [gateStatus] only when the service is already connected (never binds or waits); null otherwise. */
     fun gateStatusIfConnected(): String? {
         if (binder?.isBinderAlive != true) return null
