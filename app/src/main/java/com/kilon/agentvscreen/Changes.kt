@@ -38,6 +38,17 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 116,
+            versionName = "2.1.1-beta2",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.BOTH, "接入码和令牌不再交给冒充 Agent-VScreen 的应用",
+                    "复制的接入消息写明服务当前真正监听的地址，一次性接入码只发到那里；端口变动后，Operit 插件和 agent 先让对方证明持有令牌再发送令牌。接入 Operit 时请把整条消息发给它，只发接入码不够。",
+                    "Onboarding codes and tokens no longer go to an app posing as Agent-VScreen",
+                    "The setup message names the address the service is really on, and a one-time code goes only there. If your note says to try later ports until one answers as agent-vscreen, drop that: send your token only to a port that proves it holds it (GET /v2/ping?me=<id>&n=<random> returns \"you\"), or ask the user for the setup message again. The vscreen command already does this.",
+                    Route.Connect),
+            ),
+        ),
+        Release(
             versionCode = 115,
             versionName = "2.1.1-beta1",
             items = listOf(

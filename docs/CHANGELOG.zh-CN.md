@@ -2,6 +2,14 @@
 
 以下按时间倒序列出完整版本历史；另见 [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) 与 [English Changelog](CHANGELOG.md)。
 
+## 2.1.1-beta2（versionCode 116）
+
+安全修复测试版，同时包含 beta1 的 HyperOS 修复。beta1 只打了标签，没有发布安装包。签名不变，可从 2.1.0 直接覆盖安装。
+
+- **一次性接入码只发到接入消息写明的地址。** 之前 Operit 插件和命令行安装脚本会逐个试本机端口，把接入码交给第一个自称 `agent-vscreen` 的程序，本机其它应用可借此冒充并抢先兑换。现在 App 复制的消息写明服务当前真正监听的地址，端口顺延后也是；插件要求接入码和地址一起传，不再试端口。
+- **端口变动后先验证，再发送令牌。** Operit 插件在本机也改用签名请求，不再发送令牌；旧端口被其它程序占住时会重新查找，不再误报令牌失效。HTTP / MCP 接入说明改为先让对方证明持有令牌。
+- **Operit 插件的 `usage_advice` 恢复中文。**
+
 ## 2.1.1-beta1（versionCode 115）
 
 针对 HyperOS 上 Shizuku UserService 超时的测试版（#146 / #149 / #150 / #151）。签名不变，可从 2.1.0 直接覆盖安装。

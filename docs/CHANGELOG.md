@@ -2,6 +2,14 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.1.1-beta2 (versionCode 116)
+
+Security beta that also carries the HyperOS fix from beta1, which was tagged but never published. Signature unchanged; can be installed over 2.1.0.
+
+- **A one-time onboarding code goes only to the address in the setup message.** The Operit package and the CLI installer used to try local ports in turn and give the code to the first program that called itself `agent-vscreen`, so another app on the phone could pose as it and redeem the code first. The message copied from the app now names the address the service is really on, also after it moved to another port; the package needs the address together with the code and no longer tries ports.
+- **After a port change, proof comes before the token.** The Operit package signs its requests on the same phone too and no longer sends the token; when another program takes the old port it looks again instead of reporting a bad token. The HTTP and MCP setup messages ask for proof that the port holds the token first.
+- **The Operit package's `usage_advice` is in Chinese again** for Chinese users.
+
 ## 2.1.1-beta1 (versionCode 115)
 
 Beta for the HyperOS Shizuku UserService timeout (#146 / #149 / #150 / #151). Signature unchanged; can be installed over 2.1.0.
