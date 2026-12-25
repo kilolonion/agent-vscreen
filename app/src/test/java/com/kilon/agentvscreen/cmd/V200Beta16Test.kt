@@ -695,11 +695,13 @@ class V200Beta16Test {
 
         for (lang in listOf(I18n.Lang.ZH, I18n.Lang.EN)) {
             I18n.choice = lang
-            // All three local onboarding messages explain forward port probing across PORT_SPAN.
+            // The MCP and HTTP messages with a permanent token explain forward port probing across PORT_SPAN. The shell
+            // message does not: it names the address the service is on, and the installed CLI finds a moved port by proof.
             val shell = AgentGuide.onboard("http://127.0.0.1:${ApiConfig.DEFAULT_PORT}", tok)
             val mcp = AgentGuide.onboardMcp("http://127.0.0.1:${ApiConfig.DEFAULT_PORT}", tok)
             val http = AgentGuide.onboardHttp("http://127.0.0.1:${ApiConfig.DEFAULT_PORT}", tok)
-            for ((kind, text) in listOf("shell" to shell, "mcp" to mcp, "http" to http)) {
+            assertFalse("($lang shell) must not look for the app by asking ports:\n$shell", shell.contains("/v2/ping"))
+            for ((kind, text) in listOf("mcp" to mcp, "http" to http)) {
                 assertTrue("($lang $kind) missing port span $defaultSpan:\n$text", text.contains(defaultSpan))
                 assertTrue("($lang $kind) missing /v2/ping probe:\n$text", text.contains("/v2/ping"))
                 assertTrue("($lang $kind) missing app identity check:\n$text", text.contains("\"app\":\"agent-vscreen\""))

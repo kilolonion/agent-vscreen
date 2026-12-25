@@ -431,7 +431,7 @@ manifest.json[FE5T]: F:声明 Operit 工具包的版本、兼容 API 级别、�
 main.js[EE3T]: F:ToolPkg入口，工具都在子包里，此处无需注册 | R:code:integrations/operit/dist/packages/agent_vscreen.js | A:- | S:-
 
 ===/<repository>/integrations/operit/dist/packages/===
-agent_vscreen.js[IE6L]: F:Operit子包：经/v2 HTTP调用Agent-VScreen(本机10端口探测+远程内置SHA-256签名)，并在vscreen_configure中支持10分钟一次性接入码(code/avc_)经/v2/pair/exchange兑换长期令牌与内嵌双语建议 | R:code:integrations/operit/manifest.json,code:app/src/main/java/com/kilon/agentvscreen/api/ApiServer.kt,code:app/src/main/java/com/kilon/agentvscreen/api/OnboardingCodes.kt,code:app/src/test/java/com/kilon/agentvscreen/api/AbilitiesTest.kt | A:vscreen,vscreen_configure | S:usage_advice双语文本由AbilitiesTest生成勿手改(须build.sh regen)；远程请求转义非ASCII保签名字节一致；Operit>=1.10.0方可保存环境变量
+agent_vscreen.js[IE6L]: F:Operit子包：经/v2 HTTP调用Agent-VScreen(本机凭令牌证明查找端口，所有请求内置SHA-256签名、不发送令牌)，并在vscreen_configure中支持10分钟一次性接入码(code/avc_)只向用户给定的base_url经/v2/pair/exchange兑换长期令牌与内嵌双语建议 | R:code:integrations/operit/manifest.json,code:app/src/main/java/com/kilon/agentvscreen/api/ApiServer.kt,code:app/src/main/java/com/kilon/agentvscreen/api/OnboardingCodes.kt,code:app/src/test/java/com/kilon/agentvscreen/api/AbilitiesTest.kt | A:vscreen,vscreen_configure | S:接入码不得发往自行探测的端口(任何应用都能自称agent-vscreen)；usage_advice英文由AbilitiesTest生成勿手改(须build.sh regen)，中文手写且逐行命令须与英文一致；请求转义非ASCII保签名字节一致；Operit>=1.10.0方可保存环境变量
 
 ===/<repository>/tools/ocr-bench/===
 bench.py[XA5S]: F:在gen.py生成的屏幕上给OCR方案打分，检测识别流程镜像App的VScreenPaddleOcr.kt | R:code:tools/ocr-bench/gen.py,code:app/src/main/java/com/kilon/agentvscreen/core/VScreenPaddleOcr.kt | A:- | S:App的OCR流程改了这里要同步改，否则分数不代表手机上的读数

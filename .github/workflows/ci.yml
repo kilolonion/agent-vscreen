@@ -217,6 +217,8 @@ jobs:
         run: |
           find integrations/operit/dist -name '*.js' -print0 | xargs -0 -n1 node --check
           python3 -m json.tool integrations/operit/manifest.json > /dev/null
+      - name: Package tests
+        run: node --test integrations/operit/test/agent_vscreen.test.js
       - name: Pack
         run: ./integrations/operit/build.sh "$RUNNER_TEMP/agent-vscreen.toolpkg"
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5

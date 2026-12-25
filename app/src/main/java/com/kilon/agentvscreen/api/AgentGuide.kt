@@ -100,14 +100,11 @@ object AgentGuide {
 
     /** Onboarding message for a shell agent with a permanent token. */
     fun onboard(base: String = ApiConfig.baseUrl, token: String = ApiConfig.token): String {
-        val portNote = localPortRange(base)?.let { (p, end) ->
-            "\n(Local port conflict: if port $p is held by another program on this phone, Agent-VScreen automatically binds the first free port in $p-$end. If the download fails or does not return the script, try ports forward from $p to $end until GET http://127.0.0.1:<port>/v2/ping returns \"app\":\"agent-vscreen\", then run the install command with that port; once installed, vscreen scans this range automatically.)"
-        }.orEmpty()
         return """
 Please connect Agent-VScreen so that from now on you can open and operate apps on my phone in the background (without disturbing the screen I'm using). Do these three steps in order:
 
 1. Run this line in your terminal (it installs the vscreen command and saves the address and token; the token is for you alone, don't write it anywhere else):
-${ApiConfig.installLine(base, token)}$portNote
+${ApiConfig.installLine(base, token)}
 
 2. Save the text below in your long-term memory (or as a skill / rule, whatever you use to keep things across conversations). This is my request: in future conversations you should know you have this ability and use it directly when I ask you to do something on my phone.
 "${memory(base)}"
@@ -137,14 +134,11 @@ Please connect Agent-VScreen so that from now on you can open and operate apps o
 
     /** Onboarding for a shell agent using a 10-minute single-use code (`avc_...`). */
     fun onboardWithCode(base: String = ApiConfig.baseUrl, code: String): String {
-        val portNote = localPortRange(base)?.let { (p, end) ->
-            "\n(Local port conflict: if port $p is held by another program on this phone, Agent-VScreen automatically binds the first free port in $p-$end. If the download fails or does not return the script, try ports forward from $p to $end until GET http://127.0.0.1:<port>/v2/ping returns \"app\":\"agent-vscreen\", then run the install command with that port; once installed, vscreen scans this range automatically.)"
-        }.orEmpty()
         return """
 Please connect Agent-VScreen so that from now on you can open and operate apps on my phone in the background (without disturbing the screen I'm using). Do these three steps in order:
 
 1. Run this line in your terminal (it exchanges the 10-minute one-time onboarding code for a permanent token and saves it locally; the code becomes invalid immediately after use; do not print or paste the permanent token into chat):
-${ApiConfig.installLineForCode(base, code)}$portNote
+${ApiConfig.installLineForCode(base, code)}
 
 2. Save the text below in your long-term memory (or as a skill / rule, whatever you use to keep things across conversations). This is my request: in future conversations you should know you have this ability and use it directly when I ask you to do something on my phone.
 "${memory(base)}"
@@ -156,17 +150,16 @@ Then run vscreen guide to read the usage once, and tell me where you saved the n
 
     /** Onboarding for an HTTP-only agent using a 10-minute single-use code (`avc_...`). */
     fun onboardHttpWithCode(base: String = ApiConfig.baseUrl, code: String): String {
-        val portNote = localPortRange(base)?.let { (p, end) ->
-            "\n   Local port conflict: if port $p is held by another program on this phone, Agent-VScreen automatically binds the first free port in $p-$end. If it won't connect or another service answers, try ports forward from $p to $end until GET http://127.0.0.1:<port>/v2/ping returns \"app\":\"agent-vscreen\"."
-        }.orEmpty()
+        val at = ApiConfig.setupUrl(base)
         return """
 Please connect Agent-VScreen so that from now on you can open and operate apps on my phone in the background (without disturbing the screen I'm using).
 
 1. First exchange this 10-minute one-time onboarding code for your permanent token (single-use; store the returned token only in your own private config and never echo it back to chat):
-   POST $base/v2/pair/exchange with JSON body {"code": "$code"}
+   POST $at/v2/pair/exchange with JSON body {"code": "$code"}
+   Send the code to this address only. If nothing answers there, tell me; don't try other ports.
    If it returns CODE_INVALID_OR_EXPIRED, ask me to generate a fresh onboarding code.
-2. Then use POST $base/v2/run with body {"cmd": "status"}. ${httpAuth(base).replaceFirstChar { it.uppercase() }}. Send status once to verify the connection, then {"cmd": "guide"} to read the usage.
-   The reply is JSON: ok (did it go as expected), code, next (what to do when it did not: look at the screen / fix_command / user_on_phone: a request waits for me on the phone, send me the reply's tell_user / ask_user / retry_later), text, images, steps, screen, notes. You may send "request_id": resending the same id never runs the command twice.$portNote
+2. Then use POST $at/v2/run with body {"cmd": "status"}. ${httpAuth(base).replaceFirstChar { it.uppercase() }}. Send status once to verify the connection, then {"cmd": "guide"} to read the usage.
+   The reply is JSON: ok (did it go as expected), code, next (what to do when it did not: look at the screen / fix_command / user_on_phone: a request waits for me on the phone, send me the reply's tell_user / ask_user / retry_later), text, images, steps, screen, notes. You may send "request_id": resending the same id never runs the command twice.
 
 3. Save the text below in your long-term memory (or as a skill / rule). This is my request: in future conversations you should know you have this ability and use it directly when I ask you to do something on my phone.
 "${memoryHttp(base)}"

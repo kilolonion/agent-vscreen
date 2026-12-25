@@ -27,6 +27,17 @@ object ApiConfig {
     val token: String get() = prefs.getString("token", null) ?: ""
     val baseUrl: String get() = "http://127.0.0.1:$port"
 
+    /**
+     * Where the service answers right now: when another program holds [port], it is on a later port of the span. A message
+     * that carries a code or a token to install names this address, so nobody has to find it by asking ports who they are:
+     * any app can answer that it is Agent-VScreen. [baseUrl] stays the address to remember.
+     */
+    internal fun liveUrl(server: ApiServer? = com.kilon.agentvscreen.host.HostService.server): String =
+        "http://127.0.0.1:${server?.boundPort?.takeIf { it > 0 } ?: port}"
+
+    /** The address to hand a code or token to: [liveUrl] on this phone, [base] itself when that is another address. */
+    fun setupUrl(base: String): String = if (base == baseUrl) liveUrl() else base
+
     /** Minutes of silence after which a caller's turn is over (screen idles). */
     var quietMinutes: Int
         get() = prefs.getInt("quiet_min", 3)
@@ -147,14 +158,18 @@ object ApiConfig {
 
     /** One line that installs the `vscreen` command in Termux / a proot or chroot Linux / adb shell and stores the token. */
     /** 1.1.7: [base] is another address (Tailscale) when the agent runs on another device; the script then keeps it. */
-    fun installLine(base: String = baseUrl, token: String = this.token): String =
-        if (base == baseUrl) "curl -fsS $base/cli | sh -s -- install $token"
-        else "curl -fsS $base/cli | VSCREEN_URL=$base sh -s -- install $token"
+    fun installLine(base: String = baseUrl, token: String = this.token): String {
+        val at = setupUrl(base)
+        return if (at == baseUrl) "curl -fsS $at/cli | sh -s -- install $token"
+        else "curl -fsS $at/cli | VSCREEN_URL=$at sh -s -- install $token"
+    }
 
     /** One-line CLI install using a 10-minute single-use onboarding code (keeps permanent tokens out of chats/argv). */
-    fun installLineForCode(base: String = baseUrl, code: String): String =
-        if (base == baseUrl) "curl -fsS $base/cli | VSCREEN_CODE=$code sh -s -- install"
-        else "curl -fsS $base/cli | VSCREEN_URL=$base VSCREEN_CODE=$code sh -s -- install"
+    fun installLineForCode(base: String = baseUrl, code: String): String {
+        val at = setupUrl(base)
+        // Always named: the script would otherwise take an address saved by an earlier install and send the code there.
+        return "curl -fsS $at/cli | VSCREEN_URL=$at VSCREEN_CODE=$code sh -s -- install"
+    }
 
     /** MCP client config (streamable HTTP). */
     fun mcpJson(base: String = baseUrl, token: String = this.token): String = """{
