@@ -16,34 +16,15 @@
 
 <sub>ほかの言語が必要ですか？[Issue を立てて](https://github.com/kilolonion/agent-vscreen/issues/new?title=Translation%20request%3A%20)教えてください。今後のリリースで追加できます。</sub>
 
+<p align="center"><img src="docs/hero.en.gif" width="860" alt="メイン画面でウェブページを読んでいる間に、エージェントが専用の画面で時計アプリを開き、10:00 と入力してタイマーを開始する"></p>
+<p align="center"><sub>ページを読み続けている間に、エージェントが専用の画面でタイマーをセットします（早送り）。</sub></p>
+
 Agent-VScreen は見えない仮想ディスプレイ上でほかのアプリを開いて操作するため、メイン画面はそのまま使い続けられます。画面に表示されるのは小さなフローティングウィンドウだけで、AI が何をしているかを確認でき、いつでも操作を引き継いだり止めたりできます。特定のモデルやクライアントに依存せず、コマンドライン `vscreen`、MCP、HTTP に対応しています。
 
 <!-- version:start -->
 - `main` ブランチのバージョン：2.1.0（versionCode 114） · [最新の正式版 APK](https://github.com/kilolonion/agent-vscreen/releases/latest) · [すべてのリリース / ベータ版](https://github.com/kilolonion/agent-vscreen/releases)
 <!-- version:end -->
 - 動作環境：Android 11+（arm64、Android 14+ 推奨） · パッケージ名 `com.kilon.agentvscreen` · 特権：[Shizuku](https://shizuku.rikka.app/) / 互換フォーク、または Root
-
-<p align="center"><img src="docs/demo.gif" width="760" alt="ユーザーがメイン画面でウェブページをスクロールしている間に、エージェントがバックグラウンド画面で時計アプリを開いて10分のタイマーを開始し、フローティングウィンドウにその様子がリアルタイムで表示される"></p>
-<p align="center"><sub>Chrome でページを読み続けている間に、エージェントがバックグラウンド画面で時計アプリを開いて10分のタイマーを開始します（待ち時間は6倍速）。</sub></p>
-
-<p align="center"><img src="docs/app.en.png" width="760" alt="Agent-VScreen の現在・接続・記録・設定の各画面"></p>
-
-<details>
-<summary>そのほかのデモ、複数エージェントの接続例、2分のスタートガイド動画</summary>
-
-<p align="center"><a href="docs/promo/tutorial.en.mp4?raw=true"><img src="docs/tutorial.en.png" width="760" alt="スタートガイド動画：権限の付与、エージェントの接続、最初の作業の依頼、操作の引き継ぎ、記録の確認"></a></p>
-<p align="center"><sub>2分のスタートガイド動画（英語の画面とナレーション）：<a href="docs/promo/tutorial.en.mp4?raw=true">MP4 をダウンロード</a></sub></p>
-
-<p align="center"><img src="docs/takeover.gif" width="760" alt="ユーザーがフローティングウィンドウを長押ししてバックグラウンド画面の操作を引き継ぎ、スクロールやタップをしたあとエージェントに戻すと、エージェントが作業を続ける"></p>
-<p align="center"><sub>いつでも引き継げます。フローティングウィンドウを長押しするとバックグラウンド画面を自分で操作でき、終わったらエージェントに戻せます。<a href="docs/promo/takeover.mp4?raw=true">MP4 をダウンロード</a></sub></p>
-
-<p align="center"><img src="docs/agents.png" width="860" alt="Minis、Eta、RikkaHub、Muse の4つのエージェントが vscreen を通じてバックグラウンド画面でフォーラムアプリを操作している"></p>
-<p align="center"><sub>同じインストールコマンド1つで、Minis、Eta、RikkaHub、Muse の4つの Android エージェントがバックグラウンド画面に接続して操作できます。</sub></p>
-
-<p align="center"><img src="docs/tour.gif" width="760" alt="アプリの現在・接続・記録・設定タブを順に表示"></p>
-<p align="center"><sub>アプリの画面紹介（<a href="docs/promo/tour.mp4?raw=true">MP4 をダウンロード</a> · <a href="docs/promo/background.mp4?raw=true">バックグラウンド動作デモ MP4</a> · <a href="docs/promo/mix.mp4?raw=true">34秒のダイジェスト版</a>）。音楽：“Wallpaper” Kevin MacLeod（incompetech.com）、<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>。</sub></p>
-
-</details>
 
 ## 主な特長
 
@@ -53,7 +34,19 @@ Agent-VScreen は見えない仮想ディスプレイ上でほかのアプリを
 - **エージェントごとの権限と厳格な確認**：エージェントごとに専用のトークンと6行の権限表（見るだけ / 安定 / かんたん / フル）を持ち、アプリごとに操作禁止や読み取り専用を設定できます。支払いやリスクの高い操作は端末上の生体認証 / PIN で承認しないと実行されません。
 - **どのエージェント・モデルでも**：端末側では AI モデルを一切動かしません。CLI、MCP、HTTP のいずれかに対応していれば、どのエージェントでも接続できます。
 
+<p align="center"><img src="docs/control.en.png" width="860" alt="フローティングウィンドウを長押しして引き継ぎ、タップでエージェントに戻し、エージェントごとにできることを設定する"></p>
+
+<p align="center"><img src="docs/app.en.png" width="860" alt="Agent-VScreen の現在・接続・記録・設定の各画面"></p>
+
 ## はじめかた
+
+<details>
+<summary>2分のスタートガイド動画</summary>
+
+<p align="center"><a href="docs/promo/tutorial.en.mp4?raw=true"><img src="docs/tutorial.en.png" width="760" alt="スタートガイド動画：権限の付与、エージェントの接続、最初の作業の依頼、操作の引き継ぎ、記録の確認"></a></p>
+<p align="center"><sub>2分のスタートガイド動画（英語の画面とナレーション）：<a href="docs/promo/tutorial.en.mp4?raw=true">MP4 をダウンロード</a></sub></p>
+
+</details>
 
 ### 1. インストールと初期設定
 
@@ -82,6 +75,9 @@ apksigner verify --print-certs downloaded.apk
 ### 2. エージェントを接続する
 
 **接続 › 新しいエージェントを接続** を開き、ウィザードに沿ってエージェントの実行場所と接続方法を選んだら、**接続メッセージをコピー** をタップしてそのままエージェントに送ります。新しいトークンは既定で無期限ですが、30日・7日・1日も選べます。CLI、HTTP、Operit では **10分間有効な1回限りの接続コード（`avc_...`）** も選べ、トークンがチャット履歴やシェル履歴に残りません。コピーした認証情報には `IS_SENSITIVE` が付き、クリップボードのプレビューに表示されません。
+
+<p align="center"><img src="docs/connect.en.png" width="860" alt="スマートフォン、パソコン、クラウドのエージェントが Agent-VScreen に接続し、メイン画面とは別の専用画面を使う"></p>
+<p align="center"><sub>Minis、Eta、RikkaHub、Muse は、いずれも同じインストールコマンドで接続できます。</sub></p>
 
 | 接続先 | 接続方法 | 説明 |
 |---|---|---|
