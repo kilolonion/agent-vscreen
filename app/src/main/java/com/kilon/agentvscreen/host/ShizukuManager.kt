@@ -3,8 +3,17 @@ package com.kilon.agentvscreen.host
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.tr
 import android.app.Application
+import android.content.ComponentName
 import android.content.Context
-import com.kilon.agentvscreen.host.AppLogger
+import android.content.ServiceConnection
+import android.os.IBinder
+import moe.shizuku.server.IShizukuService
+import rikka.shizuku.Shizuku
+import com.kilon.agentvscreen.BuildConfig
+import com.kilon.agentvscreen.core.ShellLauncher
+import com.kilon.agentvscreen.core.VScreenDisplayService
+import com.kilon.agentvscreen.core.VScreenRemoteDisplay
+import com.kilon.agentvscreen.core.techMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,6 +84,80 @@ object ShizukuManager {
 
     fun isReady(): Boolean = _snapshot.value.state == State.READY
 
+    /** The SDK caches a positive checkSelfPermission. Ask this exact server for the current client grant. */
+    internal fun shellAuthorized(server: IBinder): Boolean = runCatching {
+        if (!isReady() || Shizuku.getBinder() !== server || !server.isBinderAlive) return false
+        val remote = IShizukuService.Stub.asInterface(server) ?: return false
+        val uid = remote.uid
+        uid == 2000 && ShellLauncher.isSameUserShell(uid) && remote.checkSelfPermission() &&
+            Shizuku.getBinder() === server && server.isBinderAlive
+    }.getOrDefault(false)
+
+    private val displayArgs by lazy {
+        Shizuku.UserServiceArgs(ComponentName(BuildConfig.APPLICATION_ID, VScreenDisplayService::class.java.name))
+            .daemon(true).processNameSuffix("vscreen").debuggable(false).version(ShellLauncher.version)
+    }
+
+    internal fun bindDisplay(conn: ServiceConnection, old: ServiceConnection?) {
+        check(Privileged.via == Privileged.Via.SHIZUKU)
+        if (old != null) detachDisplay(old)
+        Shizuku.bindUserService(displayArgs, conn)
+    }
+
+    internal fun detachDisplay(conn: ServiceConnection) {
+        runCatching { Shizuku.unbindUserService(displayArgs, conn, false) }
+            .onFailure { AppLogger.warning(TAG, "detach UserService: ${it.techMessage()}") }
+    }
+
+    /** Only for an eligible fallback. The SDK keys the daemon by package/class across Android users. */
+    internal fun removeDisplay(conn: ServiceConnection) {
+        check(Privileged.via == Privileged.Via.SHIZUKU)
+        runCatching { Shizuku.unbindUserService(displayArgs, conn, true) }
+            .onFailure { AppLogger.warning(TAG, "remove UserService: ${it.techMessage()}") }
+    }
+
+    internal fun launchShell(request: String) = checkNotNull(backend).launchShell(request)
+    internal fun preferShell() = ShellLauncher.isSameUserShell(2000) && backend?.preferShell() == true
+    internal fun rememberShell(success: Boolean) { backend?.rememberShell(success) }
+
+    /** Off or a switch can precede the first adoption in a restarted app. STOP never starts a worker. */
+    internal fun retireShell(dead: Boolean) {
+        val b = backend ?: return
+        if (!b.shellResident) return
+        if (dead) return b.retired()
+        b.retirementPending = true
+        resumeRetirement(b)
+    }
+
+    private val retiring = java.util.concurrent.atomic.AtomicBoolean()
+
+    private fun resumeRetirement(b: ShizukuBackend) {
+        if (!isReady() || !b.retirementPending || !retiring.compareAndSet(false, true)) return
+        Thread({
+            try {
+                if (!b.retirementWanted) {
+                    b.retirementPending = false
+                    return@Thread
+                }
+                val server = Shizuku.getBinder() ?: return@Thread
+                if (!VScreenRemoteDisplay.timed("authorize STOP", controlMs = 2_000L) { shellAuthorized(server) }) return@Thread
+                if (!b.retirementWanted) {
+                    b.retirementPending = false
+                    return@Thread
+                }
+                if (!b.retirementPending || Shizuku.getBinder() !== server) return@Thread
+                VScreenRemoteDisplay.timed("shell STOP", controlMs = VScreenRemoteDisplay.LAUNCH_MS) {
+                    b.launchShell(ShellLauncher.STOP)
+                }
+                if (b.retirementPending && b.retirementWanted) b.retired()
+            } catch (t: Throwable) {
+                AppLogger.warning(TAG, "stop shell worker: ${t.techMessage()}")
+            } finally {
+                retiring.set(false)
+            }
+        }, "vscreen-shell-retire").apply { isDaemon = true }.start()
+    }
+
     /**
      * Whether a manager **APK** is installed. [T-android-sui-support] This is
      * NOT an availability check — Sui provides the binder with no APK. Use
@@ -101,7 +184,8 @@ object ShizukuManager {
         val version = manager?.let { runCatching { ctx.packageManager.getPackageInfo(it, 0).versionName }.getOrNull() }
         val managed = ctx.getSystemService(android.os.UserManager::class.java)?.isManagedProfile
         return "Shizuku: state=${b.snapshot().state} binder=${b.isBinderAlive()} permission=${b.isPermissionGranted()} " +
-            "provider=${b.providerLabel() ?: "none"} manager=${manager ?: "none"} version=${version ?: "-"} appUid=${android.os.Process.myUid()} managedProfile=$managed"
+            "provider=${b.providerLabel() ?: "none"} manager=${manager ?: "none"} version=${version ?: "-"} appUid=${android.os.Process.myUid()} managedProfile=$managed " +
+            "displayLaunch=${com.kilon.agentvscreen.core.VScreenRemoteDisplay.displayLaunch ?: "-"}"
     }
 
     fun missingBinderHint() = tr(S.shizuku_manager_shizuku_is_not_running_after)
@@ -164,6 +248,7 @@ object ShizukuManager {
         val snap = b.snapshot()
         val prev = _snapshot.value
         _snapshot.value = snap
+        resumeRetirement(b)
         // Only log on real transitions — refresh() is fired by every settings
         // screen entry + every listener callback, so logging unconditionally
         // floods logcat with NOT_RUNNING repeats.

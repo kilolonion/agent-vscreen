@@ -46,6 +46,7 @@ object DiagTriage {
         val shellOwned: Boolean? = null,
         val lastRemoteError: String? = null,
         val lastBindError: String? = null,
+        val displayConnected: Boolean = false,
         val a11yConnected: Boolean = true,
         val frozenUnresolved: Boolean = false,
         val screenOnFreezes: Int = 0,
@@ -76,7 +77,8 @@ object DiagTriage {
         val combined = "$remoteText\n$problemText".lowercase()
 
         // A refused CREATE can also produce an app-owned screen. It says nothing about bind latency.
-        if (facts.privilegeVia == "shizuku" && combined.contains(trEn(S.vscreen_remote_display_timed_out_waiting_for_shizuku).lowercase())) {
+        if (!facts.displayConnected && facts.privilegeVia == "shizuku" &&
+            combined.contains(trEn(S.vscreen_remote_display_timed_out_waiting_for_shizuku).lowercase())) {
             val xiaomi = isXiaomiFamily(facts.vendor, facts.os)
             val detail = "Shizuku UserService bind timed out. Shell UID 2000 does not confirm a display service connection."
             out += Finding(
@@ -214,6 +216,7 @@ object DiagTriage {
             shellOwned = display?.shellOwned,
             lastRemoteError = VScreenDisplay.lastRemoteError,
             lastBindError = VScreenRemoteDisplay.lastBindError,
+            displayConnected = VScreenRemoteDisplay.isConnected(),
             a11yConnected = VScreenAccessibilityService.connected.value,
             frozenUnresolved = Liveness.frozenUnresolved(),
             screenOnFreezes = Liveness.screenOnFreezes,

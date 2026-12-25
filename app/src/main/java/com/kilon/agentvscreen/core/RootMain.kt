@@ -6,12 +6,21 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
+import android.os.Process
+import android.system.Os
+import android.system.OsConstants
+import com.kilon.agentvscreen.BuildConfig
+import com.kilon.agentvscreen.host.ShizukuBackend
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.system.exitProcess
 
 /**
- * 1.4.2-beta3 [root way in]: the screen service's own process when the phone is rooted and the user picked root
- * instead of Shizuku. It is the same [VScreenDisplayService] that Shizuku hosts, so everything after the start (screens,
- * input, tasks, sound, commands through EXEC) is one code path for both ways in.
+ * Standalone [VScreenDisplayService]. [ShellLauncher] uses the same system context and provider handoff as root,
+ * adding a request ID and the app UID after the four root arguments. Neither needs the app's Application.
  *
  * Started by [com.kilon.agentvscreen.host.RootBackend] through `su`, as the shell user (`su 2000`) when the root
  * manager supports it, so the service has exactly the identity it has under Shizuku in ADB mode (Android 13 and older
@@ -38,7 +47,21 @@ class RootMain {
         const val KEY_UID = "uid"
         const val KEY_PROTOCOL = "protocol"
 
+        const val KEY_LAUNCH = "launch"
+        const val KEY_REQUEST = "request"
+        const val KEY_APP_UID = "appUid"
+        const val KEY_VERSION = "version"
+        const val KEY_ACCEPTED = "accepted"
+        const val KEY_SERVER = "server"
+        const val KEY_CLIENT = "client"
+        const val SHELL = "shizuku-shell"
+
         @Volatile private var keep: Any? = null
+
+        internal fun isRootOrShell(uid: Int): Boolean {
+            val appId = uid % 100_000
+            return appId == 0 || appId == 2000
+        }
 
         @JvmStatic
         fun main(args: Array<String>) {
@@ -46,6 +69,13 @@ class RootMain {
             val version = args.getOrNull(1) ?: "0"
             val apk = args.getOrNull(2).orEmpty()
             val user = args.getOrNull(3)?.toIntOrNull() ?: 0
+            val request = args.getOrNull(4)
+            val shell = request?.let {
+                check(pkg == BuildConfig.APPLICATION_ID)
+                ShellLauncher(args[5].toInt(), apk).also {
+                    check(it.user == user && ShellLauncher.isSameUserShell(Process.myUid(), it.appUid))
+                }
+            }
             runCatching { if (Looper.getMainLooper() == null) Looper.prepareMainLooper() }
             // The system context is made here, on the main thread (ActivityThread needs a looper), as Shizuku's own
             // service starter does; the service builds its DisplayManager on it.
@@ -54,39 +84,66 @@ class RootMain {
                 targetUserId = user
                 ownSourceDirHint = apk.takeIf { it.isNotBlank() }
             }
-            runCatching {
-                File(PID).writeText("${android.os.Process.myPid()} $version ${android.os.Process.myUid()}\n")
-                File(PID).setReadable(true, false)
-            }.onFailure { log("pid file: ${it.message}") }
-            val send = { reason: String ->
+            val stopping = AtomicBoolean()
+            fun stopWorker() {
+                if (!stopping.compareAndSet(false, true)) return
+                // Binder death and the watchdog can race. Cleanup may itself block on a system service.
                 Thread({
-                    val r = runCatching { deliver(pkg, user, service) }
-                    log("binder to $pkg ($reason): " + (r.exceptionOrNull()?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "ok"))
+                    Thread.sleep(5_000L)
+                    Process.killProcess(Process.myPid())
+                }, "vscreen-shell-exit").start()
+                Thread({ end(service) }, "vscreen-shell-cleanup").start()
+            }
+            fun send(id: String?) {
+                Thread({
+                    runCatching {
+                        val reply = deliver(pkg, user, service, id, shell?.appUid)
+                        if (shell != null) shell.accept(reply, ::stopWorker)
+                        log("binder to $pkg: " + if (shell == null) "sent" else "accepted")
+                    }.onFailure { log("binder to $pkg: ${it.javaClass.simpleName}: ${it.message}") }
                 }, "vscreen-root-send").apply { isDaemon = true }.start()
             }
-            // A new app process asks by writing REQ (the launcher does it when it finds this service running).
+            val req = shell?.req ?: File(REQ)
             val watcher = object : android.os.FileObserver(File(DIR), CLOSE_WRITE or MOVED_TO) {
-                override fun onEvent(event: Int, path: String?) { if (path == File(REQ).name) send("asked") }
+                override fun onEvent(event: Int, path: String?) {
+                    if (path != req.name) return
+                    if (shell == null) return send(null)
+                    val id = runCatching { shell.request() }.getOrNull() ?: return
+                    if (id == ShellLauncher.STOP) stopWorker() else send(id)
+                }
             }
+            // A published PID promises that an immediate redelivery request will be seen.
             watcher.startWatching()
             keep = watcher
-            send("start")
-            // Uninstalled: nobody will ever send DESTROY, so give everything back and go.
-            LoopWatchdog.process.startLoop("vscreen-root-watch", critical = true) { ctx ->
-                while (ctx.active) {
-                    Thread.sleep(30_000)
-                    ctx.beat()
-                    if (apk.isNotEmpty() && !File(apk).exists() && !installed(pkg)) {
-                        log("$pkg is gone: stopping")
-                        ctx.stopCleanly()
-                        val d = Parcel.obtain(); val r = Parcel.obtain()
-                        runCatching { service.transact(VScreenDisplayService.DESTROY_CODE, d, r, 0) }
-                        System.exit(0)
+            if (shell != null) shell.publish() else runCatching {
+                File(PID).writeText("${Process.myPid()} $version ${Process.myUid()}\n")
+                File(PID).setReadable(true, false)
+            }.onFailure { log("pid file: ${it.message}") }
+            send(request)
+            LoopWatchdog.process.startLoop("vscreen-root-watch", critical = true) { watch ->
+                // Allow the app's 10s delivery wait plus launcher and provider reply time.
+                var delay = if (shell == null) 30_000L else 15_000L
+                while (watch.active) {
+                    Thread.sleep(delay)
+                    if (shell != null) delay = 5_000L
+                    watch.beat()
+                    val stop = if (shell != null) !shell.authorized(ctx)
+                        else apk.isNotEmpty() && !File(apk).exists() && !installed(pkg)
+                    if (stop) {
+                        log("$pkg gone or no longer authorized: stopping")
+                        watch.stopCleanly()
+                        if (shell != null) stopWorker() else end(service)
                     }
                 }
             }
             log("up: uid=${android.os.Process.myUid()} sdk=${Build.VERSION.SDK_INT} pkg=$pkg v$version")
             Looper.loop()
+        }
+
+        private fun end(service: IBinder) {
+            val d = Parcel.obtain(); val r = Parcel.obtain()
+            runCatching { service.transact(VScreenDisplayService.DESTROY_CODE, d, r, 0) }
+            exitProcess(0)
         }
 
         private fun systemContext(): android.content.Context {
@@ -104,14 +161,17 @@ class RootMain {
 
         private fun fail(msg: String) { log(msg); System.exit(1) }
 
-        private fun log(msg: String) = System.err.println("agent-vscreen-root: $msg")
+        private fun log(msg: String) {
+            System.err.println("agent-vscreen-root: $msg")
+            android.util.Log.i("RootMain", msg)
+        }
 
         /**
          * Hands [service] to the app: a call on its RootLink provider, the way Shizuku's own server hands its binder to
          * apps (the system's external provider access, which the shell and root hold). The call's signature changed in
          * Android 11 and 12; both are covered by [callArgs].
          */
-        internal fun deliver(pkg: String, user: Int, service: IBinder) {
+        internal fun deliver(pkg: String, user: Int, service: IBinder, request: String? = null, appUid: Int? = null): Bundle? {
             val am = activityManager()
             val authority = "$pkg.root"
             val token = Binder()
@@ -126,11 +186,17 @@ class RootMain {
                     putBinder(KEY_BINDER, service)
                     putInt(KEY_UID, android.os.Process.myUid())
                     putInt(KEY_PROTOCOL, VScreenDisplayService.PROTOCOL)
+                    if (request != null) {
+                        putString(KEY_LAUNCH, SHELL)
+                        putString(KEY_REQUEST, request)
+                        putInt(KEY_APP_UID, checkNotNull(appUid))
+                        putInt(KEY_VERSION, BuildConfig.VERSION_CODE)
+                    }
                 }
                 val call = provider.javaClass.methods.filter { it.name == "call" }
                     .firstNotNullOfOrNull { m -> callArgs(m.parameterTypes, authority, extras)?.let { m to it } }
                     ?: error("no known IContentProvider.call signature")
-                call.first.invoke(provider, *call.second)
+                return call.first.invoke(provider, *call.second) as? Bundle
             } finally {
                 runCatching {
                     val rm = am.javaClass.methods.firstOrNull { it.name == "removeContentProviderExternalAsUser" }
@@ -210,4 +276,134 @@ class RootMain {
                 .invoke(null, binder)!!
         }
     }
+}
+
+/** Only this short-lived parent belongs to Shizuku's RemoteProcessHolder. The worker owns its streams and Gate. */
+internal class ShellLauncher(val appUid: Int, private val apk: String) {
+    val user = appUid / 100_000
+    private val base = "${RootMain.DIR}/${BuildConfig.APPLICATION_ID}-shizuku-u$user"
+    private val pid = File("$base.pid")
+    val req = File("$base.req")
+    private val name = "${BuildConfig.APPLICATION_ID}:vscreen_shell_u$user"
+
+    companion object {
+        const val STOP = "stop"
+        val version = BuildConfig.VERSION_CODE * 100 + VScreenDisplayService.PROTOCOL
+
+        fun isSameUserShell(uid: Int, appUid: Int = Process.myUid()): Boolean =
+            appUid >= 0 && uid % 100_000 == 2000 && uid / 100_000 == appUid / 100_000
+
+        @JvmStatic fun main(args: Array<String>) {
+            runCatching {
+                val launcher = ShellLauncher(args[0].toInt(), checkNotNull(System.getenv("CLASSPATH")))
+                check(isSameUserShell(Process.myUid(), launcher.appUid))
+                launcher.launch(args[1])
+            }.onFailure { System.err.println("shell launcher: $it"); exitProcess(1) }
+            exitProcess(0)
+        }
+    }
+
+    private fun read(file: File): String? {
+        val stat = try { Os.lstat(file.path) } catch (e: android.system.ErrnoException) {
+            if (e.errno == OsConstants.ENOENT) return null
+            throw e
+        }
+        check(isSameUserShell(stat.st_uid, appUid) && OsConstants.S_ISREG(stat.st_mode) && stat.st_size in 1L..4096L) {
+            "unsafe shell record ${file.name}"
+        }
+        return Files.newInputStream(file.toPath(), LinkOption.NOFOLLOW_LINKS).bufferedReader().use { it.readText() }
+    }
+
+    private fun publish(file: File, value: String) {
+        read(file) // refuse links, foreign owners and non-regular files
+        val tmp = File.createTempFile(file.name, ".tmp", file.parentFile)
+        try {
+            Files.write(tmp.toPath(), value.toByteArray(), LinkOption.NOFOLLOW_LINKS, java.nio.file.StandardOpenOption.WRITE)
+            Os.rename(tmp.path, file.path)
+        } finally { tmp.delete() }
+    }
+
+    fun publish() = publish(pid, "${Process.myPid()} $appUid $version $apk")
+
+    fun request(): String? {
+        val parts = read(req)?.split(' ') ?: return null
+        if (parts.size != 2 || parts[0] != Process.myPid().toString()) return null
+        return parts[1].takeIf { it == STOP || UUID.fromString(it).toString() == it }
+    }
+
+    /** A different user is never ours. For a different build, ask the verified worker to release Gate first. */
+    internal fun requestFor(id: String, uid: Int, build: Int, path: String): String {
+        require(uid >= 0 && uid / 100_000 == user && build > 0 && path.startsWith('/'))
+        return if (uid == appUid && build == version && path == apk) id else STOP
+    }
+
+    /** A recycled PID is stale. An unreadable identity is not evidence that the worker is gone. */
+    private fun isWorker(proc: File): Boolean {
+        if (Files.notExists(proc.toPath())) return false
+        try {
+            val owner = File(proc, "status").useLines { lines -> lines.first { it.startsWith("Uid:") } }
+            val uids = owner.trim().split(Regex("\\s+")).drop(1).map { it.toInt() }
+            check(uids.size == 4)
+            if (!uids.all { isSameUserShell(it, appUid) }) return false
+            return File(proc, "cmdline").readText().substringBefore('\u0000') == name
+        } catch (e: java.io.IOException) {
+            if (Files.notExists(proc.toPath())) return false
+            throw e
+        }
+    }
+
+    private fun launch(id: String) {
+        require(id == STOP || UUID.fromString(id).toString() == id)
+        val record = read(pid)
+        if (record != null) {
+            val fields = record.split(' ')
+            check(fields.size == 4)
+            val old = fields[0].toInt()
+            check(old > 1)
+            val request = requestFor(id, fields[1].toInt(), fields[2].toInt(), fields[3])
+            val proc = File("/proc/$old")
+            if (isWorker(proc)) {
+                // Ask the verified worker to release its resources itself. Never signal a possibly recycled PID.
+                publish(req, "$old $request")
+                if (request != STOP) return
+                val until = android.os.SystemClock.elapsedRealtime() + 2_000
+                while (proc.exists() && android.os.SystemClock.elapsedRealtime() < until) Thread.sleep(40)
+                check(!isWorker(proc)) { "old shell worker did not exit" }
+            }
+        }
+        if (id == STOP) return
+        val devNull = File("/dev/null")
+        ProcessBuilder("/system/bin/app_process", "/system/bin", "--nice-name=$name", RootMain::class.java.name,
+            BuildConfig.APPLICATION_ID, BuildConfig.VERSION_CODE.toString(), apk, user.toString(), id, appUid.toString())
+            .apply { environment()["CLASSPATH"] = apk }
+            .redirectInput(devNull).redirectOutput(devNull).redirectError(devNull).start()
+    }
+
+    @Volatile private var server: IBinder? = null
+    @Volatile private var client: IBinder? = null
+
+    @Synchronized fun accept(reply: Bundle?, stop: () -> Unit) {
+        check(reply != null && reply.getBoolean(RootMain.KEY_ACCEPTED)) { "provider rejected shell binder" }
+        val current = checkNotNull(reply.getBinder(RootMain.KEY_SERVER))
+        if (server != null && server !== current) return stop()
+        try {
+            if (server == null) current.linkToDeath({ stop() }, 0)
+            // A one-time or unverifiable grant can never outlive the app, including on redelivery.
+            if (client == null) client = reply.getBinder(RootMain.KEY_CLIENT)?.also { it.linkToDeath({ stop() }, 0) }
+            server = current
+        } catch (_: android.os.RemoteException) {
+            stop() // Already dead when registering the recipient.
+        }
+    }
+
+    /** No accepted startup by the handoff deadline also covers cancellation and hung provider calls. */
+    fun authorized(context: android.content.Context?): Boolean = runCatching {
+        if (server?.isBinderAlive != true || !File(apk).exists()) return false
+        client?.let { return it.isBinderAlive }
+        // A persistent grant can outlive the app process, so there may be no PID to check.
+        val pm = context?.packageManager ?: return false
+        val pkg = BuildConfig.APPLICATION_ID
+        pm.getPackageUid(pkg, 0) == appUid &&
+            pm.checkPermission(ShizukuBackend.PERMISSION_API_V23, pkg) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }.getOrDefault(false)
 }

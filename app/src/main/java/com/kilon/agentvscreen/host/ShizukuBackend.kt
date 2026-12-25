@@ -1,6 +1,8 @@
 package com.kilon.agentvscreen.host
 
 import com.kilon.agentvscreen.core.Clock
+import com.kilon.agentvscreen.core.ShellLauncher
+import com.kilon.agentvscreen.core.VScreenRemoteDisplay
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -241,22 +243,7 @@ class ShizukuBackend(private val appContext: Context) {
                 stderr = "shizuku not ready (state=${snapshot().state})",
             )
         }
-        // Shizuku.newProcess is hidden API — invoke via reflection so the
-        // SDK upgrade doesn't break our build. The returned object is a
-        // ShizukuRemoteProcess which extends java.lang.Process, so once we
-        // have it, treat it as a normal Process and use the standard
-        // waitFor(timeout, unit) API rather than reflecting for a
-        // nonexistent `waitForTimeout` method (T343).
-        val procAny = runCatching {
-            val m = Shizuku::class.java.getDeclaredMethod(
-                "newProcess",
-                Array<String>::class.java,
-                Array<String>::class.java,
-                String::class.java,
-            )
-            m.isAccessible = true
-            m.invoke(null, argv, env, cwd)
-        }.getOrElse { err ->
+        val proc = runCatching { directProcess(argv, env, cwd) }.getOrElse { err ->
             AppLogger.warning(TAG, "newProcess reflection failed: ${err.message}")
             if (com.kilon.agentvscreen.core.VScreenRemoteDisplay.isConnected()) {
                 if (execFallbackLogged.compareAndSet(false, true)) {
@@ -265,18 +252,77 @@ class ShizukuBackend(private val appContext: Context) {
                 return com.kilon.agentvscreen.core.VScreenRemoteDisplay.exec(argv, env, cwd, timeoutMs)
             }
             return ShizukuManager.ProcessResult(1, "", "shizuku.newProcess unavailable: ${err.message}")
-        } ?: run {
-            if (com.kilon.agentvscreen.core.VScreenRemoteDisplay.isConnected()) {
-                return com.kilon.agentvscreen.core.VScreenRemoteDisplay.exec(argv, env, cwd, timeoutMs)
-            }
-            return ShizukuManager.ProcessResult(1, "", "shizuku.newProcess returned null")
         }
+        return collect(proc, Clock.Wait(timeoutMs))
+    }
 
-        val proc = procAny as? Process ?: return ShizukuManager.ProcessResult(
-            1, "",
-            "shizuku.newProcess returned ${procAny.javaClass.name}, not java.lang.Process",
+    private fun directProcess(argv: Array<String>, env: Array<String>?, cwd: String?): Process {
+        val m = Shizuku::class.java.getDeclaredMethod(
+            "newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java,
         )
+        m.isAccessible = true
+        return try {
+            m.invoke(null, argv, env, cwd) as? Process ?: error("Shizuku.newProcess returned no process")
+        } catch (e: java.lang.reflect.InvocationTargetException) {
+            throw e.targetException ?: e
+        }
+    }
 
+    /** Bootstrap cannot use EXEC: that would need the very display service being started. Inherit the server's env. */
+    internal fun launchShell(request: String) {
+        val budget = Clock.Wait(VScreenRemoteDisplay.LAUNCH_MS)
+        val argv = arrayOf("/system/bin/env", "CLASSPATH=${appContext.applicationInfo.sourceDir}",
+            "/system/bin/app_process", "/system/bin", ShellLauncher::class.java.name,
+            android.os.Process.myUid().toString(), request)
+        // The app can die between provider delivery and PING. STOP also confirms a missing worker.
+        if (request != ShellLauncher.STOP) {
+            check(!retirementWanted)
+            if (!shellResident || retirementPending) shellPrefs.edit().putBoolean("resident", true).remove("retire").commit()
+        }
+        val result = collect(directProcess(argv, null, null), budget)
+        check(result.exitCode == 0) { "shell launcher exit=${result.exitCode} ${result.stderr.takeLast(320)}" }
+    }
+
+    private val shellPrefs by lazy { appContext.getSharedPreferences("display_launch", Context.MODE_PRIVATE) }
+
+    internal val shellResident get() = shellPrefs.getBoolean("resident", false)
+    internal val retirementWanted get() = Privileged.via == Privileged.Via.ROOT || Prefs.blocked(appContext)
+    internal var retirementPending: Boolean
+        get() = shellPrefs.getBoolean("retire", false)
+        set(value) { shellPrefs.edit().putBoolean("retire", value).commit() }
+
+    internal fun retired() {
+        shellPrefs.edit().remove("resident").remove("retire").commit()
+    }
+
+    private fun environment(): String? = runCatching {
+        VScreenRemoteDisplay.timed("shell environment", controlMs = 1_000L) {
+            val pm = appContext.packageManager
+            val manager = runCatching {
+                val pkg = pm.getPermissionInfo(PERMISSION_API_V23, 0).packageName
+                "$pkg@${pm.getPackageInfo(pkg, 0).lastUpdateTime}"
+            }.getOrNull()
+            "${android.os.Build.FINGERPRINT}|${ShellLauncher.version}|${uidOrUnknown()}|$manager"
+        }
+    }.getOrNull()
+
+    private fun savedEnvironment(): String? {
+        val age = System.currentTimeMillis() - shellPrefs.getLong("since", 0L)
+        return if (age in 0L until TimeUnit.DAYS.toMillis(7)) shellPrefs.getString("environment", null) else null
+    }
+
+    internal fun preferShell() = savedEnvironment()?.let { it == environment() } == true
+
+    internal fun rememberShell(success: Boolean) {
+        // Do not extend the window on every adoption: periodically reconsider UserService.
+        if (!success) return shellPrefs.edit().remove("environment").apply()
+        val current = environment() ?: return
+        if (savedEnvironment() != current) {
+            shellPrefs.edit().putString("environment", current).putLong("since", System.currentTimeMillis()).apply()
+        }
+    }
+
+    private fun collect(proc: Process, wait: Clock.Wait): ShizukuManager.ProcessResult {
         val out = StringBuilder()
         val err = StringBuilder()
         val outThread = Thread {
@@ -298,15 +344,15 @@ class ShizukuBackend(private val appContext: Context) {
         outThread.name = "shizuku-out"; errThread.name = "shizuku-err"
         outThread.start(); errThread.start()
 
+        var waitError: String? = null
         val exited: Boolean = try {
-            proc.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            proc.waitFor(wait.remainingMs(), TimeUnit.MILLISECONDS)
         } catch (t: IllegalArgumentException) {
             // Shizuku v13 RemoteProcess.waitFor(long, TimeUnit) throws IllegalArgumentException
             // ("process hasn't exited") instead of blocking. Fall back to polling exitValue().
             if (polledFallbackLogged.compareAndSet(false, true)) {
                 AppLogger.info(TAG, "Using polling fallback for Shizuku RemoteProcess.waitFor(timeout) (SDK bug — throws IllegalArgumentException)")
             }
-            val wait = Clock.Wait(timeoutMs)
             var done = false
             while (wait.remainingMs() > 0L) {
                 try {
@@ -326,24 +372,24 @@ class ShizukuBackend(private val appContext: Context) {
             done
         } catch (t: Throwable) {
             AppLogger.warning(TAG, "Shizuku waitFor failed: type=${t::class.java.name} msg=${t.message}")
-            com.kilon.agentvscreen.host.quiet("ShizukuBackend:267") { proc.destroy() }
-            com.kilon.agentvscreen.host.quiet("ShizukuBackend:268") { outThread.join(2000) }
-            com.kilon.agentvscreen.host.quiet("ShizukuBackend:269") { errThread.join(2000) }
-            return ShizukuManager.ProcessResult(1, out.toString().trimEnd('\n'), (err.toString().trimEnd('\n') + "\nwaitFor failed: ${t.message}").trim())
+            waitError = "waitFor failed: ${t.message}"
+            false
         }
 
-        if (!exited) {
-            com.kilon.agentvscreen.host.quiet("ShizukuBackend:274") { proc.destroy() }
-            com.kilon.agentvscreen.host.quiet("ShizukuBackend:275") { outThread.join(2000) }
-            com.kilon.agentvscreen.host.quiet("ShizukuBackend:276") { errThread.join(2000) }
-            // Linux convention: 124 = command timed out (coreutils `timeout`).
-            return ShizukuManager.ProcessResult(124, out.toString().trimEnd('\n'), err.toString().trimEnd('\n'))
+        if (!exited) quiet("ShizukuBackend:destroy") { proc.destroy() }
+        for (reader in listOf(outThread, errThread)) {
+            val left = wait.remainingMs(2_000)
+            if (left == 0L) break // join(0) would wait forever
+            reader.join(left)
         }
-
-        com.kilon.agentvscreen.host.quiet("ShizukuBackend:281") { outThread.join(2000) }
-        com.kilon.agentvscreen.host.quiet("ShizukuBackend:282") { errThread.join(2000) }
-        val rc = runCatching { proc.exitValue() }.getOrDefault(-1)
-        return ShizukuManager.ProcessResult(rc, out.toString().trimEnd('\n'), err.toString().trimEnd('\n'))
+        val rc = when {
+            waitError != null -> 1
+            !exited -> 124
+            else -> runCatching { proc.exitValue() }.getOrDefault(-1)
+        }
+        val stdout = synchronized(out) { out.toString().trimEnd('\n') }
+        val stderr = synchronized(err) { err.toString().trimEnd('\n') }
+        return ShizukuManager.ProcessResult(rc, stdout, waitError?.let { "$stderr\n$it".trim() } ?: stderr)
     }
 
     companion object {

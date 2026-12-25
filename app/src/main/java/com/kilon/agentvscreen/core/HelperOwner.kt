@@ -80,7 +80,9 @@ internal class HelperOwner(
         /** True for the command line of one of this app's helper processes (Shizuku's or the root one). */
         fun isHelper(cmdline: String?, pkg: String = com.kilon.agentvscreen.BuildConfig.APPLICATION_ID): Boolean {
             val name = cmdline?.substringBefore('\u0000')?.trim().orEmpty()
-            return name == "$pkg:vscreen" || name == RootMain.NICE_NAME
+            if (name == "$pkg:vscreen" || name == RootMain.NICE_NAME) return true
+            val user = name.substringAfterLast('_').removePrefix("u").toUIntOrNull() ?: return false
+            return name == "$pkg:vscreen_shell_u$user"
         }
 
         fun cmdline(pid: Int): String? = runCatching { File("/proc/$pid/cmdline").readText() }.getOrNull()

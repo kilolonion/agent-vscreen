@@ -91,10 +91,16 @@ object Privileged {
         com.kilon.agentvscreen.host.quiet("privilege-release") { com.kilon.agentvscreen.core.BackgroundOperation.privilegeChanged() }
         via = next
         prefs?.edit()?.putString(K_VIA, next.key)?.apply()
+        if (old == Via.SHIZUKU) com.kilon.agentvscreen.core.VScreenRemoteDisplay.retireShizuku(switching = true)
         if (old == Via.ROOT) RootBackend.stop()
         if (next == Via.ROOT) RootBackend.start(ctx, "chosen")
         recompute()
         com.kilon.agentvscreen.host.quiet("privilege-status") { com.kilon.agentvscreen.core.BackgroundOperation.refreshStatus() }
+    }
+
+    internal fun launchShell(request: String) {
+        check(via == Via.SHIZUKU && ShizukuManager.isReady())
+        ShizukuManager.launchShell(request)
     }
 
     fun runProcess(argv: Array<String>, env: Array<String>? = null, cwd: String? = null, timeoutMs: Long = 5_000L): ShizukuManager.ProcessResult =

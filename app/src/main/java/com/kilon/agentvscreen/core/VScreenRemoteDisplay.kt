@@ -9,7 +9,6 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.Parcel
 import android.view.Surface
-import com.kilon.agentvscreen.BuildConfig
 import com.kilon.agentvscreen.host.ShizukuManager
 import com.kilon.agentvscreen.host.Privileged
 import com.kilon.agentvscreen.host.RootBackend
@@ -20,22 +19,17 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import rikka.shizuku.Shizuku
 
-/**
- * [vscreen] App-side client of [VScreenDisplayService]: binds the Shizuku
- * UserService once and asks it to create / release shell-owned virtual
- * displays that render into the app's own Surface.
- *
- * 1.4.2-beta3: the same service also runs in a root-started process ([RootMain]); which one answers depends only on
- * [Privileged.via]. Every call below is the same for both ways in.
- */
 /** Internal exception carrying localized user copy plus always-English diagnostic text so logs survive scrubbing. */
 internal class ServiceFault(userMessage: String, val techMessage: String) : IllegalStateException(userMessage)
 
 internal fun Throwable.techMessage(): String = (this as? ServiceFault)?.techMessage ?: message ?: javaClass.simpleName
 
+/** One screen-service client for Shizuku (UserService or [RootMain]) and root. */
 internal object VScreenRemoteDisplay {
     private const val TAG = "VScreenRemoteDisplay"
     private const val BIND_TIMEOUT_S = 10L
+    private const val BIND_BUDGET_MS = 24_000L
+    internal const val LAUNCH_MS = 4_000L
     /** 1.4.2: the longest one call to the screen service may take (a normal one is well under 100 ms). */
     internal const val CALL_TIMEOUT_MS = 10_000L
 
@@ -62,9 +56,13 @@ internal object VScreenRemoteDisplay {
         trEn(S.vscreen_remote_display_the_screen_service_has_not, s),
     )
 
-    private fun <T> timed(what: String, extraMs: Long = 0L, block: () -> T): T {
+    // Recovery uses the same bounded pool, but a stuck transaction on the old service must
+    // neither disable registration with a replacement nor be cleared by an unrelated control call.
+    internal fun <T> timed(what: String, extraMs: Long = 0L, controlMs: Long? = null, block: () -> T): T {
+        val limit = controlMs ?: (CALL_TIMEOUT_MS + extraMs)
+        if (limit <= 0L) throw TimeoutException("$what: deadline expired")
         val since = stuckSince
-        if (since != 0L) {
+        if (controlMs == null && since != 0L) {
             val s = (android.os.SystemClock.elapsedRealtime() - since) / 1000
             if (s * 1000 >= CALL_TIMEOUT_MS) throw notResponding(s)
         }
@@ -72,8 +70,8 @@ internal object VScreenRemoteDisplay {
             val t0 = android.os.SystemClock.elapsedRealtime()
             try { block() } finally {
                 val took = android.os.SystemClock.elapsedRealtime() - t0
-                if (took > CALL_TIMEOUT_MS + extraMs) AppLogger.warning(TAG, "$what returned after ${took}ms")
-                synchronized(pool) { if (stuckSince != 0L && stuckSince >= t0) stuckSince = 0L }
+                if (took > limit) AppLogger.warning(TAG, "$what returned after ${took}ms")
+                if (controlMs == null) synchronized(pool) { if (stuckSince != 0L && stuckSince >= t0) stuckSince = 0L }
             }
         } } catch (_: java.util.concurrent.RejectedExecutionException) {
             AppLogger.warning(TAG, "$what: $MAX_CALL_THREADS calls already waiting on the service")
@@ -81,10 +79,11 @@ internal object VScreenRemoteDisplay {
         }
         val start = android.os.SystemClock.elapsedRealtime()
         return try {
-            f.get(CALL_TIMEOUT_MS + extraMs, TimeUnit.MILLISECONDS)
+            f.get(limit, TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) {
+            AppLogger.warning(TAG, "$what: no answer in ${limit}ms")
+            if (controlMs != null) throw TimeoutException("$what: no answer in ${limit}ms")
             synchronized(pool) { if (stuckSince == 0L) stuckSince = start }
-            AppLogger.warning(TAG, "$what: no answer in ${CALL_TIMEOUT_MS + extraMs}ms")
             throw notResponding((android.os.SystemClock.elapsedRealtime() - start) / 1000)
         } catch (e: java.util.concurrent.ExecutionException) {
             throw e.cause ?: e
@@ -96,12 +95,16 @@ internal object VScreenRemoteDisplay {
     }
 
     private val binding = Binding(
-        bind = { conn, old ->
-            // The SDK retains listeners by service key. Detach the retired registration, never remove its daemon.
-            if (old != null) runCatching { Shizuku.unbindUserService(args, old, false) }
-            Shizuku.bindUserService(args, conn)
-        },
+        bind = ShizukuManager::bindDisplay,
+        detach = ShizukuManager::detachDisplay,
+        remove = ShizukuManager::removeDisplay,
         ping = ::ping,
+        server = Shizuku::getBinder,
+        authorized = { Privileged.via == Privileged.Via.SHIZUKU && ShizukuManager.shellAuthorized(it) },
+        launchShell = Privileged::launchShell,
+        preferShell = ShizukuManager::preferShell,
+        rememberShell = ShizukuManager::rememberShell,
+        destroy = ::destroy,
         lost = {
             if (Privileged.via == Privileged.Via.SHIZUKU) {
                 BackgroundOperation.displayServiceLost()
@@ -112,14 +115,6 @@ internal object VScreenRemoteDisplay {
     private val shizukuBinder get() = binding.live
     private val binder get() = if (Privileged.via == Privileged.Via.ROOT) RootBackend.binder else shizukuBinder
 
-    private val args by lazy {
-        Shizuku.UserServiceArgs(ComponentName(BuildConfig.APPLICATION_ID, VScreenDisplayService::class.java.name))
-            .daemon(true) // survive an app restart so the next process can adopt the screen
-            .processNameSuffix("vscreen")
-            .debuggable(false)
-            .version(BuildConfig.VERSION_CODE * 100 + VScreenDisplayService.PROTOCOL)
-    }
-
     private fun fault(id: Int, vararg args: Any?) = ServiceFault(tr(id, *args), trEn(id, *args))
     private fun now() = System.nanoTime() / 1_000_000L
     private fun identity(b: IBinder?) = System.identityHashCode(b).toString(16)
@@ -127,9 +122,17 @@ internal object VScreenRemoteDisplay {
     /** One callback per registration, one shared result per bind/verification. No IPC under the callback lock. */
     internal class Binding(
         private val bind: (ServiceConnection, ServiceConnection?) -> Unit,
-        private val ping: (IBinder) -> Unit,
+        private val ping: (IBinder, Boolean) -> Unit,
         private val lost: () -> Unit,
         private val timeoutMs: Long = BIND_TIMEOUT_S * 1000,
+        private val server: () -> IBinder? = { null },
+        private val authorized: (IBinder) -> Boolean = { false },
+        private val preferShell: () -> Boolean = { false },
+        private val rememberShell: (Boolean) -> Unit = {},
+        private val launchShell: (String) -> Unit = {},
+        private val remove: (ServiceConnection) -> Unit = {},
+        private val detach: (ServiceConnection) -> Unit = {},
+        private val destroy: (IBinder) -> Unit = {},
     ) {
         private enum class State { DISCONNECTED, BINDING, CONNECTED, FAILED }
         private val lock = Any()
@@ -143,38 +146,55 @@ internal object VScreenRemoteDisplay {
         @Volatile var error: Throwable? = null; private set
         @Volatile var errorAtMs = 0L; private set
 
-        private inner class Link(val gen: Long, val source: String) : ServiceConnection {
-            val started = now()
+        val launch get() = synchronized(lock) { link?.path?.takeIf { live?.isBinderAlive == true } }
+
+        private inner class Link(val gen: Long, val source: String, val shell: Boolean, val origin: IBinder? = server()) : ServiceConnection {
+            val path = if (shell) "SHELL_PROCESS" else "USER_SERVICE"
+            val request = if (shell) java.util.UUID.randomUUID().toString() else null
             val arrived = CountDownLatch(1)
             @Volatile var candidate: IBinder? = null
+            @Volatile var delivered = false
+            @Volatile var nullBinding = false
+            var published = false // guarded by lock
+            fun allowed(ms: Long = 2_000L) = origin != null && origin.isBinderAlive &&
+                timed("shell authorization", controlMs = ms) { authorized(origin) }
+
+            fun offer(b: IBinder?): Boolean = synchronized(lock) {
+                if (gen != bindGen || arrived.count == 0L || (shell && state != State.BINDING)) return false
+                candidate = b
+                delivered = b != null
+                nullBinding = b == null
+                arrived.countDown()
+                true
+            }
 
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-                val late = synchronized(lock) {
-                    val late = gen != bindGen || state != State.BINDING || arrived.count == 0L
-                    if (gen == bindGen && arrived.count != 0L) {
-                        candidate = service
-                        arrived.countDown()
-                    }
-                    late
-                }
-                AppLogger.info(TAG, "connected source=$source gen=$gen binder=${identity(service)} late=$late elapsed=${now()-started}ms")
+                val accepted = offer(service)
+                AppLogger.info(TAG, "connected source=$source gen=$gen binder=${identity(service)} late=${!accepted}")
             }
 
-            override fun onServiceDisconnected(name: ComponentName?) {
-                val b = candidate
-                val current = synchronized(lock) {
-                    if (gen != bindGen || candidate !== b || (live != null && live !== b)) return@synchronized false
-                    val connected = state == State.CONNECTED
+            override fun onNullBinding(name: ComponentName) { offer(null) }
+            override fun onServiceDisconnected(name: ComponentName?) = disconnected(candidate)
+
+            fun disconnected(b: IBinder?) {
+                synchronized(lock) {
+                    if (gen != bindGen || candidate !== b || (live != null && live !== b)) return
                     candidate = null
                     arrived.countDown()
-                    if (state == State.FAILED || state == State.DISCONNECTED) return@synchronized false
+                    // Before delivery the owner can still recover; it alone completes a pending flight.
+                    if (live == null) return
                     fail(fault(S.vscreen_remote_display_disconnected))
-                    if (connected) state = State.DISCONNECTED // allow Gate to recover a previously healthy link
-                    true
+                    state = State.DISCONNECTED
                 }
-                AppLogger.warning(TAG, "disconnected source=$source gen=$gen binder=${identity(b)} late=${!current} elapsed=${now()-started}ms")
-                if (current) lost()
+                AppLogger.warning(TAG, "disconnected launch=$path gen=$gen binder=${identity(b)}")
+                lost()
             }
+        }
+
+        fun acceptShell(caller: Int, request: String, b: IBinder): IBinder? {
+            val conn = synchronized(lock) { link?.takeIf { it.request == request && state == State.BINDING } } ?: return null
+            if (!ShellLauncher.isSameUserShell(caller) || !runCatching { conn.allowed() }.getOrDefault(false) || !conn.offer(b)) return null
+            return conn.origin
         }
 
         private fun fail(t: Throwable) {
@@ -186,24 +206,35 @@ internal object VScreenRemoteDisplay {
             flight.complete(Result.failure(t))
         }
 
+        private fun discard(b: IBinder) {
+            runCatching { timed("DESTROY", controlMs = 1_000L) { destroy(b) } }
+                .onFailure { AppLogger.warning(TAG, "discard: ${it.techMessage()}") }
+        }
+
         fun service(source: String, force: Boolean = false, verify: Boolean = false): Result<IBinder> {
             val start = now()
-            val conn: Link
+            val budget = Clock.Wait(BIND_BUDGET_MS)
+            val preferred = live?.isBinderAlive != true && preferShell()
+            var conn: Link
             val result: CompletableFuture<Result<IBinder>>
             val owner: Boolean
             val register: Boolean
             val previous: Link?
+            var notifyLost = false
             synchronized(lock) {
                 if (!verify && state == State.CONNECTED) live?.takeIf { it.isBinderAlive }?.let { return Result.success(it) }
                 owner = state != State.BINDING
                 previous = link
                 register = owner && previous?.candidate?.isBinderAlive != true
                 if (owner) {
-                    if (register && !force && state == State.FAILED && start - failedAt < 3_000L)
+                    // Gate reconfigures immediately on loss. Passive callers still share the failed verification.
+                    val recoveringGate = source == "gate" && previous?.published == true
+                    if (register && !force && !recoveringGate && state == State.FAILED && now() - failedAt < 3_000L)
                         return Result.failure(checkNotNull(error))
                     if (register) {
+                        notifyLost = live != null // death callback has not run yet
                         live = null
-                        link = Link(++bindGen, source)
+                        link = Link(++bindGen, source, preferred)
                     }
                     state = State.BINDING
                     flight = CompletableFuture()
@@ -211,76 +242,178 @@ internal object VScreenRemoteDisplay {
                 conn = checkNotNull(link)
                 result = flight
             }
-            val label = "source=$source gen=${conn.gen}"
-            if (!owner) return runCatching { result.get().getOrThrow() }.also {
-                AppLogger.info(TAG, "joined $label queue=${now()-start}ms")
+            if (!owner) return runCatching { result.get(budget.remainingMs(), TimeUnit.MILLISECONDS).getOrThrow() }.also {
+                AppLogger.info(TAG, "joined source=$source gen=${conn.gen} queue=${now()-start}ms")
             }
-            val queued = now()
-            var bindMs = 0L
-            var awaitMs = 0L
-            var pingMs = 0L
-            var checked: IBinder? = null
-            val attempt = runCatching {
-                if (register) synchronized(registration) {
+
+            var firstFailure: ServiceFault? = null
+            var superseded: Link? = null
+            var phaseStart = start
+            try {
+                if (notifyLost) lost()
+                // The owner keeps a single flight and deadline across both registrations.
+                repeat(2) { pass ->
+                    val current = conn
+                    val queued = now()
+                    var bindMs = 0L
+                    var awaitMs = 0L
+                    var pingMs = 0L
+                    var startupFailed = false
+                    var checked: IBinder? = null
+                    val attempt = runCatching {
+                        if (result.isDone) return result.get()
+                        if (register) try {
+                            if ((current.shell || pass > 0) && !current.allowed(budget.remainingMs(2_000L)))
+                                throw SecurityException("Shizuku shell unavailable")
+                            if (current.shell) {
+                                if (result.isDone) return result.get()
+                                timed("shell launcher", controlMs = budget.remainingMs(LAUNCH_MS)) {
+                                    if (!result.isDone) launchShell(checkNotNull(current.request))
+                                }
+                            } else synchronized(registration) {
+                                if (result.isDone) return result.get()
+                                timed("bind UserService", controlMs = budget.remainingMs(CALL_TIMEOUT_MS)) {
+                                    if (!result.isDone) bind(current, previous?.takeIf { pass == 0 && !it.shell })
+                                }
+                            }
+                        } finally { bindMs = now() - queued }
+                        val bound = now()
+                        val arrived = try {
+                            current.arrived.await(budget.remainingMs(timeoutMs), TimeUnit.MILLISECONDS)
+                        } finally { awaitMs = now() - bound }
+                        if (result.isDone) return result.get()
+                        if (!arrived) {
+                            if (current.shell) throw fault(S.vscreen_remote_display_bind_failed, "shell delivery timeout")
+                            startupFailed = true
+                            throw fault(S.vscreen_remote_display_timed_out_waiting_for_shizuku)
+                        }
+                        startupFailed = current.nullBinding
+                        val b = current.candidate ?: throw fault(S.vscreen_remote_display_disconnected)
+                        checked = b
+                        val received = now()
+                        try {
+                            timed("PING", controlMs = budget.remainingMs(CALL_TIMEOUT_MS)) {
+                                if (register && current.shell) b.linkToDeath({ current.disconnected(b) }, 0)
+                                ping(b, current.shell)
+                            }
+                        } finally { pingMs = now() - received }
+                        if (!b.isBinderAlive) throw fault(S.vscreen_remote_display_disconnected)
+                        if (current.shell && !current.allowed(budget.remainingMs(2_000L))) throw SecurityException("Shizuku grant lost")
+                        // A timeout alone does not justify removing the SDK's shared daemon. Wait for
+                        // our own replacement to pass PING and recheck the exact server and grant first.
+                        superseded?.let { primary ->
+                            synchronized(registration) {
+                                if (result.isDone) return result.get()
+                                timed("remove UserService", controlMs = budget.remainingMs(2_000L)) {
+                                    check(primary.origin === server() && current.candidate === b && b.isBinderAlive)
+                                    if (!result.isDone) remove(primary)
+                                }
+                            }
+                        }
+                        b
+                    }
+                    val problem = attempt.exceptionOrNull()
+                    // Only a missing/null SDK delivery qualifies. A remembered shell can also fail during validation.
+                    val retry = register && pass == 0 && !result.isDone && when {
+                        // The last authorization check succeeded, but death may race publication below.
+                        problem == null -> current.shell
+                        !current.shell && (!startupFailed || current.delivered) -> false
+                        problem !is Exception -> false
+                        else -> generateSequence<Throwable>(problem) { it.cause }.none {
+                            it is SecurityException || it is InterruptedException || it is java.util.concurrent.CancellationException
+                        } && runCatching { current.allowed(budget.remainingMs(2_000L)) }.getOrDefault(false)
+                    }
+                    val label = "source=$source gen=${current.gen} launch=${current.path} queue=${queued-phaseStart}ms " +
+                        "bind=${bindMs}ms await=${awaitMs}ms ping=${pingMs}ms elapsed=${now()-phaseStart}ms"
+                    var discarded: IBinder? = null
+                    val failure: String?
+                    notifyLost = false
+                    synchronized(lock) {
+                        if (result.isDone) return result.get()
+                        val b = attempt.getOrNull()
+                        if (b != null && current.candidate === b) {
+                            failure = null
+                            current.published = true
+                            live = b
+                            state = State.CONNECTED
+                            error = null
+                            result.complete(attempt)
+                        } else {
+                            val t = problem ?: fault(S.vscreen_remote_display_disconnected)
+                            val err = if (t is ServiceFault) t else fault(S.vscreen_remote_display_bind_failed, t.techMessage())
+                            val reason = "$label: ${t.techMessage()}"
+                            failure = reason
+                            if (current.shell) discarded = current.candidate
+                            // Ordinary SDK timeouts still accept late callbacks. A failed PING never does.
+                            if (checked != null || current.shell) current.candidate = null
+                            if (retry && (current.shell || !current.delivered)) {
+                                firstFailure = ServiceFault(err.message.orEmpty(), reason)
+                                if (!current.shell) superseded = current
+                                phaseStart = now()
+                                conn = Link(++bindGen, source, !current.shell, current.origin)
+                                link = conn
+                            } else {
+                                notifyLost = live != null
+                                fail(firstFailure?.let { ServiceFault("${it.message} | ${err.message}", "${it.techMessage} | $reason") } ?: err)
+                            }
+                        }
+                    }
+                    if (failure == null) AppLogger.info(TAG, label)
+                    else AppLogger.warning(TAG, failure + if (conn !== current) ", trying ${conn.path}" else "")
+                    if (current.shell && (register || failure != null)) runCatching { rememberShell(failure == null) }
+                        .onFailure { AppLogger.warning(TAG, "shell preference: ${it.techMessage()}") }
+                    if (notifyLost) lost()
+                    discarded?.let(::discard)
+                    if (superseded === current) synchronized(registration) {
+                        if (!result.isDone) timed("detach UserService", controlMs = budget.remainingMs(2_000L)) { detach(current) }
+                    }
                     if (result.isDone) return result.get()
-                    try {
-                        bind(conn, previous)
-                    } catch (t: Throwable) {
-                        throw fault(S.vscreen_remote_display_bind_failed, t.techMessage())
-                    } finally { bindMs = now() - queued }
                 }
-                val bound = now()
-                val arrived = conn.arrived.await(timeoutMs, TimeUnit.MILLISECONDS)
-                val received = now()
-                awaitMs = received - bound
-                if (!arrived) throw fault(S.vscreen_remote_display_timed_out_waiting_for_shizuku)
-                if (result.isDone) return result.get()
-                val b = conn.candidate ?: throw fault(S.vscreen_remote_display_disconnected)
-                checked = b
-                try { ping(b) } finally { pingMs = now() - received }
-                if (!b.isBinderAlive) throw fault(S.vscreen_remote_display_disconnected)
-                b
-            }
-            synchronized(lock) {
-                if (conn.gen == bindGen && !result.isDone) {
-                    attempt.fold({ b ->
-                        live = b
-                        state = State.CONNECTED
-                        error = null
-                        result.complete(attempt)
-                    }, { t ->
-                        // Keep a late callback after timeout, but never retry a failed PING as if it were late.
-                        if (checked != null) conn.candidate = null
-                        fail(t)
-                    })
+            } catch (t: Throwable) {
+                synchronized(lock) {
+                    if (!result.isDone) fail(fault(S.vscreen_remote_display_bind_failed,
+                        listOfNotNull(firstFailure?.techMessage, t.techMessage()).joinToString(" | ")))
                 }
             }
-            val final = result.get()
-            val log = "$label queue=${queued-start}ms bind=${bindMs}ms await=${awaitMs}ms ping=${pingMs}ms binder=${identity(checked)}"
-            final.fold({ AppLogger.info(TAG, log) }, { AppLogger.warning(TAG, "$log: ${it.techMessage()}") })
-            return final
+            return result.get()
         }
 
-        fun shutdown(stop: (IBinder, ServiceConnection) -> Unit) = synchronized(registration) {
-            val old = synchronized(lock) {
-                val old = live?.let { it to checkNotNull(link) }
-                ++bindGen
-                flight.complete(Result.failure(fault(S.vscreen_remote_display_disconnected)))
-                link?.arrived?.countDown()
-                link = null
-                live = null
-                error = null
-                state = State.DISCONNECTED
+        fun shutdown(switching: Boolean = false, retireShell: (Boolean) -> Unit = {}) {
+            val old = synchronized(registration) {
+                val old = synchronized(lock) detachLink@{
+                    val old = link
+                    // A healthy SDK daemon already had its Gate stopped on a switch. Leave it available as before.
+                    if (switching && old?.shell == false && state == State.CONNECTED) return@detachLink null
+                    // A late, unverified SDK callback does not give us ownership of a shared daemon.
+                    if (old != null && !old.shell && (switching || live == null)) old.candidate = null
+                    ++bindGen
+                    flight.complete(Result.failure(fault(S.vscreen_remote_display_disconnected)))
+                    old?.arrived?.countDown()
+                    link = null
+                    live = null
+                    error = null
+                    state = State.DISCONNECTED
+                    old
+                }
+                // Unregister only our listener. Global removal is reserved for an eligible SDK -> shell retry.
+                if (old != null && !old.shell) runCatching {
+                    timed("detach UserService", controlMs = 1_000L) { detach(old) }
+                }
                 old
             }
-            if (old != null) stop(old.first, old.second)
+            val b = old?.candidate
+            b?.let(::discard)
+            retireShell(old?.shell == true && b != null && !b.isBinderAlive)
         }
     }
+
+    val displayLaunch get() = if (Privileged.via == Privileged.Via.SHIZUKU) binding.launch else null
+    internal fun acceptShell(caller: Int, request: String, b: IBinder) = binding.acceptShell(caller, request, b)
 
     val lastBindError get() = binding.error?.techMessage()
     val lastBindErrorAtMs get() = binding.errorAtMs
 
-    private fun ping(b: IBinder) = timed("PING") {
+    private fun ping(b: IBinder, shell: Boolean = false) {
         val d = Parcel.obtain(); val r = Parcel.obtain()
         try {
             d.writeInterfaceToken(VScreenDisplayService.DESCRIPTOR)
@@ -289,14 +422,19 @@ internal object VScreenRemoteDisplay {
             if (r.readInt() != 0) throw fault(S.vscreen_remote_display_bind_failed, "PING: ${r.readString()}")
             if (r.dataAvail() < 8) throw fault(S.vscreen_remote_display_bind_failed, "PING: missing UID or protocol")
             val uid = r.readInt(); val protocol = r.readInt()
-            if ((uid != 0 && uid != 2000) || protocol != VScreenDisplayService.PROTOCOL)
+            val allowedUid = when {
+                shell -> ShellLauncher.isSameUserShell(uid)
+                b === RootBackend.binder -> RootMain.isRootOrShell(uid) && uid == RootBackend.uid
+                else -> uid == 0 || uid == 2000
+            }
+            if (!allowedUid || protocol != VScreenDisplayService.PROTOCOL)
                 throw fault(S.vscreen_remote_display_bind_failed, "PING uid=$uid protocol=$protocol expected=${VScreenDisplayService.PROTOCOL}")
         } finally { d.recycle(); r.recycle() }
     }
 
     private fun service(source: String, force: Boolean = false, verify: Boolean = false): Result<IBinder> {
         if (Privileged.via == Privileged.Via.ROOT) return RootBackend.awaitBinder().mapCatching {
-            if (verify) ping(it)
+            if (verify) timed("PING") { ping(it) }
             it
         }
         if (!ShizukuManager.isReady()) return Result.failure(fault(S.vscreen_remote_display_shizuku_not_ready))
@@ -310,16 +448,7 @@ internal object VScreenRemoteDisplay {
 
     fun verifyService(force: Boolean = false): Result<Unit> = service("verify", force, verify = true).map { }
 
-    /**
-     * 2.0.0-beta12 (service off = nothing left): end the privileged screen service process. It gives back any muted
-     * app and releases its screens on the way out (DESTROY); Shizuku's copy is also unbound and removed.
-     * [forSleep]: true on on-demand sleep / service off so Root rests in [RootBackend.Phase.SLEEPING] instead of IDLE.
-     */
-    /**
-     * 2.0.4: on-demand sleep keeps the privileged process and its Gate (see [VScreenDisplayService.SLEEP]); only the
-     * screens and what they hold are given back. No live service: nothing to do. A service that does not know the call
-     * (an older helper) is ended as before.
-     */
+    /** On-demand sleep releases screens and keeps Gate. An older helper without SLEEP is ended as before. */
     fun sleep() {
         val b = binder?.takeIf { it.isBinderAlive } ?: return
         val ok = runCatching {
@@ -332,14 +461,18 @@ internal object VScreenRemoteDisplay {
         if (!ok) { AppLogger.warning(TAG, "sleep not served, ending the service"); shutdown(forSleep = true) }
     }
 
+    /** Off releases the helper too. Root can rest in [RootBackend.Phase.SLEEPING] until the next wake. */
     fun shutdown(forSleep: Boolean = false) {
         if (Privileged.via == Privileged.Via.ROOT) { RootBackend.stop(sleeping = forSleep); return }
-        binding.shutdown { b, conn ->
-            if (b.isBinderAlive) runCatching {
-                val d = Parcel.obtain(); val r = Parcel.obtain()
-                try { b.transact(VScreenDisplayService.DESTROY_CODE, d, r, 0) } finally { d.recycle(); r.recycle() }
-                if (ShizukuManager.isReady()) Shizuku.unbindUserService(args, conn, true)
-            }
+        retireShizuku()
+    }
+
+    internal fun retireShizuku(switching: Boolean = false) = binding.shutdown(switching, ShizukuManager::retireShell)
+
+    private fun destroy(b: IBinder) {
+        if (b.isBinderAlive) runCatching {
+            val d = Parcel.obtain(); val r = Parcel.obtain()
+            try { b.transact(VScreenDisplayService.DESTROY_CODE, d, r, 0) } finally { d.recycle(); r.recycle() }
         }
     }
 
@@ -393,6 +526,7 @@ internal object VScreenRemoteDisplay {
 
     private fun <T> call(code: Int, write: (Parcel) -> Unit, extraMs: Long = 0L, bound: IBinder? = null, read: (Parcel) -> T): Result<T> = runCatching {
         val b = bound ?: service(when (code) {
+            VScreenDisplayService.GATE -> "gate"
             VScreenDisplayService.LIST -> "list"
             VScreenDisplayService.FENCE -> "fence"
             VScreenDisplayService.HIDE_IME -> "hideIme"
