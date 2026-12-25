@@ -15,6 +15,7 @@ const KEY = sha("s".repeat(24));
 /** An app on this phone. A real one holds the token and redeems the code; any other only says it is Agent-VScreen. */
 async function app(port, real) {
     const seen = [];
+    const me = { seen: seen };
     const srv = http.createServer((req, res) => {
         let body = "";
         req.on("data", d => { body += d; });
@@ -29,13 +30,14 @@ async function app(port, real) {
                 return reply(200, o);
             }
             if (u.pathname === "/v2/pair/exchange") return real && JSON.parse(body).code === CODE ? reply(200, { ok: true, token: TOKEN }) : reply(401, { code: "CODE_INVALID_OR_EXPIRED" });
+            if (me.refuse) return reply(me.refuse.status, { ok: false, code: me.refuse.code });
             const h = req.headers;
             const want = sha([KEY, h["x-vscreen-time"], h["x-vscreen-nonce"], req.method, req.url, sha(body), KEY].join("\n"));
-            return h["x-vscreen-key"] === "abc123" && h["x-vscreen-sign"] === want ? reply(200, { ok: true, text: "ready" }) : reply(401, { code: "BAD_SIGNATURE" });
+            return real && h["x-vscreen-key"] === "abc123" && h["x-vscreen-sign"] === want ? reply(200, { ok: true, text: "ready" }) : reply(401, { code: "BAD_SIGNATURE" });
         });
     });
     await new Promise((ok, no) => { srv.once("error", no); srv.listen(port, "127.0.0.1", ok); });
-    return { port: srv.address().port, url: "http://127.0.0.1:" + srv.address().port, seen: seen, close: () => new Promise(r => { srv.closeAllConnections(); srv.close(r); }) };
+    return Object.assign(me, { port: srv.address().port, url: "http://127.0.0.1:" + srv.address().port, close: () => new Promise(r => { srv.closeAllConnections(); srv.close(r); }) });
 }
 
 /** Two apps on neighbouring ports, the first one on the lower port. */
@@ -116,4 +118,30 @@ test("the token is never sent, and the service is found on either side of the sa
         for (const x of [a, b]) assert.ok(!leaked(x, "s".repeat(24)));
         assert.ok(other.seen.every(r => r.path === "/v2/ping"));
     }
+});
+
+test("the port changes after setup: the service is found again, whatever is on the old port now", async t => {
+    for (const oldPortTaken of [false, true]) {
+        const [a, b] = await neighbours(t, true, false);
+        const env = {};
+        const pkg = load(env);
+        await pkg.vscreen_configure({ code: CODE, base_url: a.url });
+        assert.strictEqual(await pkg.vscreen({ command: "status" }), "ready");
+        await Promise.all([a.close(), b.close()]);
+        const moved = await app(b.port, true);
+        const other = oldPortTaken ? await app(a.port, false) : null;
+        t.after(() => Promise.all([moved.close(), other && other.close()]));
+        assert.strictEqual(await pkg.vscreen({ command: "status" }), "ready");
+        assert.strictEqual(await load(env).vscreen({ command: "status" }), "ready");
+    }
+});
+
+test("a refusal by the service itself is passed on and not sent twice", async t => {
+    const [a] = await neighbours(t, true, false);
+    const pkg = load({ VSCREEN_URL: a.url, VSCREEN_TOKEN: TOKEN });
+    assert.strictEqual(await pkg.vscreen({ command: "status" }), "ready");
+    a.refuse = { status: 403, code: "PEER_DENIED" };
+    a.seen.length = 0;
+    assert.match(await pkg.vscreen({ command: "status" }), /PEER_DENIED/);
+    assert.strictEqual(a.seen.filter(r => r.path === "/v2/run").length, 1);
 });

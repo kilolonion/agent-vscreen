@@ -267,41 +267,29 @@ const agentVScreen = (function () {
     }
 
     async function run(cfg0, command, session) {
+        const reqId = "operit-" + randomId(12);
+        async function attempt(cfg) {
+            let res = null;
+            try {
+                // act can wait for minutes (wait / until / --watch); the server answers when the stretch ends.
+                res = await post(cfg, "/v2/run", { cmd: command, session: session, request_id: reqId }, 330);
+                return { res: res, data: JSON.parse(String(res.content || "")) };
+            } catch (e) {
+                return { why: res ? "HTTP " + res.statusCode : (e && e.message ? e.message : String(e)) };
+            }
+        }
         const usedCached = Boolean(foundUrl && foundUrl.from === cfg0.url);
         let cfg = await locate(cfg0);
-        const reqId = "operit-" + randomId(12);
-        let res;
-        try {
-            // act can wait for minutes (wait / until / --watch); the server answers when the stretch ends.
-            res = await post(cfg, "/v2/run", { cmd: command, session: session, request_id: reqId }, 330);
-        } catch (e) {
-            if (usedCached) {
-                foundUrl = null;
-                cfg = await locate(cfg0);
-                try {
-                    res = await post(cfg, "/v2/run", { cmd: command, session: session, request_id: reqId }, 330);
-                } catch (e2) {
-                    return { ok: false, text: unreachable(cfg, e2 && e2.message ? e2.message : String(e2)) };
-                }
-            } else {
-                return { ok: false, text: unreachable(cfg, e && e.message ? e.message : String(e)) };
-            }
+        let got = await attempt(cfg);
+        // The port found earlier may have changed hands since: no answer, or a refusal by whoever is there now, means
+        // looking again. A refusal by the service itself (same address after the proof) stands.
+        if (usedCached && !(got.data && got.res.statusCode === 200 && typeof got.data.ok === "boolean")) {
+            foundUrl = null;
+            const again = await locate(cfg0);
+            if (!got.data || again.url !== cfg.url) { cfg = again; got = await attempt(cfg); }
         }
-        let data;
-        try { data = JSON.parse(String(res.content || "")); } catch (e) {
-            if (usedCached) {
-                foundUrl = null;
-                cfg = await locate(cfg0);
-                try {
-                    res = await post(cfg, "/v2/run", { cmd: command, session: session, request_id: reqId }, 330);
-                    data = JSON.parse(String(res.content || ""));
-                } catch (e2) {
-                    return { ok: false, text: unreachable(cfg, res ? "HTTP " + res.statusCode : String(e2)) };
-                }
-            } else {
-                return { ok: false, text: unreachable(cfg, "HTTP " + res.statusCode) };
-            }
-        }
+        if (!got.data) return { ok: false, text: unreachable(cfg, got.why) };
+        const res = got.res, data = got.data;
         if (res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 429) {
             const why = String((data && (data.error || data.text || data.message)) || "");
             const code = String((data && data.code) || res.statusCode);
