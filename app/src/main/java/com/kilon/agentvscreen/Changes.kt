@@ -38,6 +38,17 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 115,
+            versionName = "2.1.1-beta1",
+            items = listOf(
+                Item(Kind.IMPROVED, Audience.BOTH, "HyperOS 上 Shizuku UserService 超时后改走 shell 进程（#146 / #149 / #150 / #151）",
+                    "同一用户的 ADB Shizuku 在 UserService 绑定超时或空回调时，改为启动短生命周期 shell 进程并直接回传显示服务 Binder；健康设备仍只走 UserService。这是测试版，HyperOS 真机结果待验证。",
+                    "Shell-process fallback when Shizuku UserService times out on HyperOS (#146 / #149 / #150 / #151)",
+                    "On same-user ADB Shizuku, a UserService bind timeout or null callback starts a short-lived shell process and returns the display-service Binder directly. Healthy devices still use UserService only. This is a beta; HyperOS device results are still pending.",
+                    Route.Lifecycle),
+            ),
+        ),
+        Release(
             versionCode = 114,
             versionName = "2.1.0",
             items = listOf(

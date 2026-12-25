@@ -2,6 +2,12 @@
 
 以下按时间倒序列出完整版本历史；另见 [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) 与 [English Changelog](CHANGELOG.md)。
 
+## 2.1.1-beta1（versionCode 115）
+
+针对 HyperOS 上 Shizuku UserService 超时的测试版（#146 / #149 / #150 / #151）。签名不变，可从 2.1.0 直接覆盖安装。
+
+- **Shizuku 显示服务绑定增加 shell 进程回退。** 同一用户的 ADB Shizuku 未交付 UserService Binder 时，改为启动短生命周期 shell 进程并直接回传显示服务 Binder；健康设备仍走 UserService。若记住的 shell 路径 PING 失败，同一次尝试会回退再试 UserService。本测试版仍待 HyperOS 真机验证。
+
 ## 2.1.0（versionCode 114）
 
 正式版，汇总 2.1.0 测试周期（code 110–113）并完成全应用视觉对齐、渐进式披露、特权绑定稳定性修复（#146 / #149）与真机定版打磨。

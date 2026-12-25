@@ -3,7 +3,7 @@
 Agent-VScreen 是一个独立的 Android 应用。它在一块看不见的副屏（虚拟屏）上打开和操作别的应用，用户的主屏不受打扰，屏幕上只有一个悬浮小窗显示进度。它不依赖任何特定的 agent 软件：任何 agent 都可以通过命令行、HTTP 或 MCP 调用它。
 
 <!-- version:start -->
-- 包名 `com.kilon.agentvscreen`，`main` 分支版本 2.1.0（versionCode 114）。官方测试版与正式版同签名可覆盖安装；安装前可按 [README 的说明](README.zh-CN.md#验证下载的-apk)验证签名。
+- 包名 `com.kilon.agentvscreen`，`main` 分支版本 2.1.1-beta1（versionCode 115）。官方测试版与正式版同签名可覆盖安装；安装前可按 [README 的说明](README.zh-CN.md#验证下载的-apk)验证签名。
 <!-- version:end -->
 - 需要 Android 11 及以上、arm64。
 - **2.1.0**：全应用统一原生白紫 Miuix 设计语言；「设置 › 通用 › 运行与关闭行为」支持「从最近任务中隐藏」、自定义各入口关闭策略，以及按需模式下由特权 `Gate`（协议 26）托管系统 Tailscale、内置 Tailscale 与公网 MCP 远程唤醒；手动释放 Agent 占用；公网 OAuth 换票成功后再落盘接入记录与 MCP 线缆/图片块诊断（`McpDiag`）；按应用视觉图标库（`note icon` / `tap|until|if icon:<name>`）、智能示教分镜拼图与通用结果圈选（`ask --field` / `look --field`）；引导式反馈与本地自动初诊；全部 Agent 提示词与回复统一为英文单一真源并按 CLI / MCP / HTTP 三端差异做渐进式披露。

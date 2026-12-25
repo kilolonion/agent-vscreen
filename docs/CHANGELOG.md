@@ -2,6 +2,12 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.1.1-beta1 (versionCode 115)
+
+Beta for the HyperOS Shizuku UserService timeout (#146 / #149 / #150 / #151). Signature unchanged; can be installed over 2.1.0.
+
+- **Shell-process fallback for Shizuku display binding.** When same-user ADB Shizuku does not deliver the UserService Binder, the display service starts as a short-lived shell process and returns its Binder directly. Healthy devices keep the UserService path. A remembered shell preference falls back to UserService in the same attempt if PING fails. This beta still needs HyperOS device verification.
+
 ## 2.1.0 (versionCode 114)
 
 Stable release uniting the 2.1.0 beta cycle (codes 110–113) with final UI alignment, progressive disclosure, display-binding reliability (#146 / #149), and real-device QA fixes.
