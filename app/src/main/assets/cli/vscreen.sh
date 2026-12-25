@@ -163,21 +163,6 @@ skill_sync() {
   fi
 }
 
-# Loopback port discovery without a token yet (used before exchanging a one-time onboarding code).
-find_app_port() {
-  case "$URL" in http://127.0.0.1:*|http://localhost:*) ;; *) return 0 ;; esac
-  _b=${URL%:*}; _p0=${URL##*:}; _p0=${_p0%%/*}
-  case "$_p0" in ''|*[!0-9]*) return 0 ;; esac
-  _i=0
-  while [ $_i -lt 10 ]; do
-    _p=$((_p0 + _i)); _i=$((_i + 1))
-    [ $_p -gt 65535 ] && break
-    _r=$(c -s -m 2 "$_b:$_p/v2/ping" 2>/dev/null)
-    case "$_r" in *'"app":"agent-vscreen"'*) [ $_p -ne $_p0 ] && URL="$_b:$_p"; return 0 ;; esac
-  done
-  return 0
-}
-
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/vscreen.XXXXXX") || exit 3
 stage_bin=; stage_env=; exchanged=
 clean_temp() {
@@ -322,7 +307,7 @@ if [ "$1" = "install" ]; then
     case "$code" in
       avc_*[!A-Za-z0-9_]*|*[!A-Za-z0-9_]*) connect_text cli_connect_code_format >&2; exit 2 ;;
     esac
-    find_app_port
+    # Only to the address in the setup message: anything on this phone can claim to be Agent-VScreen on another port.
     _ex="$tmp"
     printf '{"code":"%s"}' "$code" > "$_ex/req"
     c -sS -m 15 -X POST -H "Content-Type: application/json; charset=utf-8" -H "Accept: application/json" \

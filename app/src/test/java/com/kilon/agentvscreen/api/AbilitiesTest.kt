@@ -97,19 +97,17 @@ class AbilitiesTest {
             I18n.choice = I18n.Lang.EN
             val advice = AgentGuide.advice()
             val lines = js.readLines().toMutableList()
-            val i = lines.indexOfFirst {
-                val t = it.trimStart()
-                t.startsWith("\"zh\": \"Agent-VScreen advice") || t.startsWith("\"zh\": \"Agent-VScreen 使用建议")
-            }
-            require(i >= 0 && lines[i + 1].trimStart().startsWith("\"en\": \"Agent-VScreen advice")) { "Operit advice lines not found" }
-            val pad = lines[i].takeWhile { it == ' ' }
-            val want = listOf("$pad\"zh\": ${q(advice)},", "$pad\"en\": ${q(advice)}")
-            if (lines.subList(i, i + 2) != want) {
-                lines[i] = want[0]
-                lines[i + 1] = want[1]
+            val i = lines.indexOfFirst { it.trimStart().startsWith("\"en\": \"Agent-VScreen advice") }
+            require(i > 0 && lines[i - 1].trimStart().startsWith("\"zh\": \"Agent-VScreen 使用建议")) { "Operit advice lines not found" }
+            val want = lines[i].takeWhile { it == ' ' } + "\"en\": ${q(advice)}"
+            if (lines[i] != want) {
+                lines[i] = want
                 if (regen) js.writeText(lines.joinToString("\n") + "\n")
                 changed += js.path
             }
+            // The Chinese line is written by hand (the tool market shows it to people): line by line it names the same commands.
+            fun commands(s: String) = s.split("\\n").map { l -> Regex("`([a-z_]+)").findAll(l).map { it.groupValues[1] }.toList() }
+            assertEquals("Operit's Chinese usage_advice no longer matches the English one: update it by hand", commands(want), commands(lines[i - 1]))
         }
         assertTrue("out of date, generated from Abilities (./build.sh regen rewrites them): $changed", regen || changed.isEmpty())
     }

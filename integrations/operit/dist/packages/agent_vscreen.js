@@ -27,7 +27,7 @@
         {
             "name": "usage_advice",
             "description": {
-                "zh": "Agent-VScreen advice:\n- When the user asks for anything on the phone, do it with vscreen on the background screen; don't touch the user's screen, and don't use adb, screencap or input instead.\n- At the start of each task call `vscreen` with `command=\"guide\"` (one page of usage); if it says the token is missing, ask the user to create one in Agent-VScreen › Connect › Connect an agent (or Settings › Tokens), then save it with `vscreen_configure`.\n- Use it as a loop: (1) look: launch, or act with no steps; read [Now] and the screenshot. (2) act: a short stretch of steps, writing `until <expected>` on each action for concise quiet replies. (3) check: ok true, go on; false, the stretch stopped at a step: follow code / next (help codes) and look at the picture before deciding.\n- next=`user_on_phone` (NEEDS_CONFIRM / CONFIRM_PENDING / ASK_PENDING): the request is on the phone and the user most likely hasn't seen it (notifications are often silent). Send the user the reply's tell_user line now, wait until they say it's done, then resend unchanged; don't go around it or keep resending.\n- next=`ask_user`: only the user can lift it: stop and tell them why; don't retry, go around, or ask again what was refused. For more permission ask with `elevate`.\nWhen:\n- the user wants anything done on the phone: open an app, look something up, read a page, fill a form, test an app… -> `launch <app>` opens it and looks, `act \"<steps>\"` runs steps and verifies the result\n- anything timed that will use the phone: the user asks for daily or at 8:00 (check-ins, periodic checks), or I set up my own timer, cron or reminder -> set both: my timer wakes me, not the phone. Book the same time with `schedule \"<when>\" --name <name>`; change or cancel both together\n- something will happen later: back in stock, a price drop, a reply, a download finishing; or I want to look again in a while -> `act --stop \"text:In stock\" --keep notify` makes the phone keep watching and notify the user when seen (`--keep wake` wakes me; fetch with `events`)\n- a long list or a whole page has to be read (all orders, a chat history, search results, comments) -> `collect --pages 10` pages through it and returns every item once\n- it is unclear which thing on the screen the user means, the user should pick one, or I need the user to confirm one result to re-read later -> `ask \"Which one?\"` lets the user point it out; for one result use `ask --field`, then re-read via `look --field <id>`\n- a flow is hard to describe, keeps failing, or the user knows better how to do it -> `teach \"what to show\"` asks the user to demonstrate once, returning a reusable segment and storyboard; replay with `act \"use <name> <values>\"`\n- the same app comes up repeatedly: fixed entry, recurring popups, textless icons, or machine-timing sensitivity -> `note` keeps app notes, `note save` stores steps, `note icon` saves textless buttons for `tap icon:<name>`\n- a step only the user can do (password, code, face, scanning), or the app I need is the one the user is using -> `handoff out` puts the app on the user's screen with what to do; `handoff in` takes the app from the user's screen\n- an app has no sound, or the user wants an app muted or its sound back -> `sound` shows it, `sound mute|unmute <app>` mutes or unmutes\n- switch or park apps -> `tasks` lists tasks; `launch --keep` switches without reopening; `handoff park/unpark` sets aside or restores apps\n- the task needs more than my permission (uninstalling, system actions…) -> `permissions` shows mine, `elevate <class> --why <reason>` asks\n- the text is too small or an icon, or there is no text at all (games, canvas, charts), or I need to see what just happened -> `look` asks for pictures: the screen now, a region up close, or the recording; `spots` finds tappable color patches\n- the phone cannot be reached, commands keep failing, or something odd happens -> Tell off from broken first: not running, service off or hidden is the user's choice; check `status` for ready=false and repair with `fix`",
+                "zh": "Agent-VScreen 使用建议：\n- 用户要你在手机上做任何事，都用 vscreen 在后台副屏上做；不要动用户的主屏，也不要用 adb、screencap 或 input 代替。\n- 每次任务开头调用 `vscreen`，`command=\"guide\"`（一页用法）；提示缺令牌时，请用户在 Agent-VScreen › 接入 › 新建接入（或 设置 › 令牌）里生成，再用 `vscreen_configure` 保存。\n- 用法是一个循环：（1）看：launch 或不带步骤的 act，读 [Now] 和截图。（2）做：act 一小段步骤，每个动作后写 `until <期待看到的>`，符合预期时回复很短。（3）核对：ok 为 true 就继续；为 false 说明停在了某一步，按 code / next 处理（help codes），先看图再决定。\n- next=`user_on_phone`（NEEDS_CONFIRM / CONFIRM_PENDING / ASK_PENDING）：请求已经在手机上，用户多半没看到（通知常常静音）。马上把回复里的 tell_user 发给用户，等用户说好了再原样重发；不要绕过，也不要反复重发。\n- next=`ask_user`：只有用户能解决：停下来说明原因；不要重试、绕过，也不要再问被拒绝过的事。权限不够时用 `elevate` 申请。\n遇到这些情况：\n- 用户要在手机上做任何事：打开应用、查信息、看某一页、填表、测试应用…… -> `launch <应用>` 打开并查看，`act \"<步骤>\"` 执行步骤并核对结果\n- 定时要用到手机的事：用户要求每天或 8:00 做（签到、定期查看），或我自己设了定时器、cron 或提醒 -> 两边都要设：我的定时只叫醒我，叫不醒手机。用 `schedule \"<时间>\" --name <名字>` 预约同一时间；要改要取消，两边一起\n- 以后才会发生的事：到货、降价、有回复、下载完成；或我想过一会儿再看 -> `act --stop \"text:到货\" --keep notify` 让手机一直盯着，看到就通知用户（`--keep wake` 改为叫醒我，用 `events` 取）\n- 要读完很长的列表或整页内容（全部订单、聊天记录、搜索结果、评论） -> `collect --pages 10` 自动翻页，每一条只返回一次\n- 不清楚用户指的是画面上哪一个、要用户选一个，或要用户确认一个以后会重读的结果 -> `ask \"是哪一个？\"` 让用户指出来；只要一个结果时用 `ask --field`，之后用 `look --field <id>` 重读\n- 流程说不清、总是失败，或用户更清楚怎么做 -> `teach \"要演示什么\"` 请用户演示一次，得到可重复使用的步骤段和分镜；之后用 `act \"use <名字> <参数>\"` 重放\n- 同一个应用反复出现：固定入口、常弹的窗口、没有文字的图标，或对机器节奏敏感 -> `note` 记应用经验，`note save` 存步骤，`note icon` 存无字按钮，供 `tap icon:<名字>` 使用\n- 只能用户本人做的一步（密码、验证码、人脸、扫码），或要用的应用用户正在用 -> `handoff out` 把应用放到用户的屏幕上并说明要做什么；`handoff in` 从用户的屏幕接过应用\n- 应用没有声音，或用户要静音、恢复声音 -> `sound` 查看，`sound mute|unmute <应用>` 静音或恢复\n- 切换或暂存应用 -> `tasks` 列出任务；`launch --keep` 切换而不重新打开；`handoff park/unpark` 暂存或恢复应用\n- 任务需要的权限超出我现有的（卸载、系统操作……） -> `permissions` 查看我的权限，`elevate <类别> --why <理由>` 申请\n- 文字太小、是图标或根本没有文字（游戏、画布、图表），或要看刚才发生了什么 -> `look` 要图：当前画面、局部放大或录像；`spots` 找出可以点的色块\n- 连不上手机、命令总是失败或情况异常 -> 先分清是关了还是坏了：没运行、服务关闭或被隐藏是用户的选择；用 `status` 看 ready 是否为 false，再用 `fix` 修复",
                 "en": "Agent-VScreen advice:\n- When the user asks for anything on the phone, do it with vscreen on the background screen; don't touch the user's screen, and don't use adb, screencap or input instead.\n- At the start of each task call `vscreen` with `command=\"guide\"` (one page of usage); if it says the token is missing, ask the user to create one in Agent-VScreen › Connect › Connect an agent (or Settings › Tokens), then save it with `vscreen_configure`.\n- Use it as a loop: (1) look: launch, or act with no steps; read [Now] and the screenshot. (2) act: a short stretch of steps, writing `until <expected>` on each action for concise quiet replies. (3) check: ok true, go on; false, the stretch stopped at a step: follow code / next (help codes) and look at the picture before deciding.\n- next=`user_on_phone` (NEEDS_CONFIRM / CONFIRM_PENDING / ASK_PENDING): the request is on the phone and the user most likely hasn't seen it (notifications are often silent). Send the user the reply's tell_user line now, wait until they say it's done, then resend unchanged; don't go around it or keep resending.\n- next=`ask_user`: only the user can lift it: stop and tell them why; don't retry, go around, or ask again what was refused. For more permission ask with `elevate`.\nWhen:\n- the user wants anything done on the phone: open an app, look something up, read a page, fill a form, test an app… -> `launch <app>` opens it and looks, `act \"<steps>\"` runs steps and verifies the result\n- anything timed that will use the phone: the user asks for daily or at 8:00 (check-ins, periodic checks), or I set up my own timer, cron or reminder -> set both: my timer wakes me, not the phone. Book the same time with `schedule \"<when>\" --name <name>`; change or cancel both together\n- something will happen later: back in stock, a price drop, a reply, a download finishing; or I want to look again in a while -> `act --stop \"text:In stock\" --keep notify` makes the phone keep watching and notify the user when seen (`--keep wake` wakes me; fetch with `events`)\n- a long list or a whole page has to be read (all orders, a chat history, search results, comments) -> `collect --pages 10` pages through it and returns every item once\n- it is unclear which thing on the screen the user means, the user should pick one, or I need the user to confirm one result to re-read later -> `ask \"Which one?\"` lets the user point it out; for one result use `ask --field`, then re-read via `look --field <id>`\n- a flow is hard to describe, keeps failing, or the user knows better how to do it -> `teach \"what to show\"` asks the user to demonstrate once, returning a reusable segment and storyboard; replay with `act \"use <name> <values>\"`\n- the same app comes up repeatedly: fixed entry, recurring popups, textless icons, or machine-timing sensitivity -> `note` keeps app notes, `note save` stores steps, `note icon` saves textless buttons for `tap icon:<name>`\n- a step only the user can do (password, code, face, scanning), or the app I need is the one the user is using -> `handoff out` puts the app on the user's screen with what to do; `handoff in` takes the app from the user's screen\n- an app has no sound, or the user wants an app muted or its sound back -> `sound` shows it, `sound mute|unmute <app>` mutes or unmutes\n- switch or park apps -> `tasks` lists tasks; `launch --keep` switches without reopening; `handoff park/unpark` sets aside or restores apps\n- the task needs more than my permission (uninstalling, system actions…) -> `permissions` shows mine, `elevate <class> --why <reason>` asks\n- the text is too small or an icon, or there is no text at all (games, canvas, charts), or I need to see what just happened -> `look` asks for pictures: the screen now, a region up close, or the recording; `spots` finds tappable color patches\n- the phone cannot be reached, commands keep failing, or something odd happens -> Tell off from broken first: not running, service off or hidden is the user's choice; check `status` for ready=false and repair with `fix`"
             },
             "parameters": [],
@@ -63,7 +63,7 @@
             "parameters": [
                 {
                     "name": "code",
-                    "description": { "zh": "10 分钟一次性接入码（avc_ 开头，由插件直接兑换为长期令牌并保存）", "en": "10-minute one-time onboarding code (starts with avc_; exchanged directly for a permanent token and saved)" },
+                    "description": { "zh": "10 分钟一次性接入码（avc_ 开头，由插件直接兑换为长期令牌并保存）；要和 base_url 一起传", "en": "10-minute one-time onboarding code (starts with avc_; exchanged directly for a permanent token and saved); pass base_url with it" },
                     "type": "string",
                     "required": false
                 },
@@ -75,7 +75,7 @@
                 },
                 {
                     "name": "base_url",
-                    "description": { "zh": "地址（可选），默认 http://127.0.0.1:18765", "en": "Address (optional), default http://127.0.0.1:18765" },
+                    "description": { "zh": "用户给的 Agent-VScreen 地址，如 http://127.0.0.1:18765。传接入码时必填：填同一条消息里的地址，接入码只发到这里，不要猜。传令牌时可不填", "en": "The Agent-VScreen address the user gave, like http://127.0.0.1:18765. Required with a code: use the address from the same message, the code is sent only there, don't guess it. Optional with a token" },
                     "type": "string",
                     "required": false
                 }
@@ -85,8 +85,8 @@
 }
 */
 "use strict";
-// Talks to Agent-VScreen's /v2 API (1.2 or newer). On this phone: Authorization: Bearer <token>. From another device (Tailscale):
-// a signed request (X-VScreen-Key/Time/Nonce/Sign), so the token itself never travels — 1.2 refuses unsigned remote calls.
+// Talks to Agent-VScreen's /v2 API (1.2 or newer). Every request is signed (X-VScreen-Key/Time/Nonce/Sign), on this phone too:
+// the token itself is never sent, so another app that holds the port cannot take it.
 const agentVScreen = (function () {
     const DEFAULT_URL = "http://127.0.0.1:18765";
     const MAX_IMAGES = 8; // 1.4.0-beta2: the app decides which pictures (ImagePolicy); this is only a safety cap
@@ -185,7 +185,6 @@ const agentVScreen = (function () {
     }
     function authHeaders(cfg, method, target, body) {
         const h = { "X-VScreen-Lang": zh() ? "zh" : "en" };
-        if (isLocal(cfg.url)) { h["Authorization"] = "Bearer " + cfg.token; return h; }
         const tk = parseToken(cfg.token);
         const key = sha256(tk.secret);
         const time = String(Math.floor(Date.now() / 1000));
@@ -255,7 +254,8 @@ const agentVScreen = (function () {
         const key = sha256(tk.secret);
         const nonce = randomId(16);
         const want = sha256(key + "\n" + nonce + "\nping\n" + key);
-        for (let i = 0; i < 10; i += 1) {
+        // The address saved from a setup message may be a later port of the span, so the ports before it are tried last.
+        for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, -2, -3, -4, -5, -6, -7, -8, -9]) {
             const url = m[1] + ":" + (Number(m[2]) + i);
             try {
                 const r = await Tools.Net.http({ url: url + "/v2/ping?me=" + encodeURIComponent(tk.id) + "&n=" + nonce, method: "GET", connect_timeout: 2, read_timeout: 2, validateStatus: false });
@@ -341,25 +341,14 @@ const agentVScreen = (function () {
         return r.text;
     }
 
+    // The code goes to this one address and nowhere else. It is the address the user passed on with the code (Agent-VScreen
+    // writes both into its setup message) or has set as VSCREEN_URL. No other port is asked: whoever answers there could
+    // claim to be Agent-VScreen and redeem the code first.
     async function exchangeCode(url, code) {
-        let targetUrl = url;
-        if (isLocal(url)) {
-            const m = /^(.*):(\d+)$/.exec(url);
-            if (m) {
-                for (let i = 0; i < 10; i += 1) {
-                    const probe = m[1] + ":" + (Number(m[2]) + i);
-                    try {
-                        const pr = await Tools.Net.http({ url: probe + "/v2/ping", method: "GET", connect_timeout: 2, read_timeout: 2, validateStatus: false });
-                        const pd = JSON.parse(String((pr && pr.content) || "{}"));
-                        if (pd && pd.app === "agent-vscreen") { targetUrl = probe; break; }
-                    } catch (e) { /* try next port */ }
-                }
-            }
-        }
         let r;
         try {
             r = await Tools.Net.http({
-                url: targetUrl + "/v2/pair/exchange",
+                url: url + "/v2/pair/exchange",
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json; charset=utf-8",
@@ -372,12 +361,12 @@ const agentVScreen = (function () {
                 validateStatus: false
             });
         } catch (e) {
-            return { ok: false, text: unreachable({ url: targetUrl, token: "" }, e && e.message ? e.message : String(e)) };
+            return { ok: false, text: unreachable({ url: url }, e && e.message ? e.message : String(e)) + "\n" + askAddress() };
         }
         let data = null;
         try { data = JSON.parse(String((r && r.content) || "")); } catch (e) { data = null; }
         if (r && r.statusCode === 200 && data && data.ok && data.token) {
-            return { ok: true, token: String(data.token), url: targetUrl };
+            return { ok: true, token: String(data.token) };
         }
         const errCode = String((data && data.code) || (r ? r.statusCode : "ERROR"));
         const why = String((data && (data.error || data.text || data.message)) || "");
@@ -388,7 +377,11 @@ const agentVScreen = (function () {
                     t("请用户在 Agent-VScreen 的“接入”里重新生成 10 分钟接入码再发给你。", "Ask the user to generate a fresh 10-minute onboarding code under Connect in Agent-VScreen.")
             };
         }
-        return { ok: false, text: "HTTP " + (r ? r.statusCode : 0) + " · " + errCode + (why ? "：" + why : "") };
+        return { ok: false, text: "HTTP " + (r ? r.statusCode : 0) + " · " + errCode + (why ? "：" + why : "") + "\n" + askAddress() };
+    }
+    function askAddress() {
+        return t("请核对地址：和接入码写在同一条“给 agent 的话”里，形如 http://127.0.0.1:18765。用 base_url 传入那个地址；没有的话请用户在 Agent-VScreen 的“接入”里重新复制整条消息。不要自己换端口试。",
+            "Check the address: it is in the same setup message as the code, like http://127.0.0.1:18765. Pass it as base_url; if you don't have it, ask the user to copy the whole message again under Connect in Agent-VScreen. Don't try other ports yourself.");
     }
 
     async function vscreen_configure(params) {
@@ -402,8 +395,9 @@ const agentVScreen = (function () {
             over.token = rawToken;
         }
         if (rawCode) {
-            const targetUrl = over.url || baseUrl(env("VSCREEN_URL"));
-            const ex = await exchangeCode(targetUrl, rawCode);
+            const given = over.url || env("VSCREEN_URL");
+            if (!given) return t("接入码还没有提交：缺少地址。", "The code was not sent: the address is missing.") + askAddress();
+            const ex = await exchangeCode(baseUrl(given), rawCode);
             if (!ex.ok) return ex.text;
             over.token = ex.token;
             foundUrl = null;

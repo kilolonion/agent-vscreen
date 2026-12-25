@@ -57,7 +57,7 @@ Agent-VScreen 是一个独立的 Android 应用。它在一块看不见的副屏
 - `vscreen status` 的 `host` 里有 `foreground_service`、`frozen_count`、`last_frozen_s`、`keep_alive_window`、`swallowed_total`、`watchdogs`（以及 `gate.watchdogs`、`gate.service_thread_deaths`）；被冻结过时 `degraded` 里会有 `frozen_in_background`，关键后台循环异常停止或触发熔断时会有 `watchdog_unhealthy`；
 - 命令行先用 5 秒探一下 App：没有回应就直接说明“多半被冻结了”，不再干等。
 
-**端口被占用与自动顺延（1.4.0）**：如果是还没退出的旧 Agent-VScreen 进程，App 会自己重试接管。如果是别的程序（或分身空间里的另一份 Agent-VScreen）占着默认端口 `18765`，服务会自动顺延绑定 `18765..18774` 中第一个空闲端口；`vscreen` 命令行和 Operit 工具包会通过 `GET /v2/ping?me=<令牌id>&n=<随机数>` 自动校验并找到持有当前令牌的端口，无需手动改端口。
+**端口被占用与自动顺延（1.4.0）**：如果是还没退出的旧 Agent-VScreen 进程，App 会自己重试接管。如果是别的程序（或分身空间里的另一份 Agent-VScreen）占着默认端口 `18765`，服务会自动顺延绑定 `18765..18774` 中第一个空闲端口；`vscreen` 命令行和 Operit 工具包会通过 `GET /v2/ping?me=<令牌id>&n=<随机数>` 自动校验并找到持有当前令牌的端口，无需手动改端口。一次性接入码兑换时还没有令牌可以校验对方，所以不查找端口，只发到“给 agent 的话”里写明的地址。
 
 ### 语言（2.1.0 英文单一提示词真源）
 
@@ -71,7 +71,7 @@ Agent-VScreen 是一个独立的 Android 应用。它在一块看不见的副屏
 
 ```sh
 # 选了一次性接入码时：使用向导签发的 10 分钟接入码（avc_...），经环境变量传参不落命令历史
-VSCREEN_CODE=<一次性接入码> curl -fsS http://127.0.0.1:18765/cli | sh -s -- install
+curl -fsS http://127.0.0.1:18765/cli | VSCREEN_URL=http://127.0.0.1:18765 VSCREEN_CODE=<一次性接入码> sh -s -- install
 # 兼容：直接使用长期令牌（手工在“设置 › 令牌”创建的令牌）
 curl -fsS http://127.0.0.1:18765/cli | sh -s -- install <令牌>
 
@@ -82,7 +82,7 @@ vscreen act                   # 看一眼现在的画面
 vscreen done
 ```
 
-- 传入 `VSCREEN_CODE=avc_...`（或参数为 `avc_` 开头）时，安装脚本会先探测本机有效端口，再通过 `POST /v2/pair/exchange` 的 JSON 请求体一次性兑换长期令牌并写入私有配置文件（不把接入码或令牌放进 URL 查询串或进程参数）。
+- 传入 `VSCREEN_CODE=avc_...`（或参数为 `avc_` 开头）时，安装脚本只向给定的地址（`VSCREEN_URL`）发 `POST /v2/pair/exchange`，用 JSON 请求体一次性兑换长期令牌并写入私有配置文件；不试别的端口，因为本机任何应用都能在 `/v2/ping` 自称 `agent-vscreen`。App 复制的“给 agent 的话”里写的就是服务当前监听的地址，端口顺延后也是（不把接入码或令牌放进 URL 查询串或进程参数）。
 - 需要 `curl`。有 `sha256sum`、`shasum` 或 `openssl` 之一时，命令行给每个请求签名，令牌本身不发送，回复也校验（见 7.2）。都没有时退回到发送令牌，这种方式只在本机可用。
 - 退出码：0 整段按预期做完；1 停在某一步或被拒绝；2 命令写错，什么都没执行；3 连不上或回复校验失败。
 - 安装时可选 `install --strict <令牌或接入码> [目录]`；使用 `VSCREEN_CODE` 时则执行 `install --strict [目录]`。严格安装先验证签名、被动就绪检查及客户端下载，再覆盖旧文件。普通安装仍支持旧 App；若 App 不提供就绪接口，只报告已证实的阶段，不假装就绪。若一次性码已兑换但未保存令牌，CLI 会明确提示，不会自动再兑换。

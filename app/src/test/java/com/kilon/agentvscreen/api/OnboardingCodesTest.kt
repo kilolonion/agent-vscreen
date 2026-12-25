@@ -245,6 +245,37 @@ class OnboardingCodesTest {
         }
     }
 
+    /** Any app can answer /v2/ping as "agent-vscreen": the message itself must say where the code goes, and nobody may search. */
+    @Test
+    fun codeMessagesNameOneAddressAndNeverSendTheAgentLooking() {
+        val code = "avc_" + "b".repeat(24)
+        val local = ApiConfig.baseUrl
+        val tail = "http://100.64.0.9:18765"
+        for (base in listOf(local, tail)) for (text in listOf(AgentGuide.onboardWithCode(base, code), AgentGuide.onboardHttpWithCode(base, code))) {
+            // The part before the long-term note is what handles the code.
+            val steps = text.substringBefore("long-term memory")
+            assertFalse("must not ask ports who they are:\n$steps", steps.contains("/v2/ping"))
+            assertFalse("must not offer a port range:\n$steps", steps.contains("${ApiConfig.port}-"))
+            assertEquals("one address only:\n$steps", setOf(base), Regex("http://[0-9.]+:\\d+").findAll(steps).map { it.value }.toSet())
+        }
+        assertEquals("curl -fsS $tail/cli | VSCREEN_URL=$tail VSCREEN_CODE=$code sh -s -- install", ApiConfig.installLineForCode(tail, code))
+    }
+
+    /** Another program holds the set port: the message names the port the service moved to. */
+    @Test
+    fun codeMessagesFollowTheServiceToAnotherPort() {
+        val taken = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
+        val srv = ApiServer(ctx)
+        try {
+            srv.start(taken.localPort)
+            assertTrue("moved on from the taken port", srv.boundPort > taken.localPort)
+            assertEquals("http://127.0.0.1:${srv.boundPort}", ApiConfig.liveUrl(srv))
+            assertEquals(ApiConfig.baseUrl, ApiConfig.liveUrl(null))
+        } finally {
+            srv.stop(); taken.close()
+        }
+    }
+
     @Test
     fun mainActivityCopyMarksSensitiveClipboardExtra() {
         val act = Robolectric.buildActivity(MainActivity::class.java).setup().get()

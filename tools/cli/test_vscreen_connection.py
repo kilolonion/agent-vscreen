@@ -268,6 +268,29 @@ class ConnectionTest(unittest.TestCase):
         self.assertEqual(1, self.srv.trace.count("/v2/pair/exchange"))
         self.assertFalse(self.cfg.exists())
 
+    def test_code_goes_only_to_the_given_address(self):
+        """Another app that says it is Agent-VScreen on a nearby port must not get the code, whether or not the phone answers."""
+        for _ in range(30):
+            other = phone(token="other-instance")
+            try:
+                closed = socket.create_server(("127.0.0.1", other.server_port - 1))
+            except OSError:
+                other.shutdown(); other.server_close()
+            else:
+                closed.close()
+                self.register(other)
+                break
+        else:
+            self.fail("could not find adjacent fixture ports")
+        p = self.install(CODE, str(self.bin), VSCREEN_URL=f"http://127.0.0.1:{other.server_port - 1}")
+        self.assertNotEqual(0, p.returncode, p.stdout + p.stderr)
+        self.assertEqual([], other.trace)
+        self.assertFalse(self.cfg.exists())
+        p = self.install(CODE, str(self.bin))
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        self.assertEqual("/v2/pair/exchange", self.srv.trace[0])
+        self.assertIn(TOKEN, self.cfg.read_text())
+
     def test_reachability_failure_is_not_a_claim_of_denied_authorization(self):
         self.strict_install()
         not_a_server = socket.socket()
