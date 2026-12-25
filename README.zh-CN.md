@@ -16,34 +16,15 @@
 
 <sub>需要其他语言？[开个 issue](https://github.com/kilolonion/agent-vscreen/issues/new?title=Translation%20request%3A%20) 告诉我们，会在后续版本加上。</sub>
 
+<p align="center"><img src="docs/hero.gif" width="860" alt="你在主屏看网页的同时，agent 在自己的副屏里打开时钟、输入 10:00 并启动定时器"></p>
+<p align="center"><sub>你照常看网页，agent 在副屏里设好定时器（画面有加速）。</sub></p>
+
 Agent-VScreen 在一块看不见的虚拟屏上打开和操作别的应用，你的主屏照常用，不会被打断；屏幕上只有一个悬浮小窗，让你看到 AI 在做什么，随时可以接管或叫停。不绑定任何模型或客户端，支持命令行 `vscreen`、MCP 与 HTTP。
 
 <!-- version:start -->
 - `main` 分支版本：2.1.0（versionCode 114） · [最新正式版 APK](https://github.com/kilolonion/agent-vscreen/releases/latest) · [全部版本 / 测试版](https://github.com/kilolonion/agent-vscreen/releases)
 <!-- version:end -->
 - 环境：Android 11+（arm64，推荐 Android 14+） · 包名 `com.kilon.agentvscreen` · 特权：[Shizuku](https://shizuku.rikka.app/) / 兼容分支或 Root
-
-<p align="center"><img src="docs/demo.gif" width="760" alt="用户在主屏滑动网页的同时，agent 在后台副屏里打开时钟并启动一个 10 分钟定时器，悬浮窗实时显示副屏"></p>
-<p align="center"><sub>你在 Chrome 里照常看网页，agent 在后台副屏里打开时钟并启动 10 分钟定时器（等待部分 6 倍速）。</sub></p>
-
-<p align="center"><img src="docs/app.png" width="760" alt="Agent-VScreen 现在、接入、记录和设置页面"></p>
-
-<details>
-<summary>更多演示、多 agent 接入图与 2 分钟新手教学视频</summary>
-
-<p align="center"><a href="docs/promo/tutorial.zh.mp4?raw=true"><img src="docs/tutorial.zh.png" width="760" alt="新手教学视频：授权、接入 agent、交给它第一件事、随时接管、回看记录"></a></p>
-<p align="center"><sub>2 分钟新手教学视频（中文配音）：<a href="docs/promo/tutorial.zh.mp4?raw=true">下载 MP4</a></sub></p>
-
-<p align="center"><img src="docs/takeover.gif" width="760" alt="用户长按悬浮窗接管副屏，自己滑动和点按，再交还给 agent 继续"></p>
-<p align="center"><sub>随时接管：长按悬浮窗自己操作副屏，用完交还给 agent 继续。<a href="docs/promo/takeover.mp4?raw=true">下载 MP4</a></sub></p>
-
-<p align="center"><img src="docs/agents.png" width="860" alt="Minis、Eta、RikkaHub、Muse 四个安卓 agent 都通过 vscreen 在副屏打开 Linux.do 客户端"></p>
-<p align="center"><sub>同一条安装命令，Minis、Eta、RikkaHub、Muse 均可接入并操作副屏。</sub></p>
-
-<p align="center"><img src="docs/tour.gif" width="760" alt="依次浏览 App 的现在、接入、记录和设置四个页面"></p>
-<p align="center"><sub>App 界面一览（<a href="docs/promo/tour.mp4?raw=true">下载 MP4</a> · <a href="docs/promo/background.mp4?raw=true">后台演示 MP4</a> · <a href="docs/promo/mix.mp4?raw=true">34 秒混剪版</a>）。配乐：“Wallpaper”，Kevin MacLeod（incompetech.com），<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>。</sub></p>
-
-</details>
 
 ## 核心特性
 
@@ -53,7 +34,19 @@ Agent-VScreen 在一块看不见的虚拟屏上打开和操作别的应用，你
 - **细粒度权限与强确认**：每个 agent 独立令牌与六行权限表（只看 / 稳妥 / 省心 / 全权），应用可设禁止或只读，付款与高风险操作须经手机端独立强确认页生物识别/PIN 放行。
 - **不绑模型与框架**：手机端不调用任何大模型，任何支持 CLI、MCP 或 HTTP 的 agent 都能直接使用。
 
+<p align="center"><img src="docs/control.png" width="860" alt="按住悬浮窗接管副屏，点一下交还给 agent，每个 agent 能做什么由你设定"></p>
+
+<p align="center"><img src="docs/app.png" width="860" alt="Agent-VScreen 的现在、接入、记录和设置页面"></p>
+
 ## 快速开始
+
+<details>
+<summary>2 分钟新手教学视频</summary>
+
+<p align="center"><a href="docs/promo/tutorial.zh.mp4?raw=true"><img src="docs/tutorial.zh.png" width="760" alt="新手教学视频：授权、接入 agent、交给它第一件事、随时接管、回看记录"></a></p>
+<p align="center"><sub>2 分钟新手教学视频（中文配音）：<a href="docs/promo/tutorial.zh.mp4?raw=true">下载 MP4</a></sub></p>
+
+</details>
 
 ### 1. 安装与配置
 
@@ -82,6 +75,9 @@ apksigner verify --print-certs downloaded.apk
 ### 2. 接入 agent
 
 在 App 底部 **接入 › 新建接入** 中按向导选择运行位置与连接方式，点击 **复制给 agent 的话** 原样发给它即可。新令牌默认长期有效，也可选 30 天、7 天、1 天；命令行、HTTP 与 Operit 还可选 **10 分钟一次性接入码（`avc_...`）**，让令牌不进聊天记录和命令历史；复制凭证时自动标记系统敏感剪贴板隐藏预览。
+
+<p align="center"><img src="docs/connect.png" width="860" alt="手机、电脑或云端的 agent 接入 Agent-VScreen，在你的主屏旁边得到一块自己的副屏"></p>
+<p align="center"><sub>同一条安装命令，Minis、Eta、RikkaHub、Muse 均可接入。</sub></p>
 
 | 场景 | 连接方式 | 说明 |
 |---|---|---|

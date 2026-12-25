@@ -16,34 +16,15 @@
 
 <sub>¿Necesitas otro idioma? [Abre un issue](https://github.com/kilolonion/agent-vscreen/issues/new?title=Translation%20request%3A%20) y podemos añadirlo en una versión futura.</sub>
 
+<p align="center"><img src="docs/hero.en.gif" width="860" alt="Mientras lees una página web en tu pantalla, el agente abre el Reloj, escribe 10:00 e inicia el temporizador en su propia pantalla"></p>
+<p align="center"><sub>Tú sigues leyendo; el agente pone el temporizador en su propia pantalla (acelerado).</sub></p>
+
 Agent-VScreen abre y controla otras apps en una pantalla en segundo plano invisible, sin ocupar tu pantalla principal. Una pequeña ventana flotante muestra lo que hace la IA y te permite tomar el control o detenerla en cualquier momento. Independiente del modelo: funciona con la CLI `vscreen`, MCP o HTTP simple.
 
 <!-- version:start -->
 - Versión en `main`: 2.1.0 (versionCode 114) · [Último APK estable](https://github.com/kilolonion/agent-vscreen/releases/latest) · [Todas las versiones / betas](https://github.com/kilolonion/agent-vscreen/releases)
 <!-- version:end -->
 - Requisitos: Android 11+ (arm64, se recomienda Android 14+) · Paquete `com.kilon.agentvscreen` · Privilegios: [Shizuku](https://shizuku.rikka.app/) / bifurcaciones compatibles o Root
-
-<p align="center"><img src="docs/demo.gif" width="760" alt="Mientras el usuario desplaza una página web en la pantalla principal, un agente abre el Reloj en la pantalla en segundo plano e inicia un temporizador de 10 minutos; la ventana flotante lo muestra en tiempo real"></p>
-<p align="center"><sub>Tú sigues leyendo en Chrome mientras el agente abre el Reloj en la pantalla en segundo plano e inicia un temporizador de 10 minutos (las esperas van aceleradas 6 veces).</sub></p>
-
-<p align="center"><img src="docs/app.en.png" width="760" alt="Pantallas Ahora, Conectar, Registros y Ajustes de Agent-VScreen"></p>
-
-<details>
-<summary>Más demostraciones, captura con varios agentes y vídeo de introducción de 2 minutos</summary>
-
-<p align="center"><a href="docs/promo/tutorial.en.mp4?raw=true"><img src="docs/tutorial.en.png" width="760" alt="Vídeo de introducción: conceder acceso, conectar tu agente, darle su primera tarea, tomar el control y revisar lo que hizo"></a></p>
-<p align="center"><sub>Vídeo de introducción de 2 minutos (interfaz y voz en inglés): <a href="docs/promo/tutorial.en.mp4?raw=true">Descargar MP4</a></sub></p>
-
-<p align="center"><img src="docs/takeover.gif" width="760" alt="El usuario mantiene pulsada la ventana flotante para tomar el control de la pantalla en segundo plano, desplaza y toca, y luego la devuelve y el agente continúa"></p>
-<p align="center"><sub>Toma el control cuando quieras: mantén pulsada la ventana flotante para manejar tú la pantalla en segundo plano y luego devuélvela. <a href="docs/promo/takeover.mp4?raw=true">Descargar MP4</a></sub></p>
-
-<p align="center"><img src="docs/agents.png" width="860" alt="Minis, Eta, RikkaHub y Muse controlando a la vez una app de foro en la pantalla en segundo plano mediante vscreen"></p>
-<p align="center"><sub>Un solo comando de instalación: cuatro agentes de Android distintos (Minis, Eta, RikkaHub, Muse) se conectan y controlan la pantalla en segundo plano.</sub></p>
-
-<p align="center"><img src="docs/tour.gif" width="760" alt="Un recorrido por las pestañas Ahora, Conectar, Registros y Ajustes de la app"></p>
-<p align="center"><sub>Recorrido por la app (<a href="docs/promo/tour.mp4?raw=true">Descargar MP4</a> · <a href="docs/promo/background.mp4?raw=true">MP4 de demostración en segundo plano</a> · <a href="docs/promo/mix.mp4?raw=true">montaje combinado de 34 s</a>). Música: «Wallpaper» de Kevin MacLeod (incompetech.com), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</sub></p>
-
-</details>
 
 ## Características principales
 
@@ -53,7 +34,19 @@ Agent-VScreen abre y controla otras apps en una pantalla en segundo plano invisi
 - **Permisos por agente y confirmación reforzada**: cada agente usa su propio token y su nivel de permisos con una tabla de 6 filas (Solo ver / Steady / Easy / Full); las apps se pueden marcar como Bloqueada o Solo lectura, y los pagos o las acciones de alto riesgo requieren confirmación con biometría o PIN en el teléfono.
 - **Cualquier agente, cualquier modelo**: no se ejecuta ningún modelo de IA en el teléfono; cualquier cosa que hable CLI, MCP o HTTP puede conectarse.
 
+<p align="center"><img src="docs/control.en.png" width="860" alt="Mantén pulsada la ventana flotante para tomar el control, toca para devolver la pantalla y decide qué puede hacer cada agente"></p>
+
+<p align="center"><img src="docs/app.en.png" width="860" alt="Pantallas Ahora, Conectar, Registros y Ajustes de Agent-VScreen"></p>
+
 ## Inicio rápido
+
+<details>
+<summary>Vídeo de introducción de 2 minutos</summary>
+
+<p align="center"><a href="docs/promo/tutorial.en.mp4?raw=true"><img src="docs/tutorial.en.png" width="760" alt="Vídeo de introducción: conceder acceso, conectar tu agente, darle su primera tarea, tomar el control y revisar lo que hizo"></a></p>
+<p align="center"><sub>Vídeo de introducción de 2 minutos (interfaz y voz en inglés): <a href="docs/promo/tutorial.en.mp4?raw=true">Descargar MP4</a></sub></p>
+
+</details>
 
 ### 1. Instalación y configuración
 
@@ -82,6 +75,9 @@ apksigner verify --print-certs downloaded.apk
 ### 2. Conectar un agente
 
 Abre **Conectar › Conectar un agente nuevo**, elige dónde se ejecuta el agente y cómo se conecta, y toca **Copiar mensaje de configuración** para enviarlo tal cual. Los tokens nuevos son permanentes de forma predeterminada; también puedes elegir 30, 7 o 1 día, o, para CLI, HTTP y Operit, un **código de configuración de un solo uso válido 10 min (`avc_...`)** que evita que el token aparezca en el historial de chat y de la shell. Las credenciales copiadas se marcan como `IS_SENSITIVE` para ocultar la vista previa del portapapeles.
+
+<p align="center"><img src="docs/connect.en.png" width="860" alt="Los agentes del teléfono, del ordenador o de la nube se conectan a Agent-VScreen, que les da su propia pantalla junto a la tuya"></p>
+<p align="center"><sub>Minis, Eta, RikkaHub y Muse se conectan con el mismo comando de instalación.</sub></p>
 
 | Modo | Métodos de conexión | Notas |
 |---|---|---|

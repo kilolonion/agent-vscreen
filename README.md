@@ -16,34 +16,15 @@
 
 <sub>Need another language? [Open an issue](https://github.com/kilolonion/agent-vscreen/issues/new?title=Translation%20request%3A%20) and we can add it in a future release.</sub>
 
+<p align="center"><img src="docs/hero.en.gif" width="860" alt="While you read a web page on your screen, the agent opens Clock, enters 10:00 and starts the timer on a screen of its own"></p>
+<p align="center"><sub>You keep reading; the agent sets the timer on its own screen (sped up).</sub></p>
+
 Agent-VScreen opens and drives other apps on an invisible virtual display so your main screen stays untouched. A small floating window shows what the AI is doing and lets you take over or stop it at any moment. Model-agnostic and works over the `vscreen` CLI, MCP, or plain HTTP.
 
 <!-- version:start -->
 - Version on `main`: 2.1.0 (versionCode 114) · [Latest stable APK](https://github.com/kilolonion/agent-vscreen/releases/latest) · [All releases / betas](https://github.com/kilolonion/agent-vscreen/releases)
 <!-- version:end -->
 - Requirements: Android 11+ (arm64, Android 14+ recommended) · Package `com.kilon.agentvscreen` · Privileges: [Shizuku](https://shizuku.rikka.app/) / compatible forks or Root
-
-<p align="center"><img src="docs/demo.gif" width="760" alt="While the user scrolls a web page on the main screen, an agent opens Clock on the background screen and starts a 10-minute timer; the floating window mirrors it live"></p>
-<p align="center"><sub>You keep reading in Chrome while the agent opens Clock on the background screen and starts a 10-minute timer (waits sped up 6x).</sub></p>
-
-<p align="center"><img src="docs/app.en.png" width="760" alt="Agent-VScreen Now, Connect, Records and Settings screens"></p>
-
-<details>
-<summary>More demos, multi-agent screenshot, and 2-minute getting-started video</summary>
-
-<p align="center"><a href="docs/promo/tutorial.en.mp4?raw=true"><img src="docs/tutorial.en.png" width="760" alt="Getting-started video: grant access, connect your agent, give it a first job, take over, review what it did"></a></p>
-<p align="center"><sub>2-minute getting-started video (English UI and voiceover): <a href="docs/promo/tutorial.en.mp4?raw=true">Download MP4</a></sub></p>
-
-<p align="center"><img src="docs/takeover.gif" width="760" alt="The user long-presses the floating window to take over the background screen, scrolls and taps, then hands it back and the agent carries on"></p>
-<p align="center"><sub>Take over any time: long-press the floating window to drive the background screen yourself, then hand it back. <a href="docs/promo/takeover.mp4?raw=true">Download MP4</a></sub></p>
-
-<p align="center"><img src="docs/agents.png" width="860" alt="Minis, Eta, RikkaHub and Muse all driving a forum app on the background screen through vscreen"></p>
-<p align="center"><sub>One install command: four different Android agents (Minis, Eta, RikkaHub, Muse) all connect and drive the background screen.</sub></p>
-
-<p align="center"><img src="docs/tour.gif" width="760" alt="A tour of the Now, Connect, Records and Settings tabs of the app"></p>
-<p align="center"><sub>App tour (<a href="docs/promo/tour.mp4?raw=true">Download MP4</a> · <a href="docs/promo/background.mp4?raw=true">Background demo MP4</a> · <a href="docs/promo/mix.mp4?raw=true">34s combined cut</a>). Music: "Wallpaper" by Kevin MacLeod (incompetech.com), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</sub></p>
-
-</details>
 
 ## Highlights
 
@@ -53,7 +34,19 @@ Agent-VScreen opens and drives other apps on an invisible virtual display so you
 - **Per-agent permissions & strong confirmation**: each agent gets its own token and 6-row permission table (Look only / Steady / Easy / Full), apps can be blocked or read-only, and payments or high-risk actions require biometric/PIN confirmation on the phone.
 - **Any agent, any model**: no AI model runs on the phone; anything speaking CLI, MCP, or HTTP can connect.
 
+<p align="center"><img src="docs/control.en.png" width="860" alt="Hold the floating window to take over, tap to hand the screen back, and set what each agent may do"></p>
+
+<p align="center"><img src="docs/app.en.png" width="860" alt="The Now, Connect, Records and Settings pages of Agent-VScreen"></p>
+
 ## Quick start
+
+<details>
+<summary>2-minute getting-started video</summary>
+
+<p align="center"><a href="docs/promo/tutorial.en.mp4?raw=true"><img src="docs/tutorial.en.png" width="760" alt="Getting-started video: grant access, connect your agent, give it a first job, take over, review what it did"></a></p>
+<p align="center"><sub>2-minute getting-started video (English UI and voiceover): <a href="docs/promo/tutorial.en.mp4?raw=true">Download MP4</a></sub></p>
+
+</details>
 
 ### 1. Install & setup
 
@@ -82,6 +75,9 @@ apksigner verify --print-certs downloaded.apk
 ### 2. Connect an agent
 
 Open **Connect › Connect a new agent**, pick where the agent runs and how it connects, then tap **Copy message for your agent** and send it as is. New tokens are permanent by default; you can pick 30, 7 or 1 day instead, or for CLI, HTTP and Operit a **10-minute one-time onboarding code (`avc_...`)** that keeps the token out of chat logs and shell history. Copied credentials are marked `IS_SENSITIVE` to hide clipboard previews.
+
+<p align="center"><img src="docs/connect.en.png" width="860" alt="Agents on the phone, on a computer or in the cloud connect to Agent-VScreen, which gives them a screen of their own beside yours"></p>
+<p align="center"><sub>Minis, Eta, RikkaHub and Muse all connect with the same install command.</sub></p>
 
 | Mode | Transports | Notes |
 |---|---|---|
