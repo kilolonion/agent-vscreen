@@ -37,6 +37,14 @@ object AgentGuide {
         return if (end > p) p to end else null
     }
 
+    /**
+     * How a caller without the CLI finds a moved service: it may ask every port of the span, and trusts none until it
+     * proves it holds the token ([ApiServer] answers `/v2/ping?me=&n=`). What an app says about itself proves nothing.
+     */
+    private fun portRule(p: Int, end: Int): String =
+        "Port rule: if port $p is taken, the service is on the first free port in $p-$end. When $p cannot be reached, returns 401, or another service answers, I look along these ports, but any app can claim to be Agent-VScreen, so I send my token only to a port that proves it holds it: " +
+            "with my token avs_<id>_<secret>, K = sha256hex(<secret>) and N = 16 random letters or digits, GET http://127.0.0.1:<port>/v2/ping?me=<id>&n=N must return \"you\" equal to sha256hex(K + \"\\n\" + N + \"\\nping\\n\" + K)."
+
     /** The loop in three lines (compact MCP line-tool description & Operit advice). */
     fun loop(): String = tr(S.agent_guide_use_it_as_a_loop)
 
@@ -63,14 +71,8 @@ object AgentGuide {
             Abilities.Via.MCP -> tr(S.agent_guide_at_the_start_of_each_2)
             Abilities.Via.HTTP -> tr(S.agent_guide_at_the_start_of_each_3)
         }
-        val portFallback = localRange?.let { (p, end) ->
-            "If local port $p is taken, the service automatically binds the first free port in $p-$end; if unreachable or another service answers, probe forward up to $end (GET /v2/ping returns \"app\":\"agent-vscreen\" and accepts this token) first. If it still "
-        }
-        val reconnect = if (portFallback != null) {
-            "${portFallback}cannot be reached or the token is rejected, I ask the user to copy my \"message for your agent\" again from the Agent-VScreen app (Connect) and send it to me."
-        } else {
-            "If it cannot be reached or the token is rejected, I ask the user to copy my \"message for your agent\" again from the Agent-VScreen app (Connect) and send it to me."
-        }
+        val lost = localRange?.let { (p, end) -> portRule(p, end) + " If no port proves itself or I cannot compute this, or the" } ?: "If it cannot be reached or the"
+        val reconnect = "$lost token is rejected, I ask the user to copy my \"message for your agent\" again from the Agent-VScreen app (Connect) and send it to me."
         val remoteTag = if (remote && base != null) " (reached over Tailscale at $base)" else if (remote) " (reached remotely)" else ""
         val lines = Abilities.all.joinToString("\n") { "- " + it.whenText + " -> " + Abilities.forVia(it.can, via) }
         return "[My ability: operate apps on the user's phone in the background (Agent-VScreen ${BuildConfig.VERSION_NAME})] $head to open, view and operate any app on the user's phone on an invisible second screen, without disturbing the screen the user is using, and with no adb, wireless debugging or root$remoteTag. I use it in these situations instead of saying I can't or asking the user to tap:\n$lines\n" +
@@ -116,9 +118,8 @@ Then run vscreen guide to read the usage once, and tell me where you saved the n
 
     /** Onboarding for an HTTP-only agent (no shell). */
     fun onboardHttp(base: String = ApiConfig.baseUrl, token: String = ApiConfig.token): String {
-        val portNote = localPortRange(base)?.let { (p, end) ->
-            "\n   Local port conflict: if port $p is held by another program on this phone, Agent-VScreen automatically binds the first free port in $p-$end. If it won't connect, returns 401, or another service answers, try ports forward from $p to $end until GET http://127.0.0.1:<port>/v2/ping returns \"app\":\"agent-vscreen\" (optionally with ?me=<token_id>&n=<nonce>, or confirm by calling status with this token)."
-        }.orEmpty()
+        val portNote = if (localPortRange(base) == null) ""
+            else "\n   If it won't connect, returns 401, or another service answers, follow the port rule in the text of step 2; don't send the token to other ports without it."
         return """
 Please connect Agent-VScreen so that from now on you can open and operate apps on my phone in the background (without disturbing the screen I'm using).
 
@@ -170,8 +171,8 @@ Please connect Agent-VScreen so that from now on you can open and operate apps o
 
     /** Onboarding for an MCP client (local or private Tailscale). */
     fun onboardMcp(base: String = ApiConfig.baseUrl, token: String = ApiConfig.token): String {
-        val extra = localPortRange(base)?.let { (p, end) ->
-            "(Local port conflict: if port $p is held by another program on this phone, Agent-VScreen automatically binds the first free port in $p-$end. If it won't connect, returns 401, or another service answers, try ports forward from $p to $end until GET http://127.0.0.1:<port>/v2/ping returns \"app\":\"agent-vscreen\" and accepts this token, then use that port in the MCP config above.)\n"
+        val extra = localPortRange(base)?.let {
+            "(If it won't connect, returns 401, or another service answers, follow the port rule in the text of step 2, then use the port you found in the MCP config above. Don't send the token to other ports without it.)\n"
         } ?: if (local(base)) "" else "(MCP clients do not sign requests: with the built-in Tailscale none is needed; with the external Tailscale app I have to turn off \"signed requests only\" under Other devices in Agent-VScreen. Remind me if the connection is refused.)\n"
         return """
 Please connect Agent-VScreen so that from now on you can open and operate apps on my phone in the background (without disturbing the screen I'm using).
