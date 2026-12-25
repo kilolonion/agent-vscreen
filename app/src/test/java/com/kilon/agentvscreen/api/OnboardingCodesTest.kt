@@ -255,6 +255,7 @@ class OnboardingCodesTest {
             // The part before the long-term note is what handles the code.
             val steps = text.substringBefore("long-term memory")
             assertFalse("must not ask ports who they are:\n$steps", steps.contains("/v2/ping"))
+            assertFalse("must not send the agent to the port rule, which needs a token:\n$steps", steps.contains("port rule"))
             assertFalse("must not offer a port range:\n$steps", steps.contains("${ApiConfig.port}-"))
             assertEquals("one address only:\n$steps", setOf(base), Regex("http://[0-9.]+:\\d+").findAll(steps).map { it.value }.toSet())
         }
