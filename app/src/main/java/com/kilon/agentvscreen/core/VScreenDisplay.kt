@@ -265,6 +265,8 @@ class VScreenDisplay private constructor(
     /** Elapsed-realtime of the last frame the producer delivered, 0 = none yet. */
     @Volatile var lastFrameAtMs: Long = 0L
         private set
+    /** Whether the screen drew anything after [monoMs] ([Clock.monoMs]). */
+    internal fun drewSince(monoMs: Long): Boolean = lastFrameAtMs > monoMs
 
     /** Live single-point mean color watch sampled directly from each incoming ImageReader frame with zero allocation. */
     internal class ColorWatch(val x: Int, val y: Int, val radius: Int = 2) {
@@ -292,6 +294,51 @@ class VScreenDisplay private constructor(
     }
 
     private val colorWatches = java.util.concurrent.CopyOnWriteArrayList<ColorWatch>()
+
+    /**
+     * Sees the raw frames as the screen draws them (the video a realtime model watches), ahead of the throttled bitmap
+     * everybody else shares. Called on the pump thread; [rgba] is only valid until it returns. [stampNs] tells frames
+     * apart. Returns 0 when it is done with the frame, or how many ms from now it would take it: should the screen stay
+     * on this frame, it comes again then, with [last].
+     */
+    fun interface FrameTap {
+        fun frame(rgba: java.nio.ByteBuffer, width: Int, height: Int, rowStride: Int, turn: Int, stampNs: Long, last: Boolean): Long
+    }
+    @Volatile var frameTap: FrameTap? = null
+
+    private fun tapFrame(img: android.media.Image, last: Boolean): Long {
+        val tap = frameTap ?: return 0L
+        val p = img.planes[0]
+        p.buffer.rewind()
+        return tap.frame(p.buffer, img.width, img.height, p.rowStride, bufferTurn, img.timestamp, last).also { p.buffer.rewind() }
+    }
+
+    /**
+     * Whoever watches the screen live (a realtime model, the user's window) ends on the frame the screen ends on, at
+     * their own rate. The full conversion of a held-back frame may be a second away ([IDLE_FRAME_INTERVAL_MS]): long
+     * enough for a model to decide on the middle of a page change.
+     */
+    private var pendingTapped = true
+    private val showPending = Runnable {
+        val p = pending ?: return@Runnable
+        if (released || (pendingGen != activeReaderGen && pendingGen != swapCandidateGen)) return@Runnable
+        try {
+            if (!pendingTapped) { pendingTapped = true; tapFrame(p, last = true) }
+            if (!pendingWasPreviewed && previewIntervalMs != Long.MAX_VALUE) { pendingWasPreviewed = true; drawPreview(p) }
+        } catch (t: Throwable) {
+            if (t is VirtualMachineError) throw t
+            AppLogger.warning(TAG, "showing the held frame failed on display $displayId: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    /** Pump thread only: show the frame just held to those who have not seen it, unless its conversion comes first. */
+    private fun showHeldIn(h: Handler, tapWaitMs: Long, convertInMs: Long) {
+        h.removeCallbacks(showPending)
+        pendingTapped = tapWaitMs <= 0L
+        val preview = if (pendingWasPreviewed) Long.MAX_VALUE else previewWaitMs(SystemClock.elapsedRealtime() - lastPreviewMs, previewIntervalMs)
+        val due = minOf(if (pendingTapped) Long.MAX_VALUE else tapWaitMs, preview)
+        if (due < convertInMs) h.postDelayed(showPending, due)
+    }
     private val colorSignal = Object()
     @Volatile private var colorSampleSeq = 0L
     internal val latestColorSampleSeq: Long get() = colorSampleSeq
@@ -497,7 +544,8 @@ class VScreenDisplay private constructor(
                     img.close(); return@setOnImageAvailableListener
                 }
                 val dropForHeat = com.kilon.agentvscreen.host.ThermalGuard.ocrPaused ||
-                    (com.kilon.agentvscreen.host.ThermalGuard.limited && !throttle.isUrgent() && latestRaw != null)
+                    // A realtime model needs the picture to act at all: it takes fewer by itself (LiveScreen).
+                    (com.kilon.agentvscreen.host.ThermalGuard.limited && !throttle.isUrgent() && latestRaw != null && frameTap == null)
                 if (dropForHeat || (VScreenAwake.screenOff && !BackgroundOperation.needsAwake())) {
                     img.close(); return@setOnImageAvailableListener
                 }
@@ -553,6 +601,7 @@ class VScreenDisplay private constructor(
                     synchronized(frameSignal) { frameSignal.notifyAll() }
                     return@setOnImageAvailableListener
                 }
+                val tapWait = tapFrame(img, last = false)
                 if (colorWatches.isNotEmpty()) sampleColors(img, now)
                 if (colorFastMode && latestRaw != null) {
                     val previewBefore = _previewVersion.value
@@ -579,6 +628,7 @@ class VScreenDisplay private constructor(
                     hold(img, now, previewed = _previewVersion.value != previewBefore, gen = gen)
                     h.removeCallbacks(flushPending)
                     h.postDelayed(flushPending, if (throttle.isUrgent()) 0L else COLOR_FAST_INTERVAL_MS)
+                    showHeldIn(h, tapWait, COLOR_FAST_INTERVAL_MS)
                     return@setOnImageAvailableListener
                 }
                 val previewBefore = _previewVersion.value
@@ -589,6 +639,7 @@ class VScreenDisplay private constructor(
                     hold(img, now, previewed, gen = gen)
                     h.removeCallbacks(flushPending)
                     h.postDelayed(flushPending, if (throttle.isUrgent()) 0L else wait)
+                    showHeldIn(h, tapWait, wait)
                     return@setOnImageAvailableListener
                 }
                 h.removeCallbacks(flushPending)
@@ -665,6 +716,7 @@ class VScreenDisplay private constructor(
         try {
             if (released) return
             throttle.onConvert(SystemClock.elapsedRealtime(), capturedAt)
+            tapFrame(img, last = true)
             val plane = img.planes[0]
             val imgFmt = img.format
             val hwFmt = rawHwFormat(img)
@@ -1181,8 +1233,10 @@ class VScreenDisplay private constructor(
         val h = pumpHandler
         synchronized(this) { viewers.clear(); previewLongSide = 0; previewIntervalMs = Long.MAX_VALUE }
         colorWatches.clear()
+        frameTap = null
         takeColorFastRecordFrame()?.first?.recycle()
         h?.removeCallbacks(flushPending)
+        h?.removeCallbacks(showPending)
         h?.removeCallbacks(refreshPreview)
         h?.removeCallbacks(trimPreview)
         synchronized(frameSignal) { frameSignal.notifyAll() }
@@ -1225,6 +1279,9 @@ class VScreenDisplay private constructor(
          * delivers no frames either way, and a caller that needs the picture now asks for it ([requestFreshFrame]).
          */
         const val IDLE_FRAME_INTERVAL_MS = 1_000L
+
+        /** How long until a viewer that got a picture [sinceMs] ago and wants one every [intervalMs] takes the next; never without a viewer. */
+        internal fun previewWaitMs(sinceMs: Long, intervalMs: Long): Long = if (intervalMs == Long.MAX_VALUE) Long.MAX_VALUE else (intervalMs - sinceMs).coerceAtLeast(0L)
 
         /** The shortest time between two full conversions. Pure, for tests. */
         internal fun frameIntervalFor(nowMs: Long, boostUntilMs: Long, minIntervalMs: Long, live: Boolean): Long = when {

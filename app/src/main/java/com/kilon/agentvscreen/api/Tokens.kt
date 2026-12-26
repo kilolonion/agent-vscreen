@@ -181,6 +181,7 @@ object Tokens {
             OnboardingCodes.revokeForToken(id)
             com.kilon.agentvscreen.host.StrongConfirm.revokeAllForToken(id)
             PublicOAuth.revokeAllForToken(id)
+            com.kilon.agentvscreen.cmd.RunBook.cancel(id)
         }
     }
 
@@ -194,6 +195,7 @@ object Tokens {
         val level = cur?.level ?: migrateLevel("system", runCatching { ApiConfig.legacyAutonomy }.getOrDefault("auto"), false)
         val custom = cur?.custom ?: emptyMap()
         save(listOf(Token(MAIN, cur?.name ?: "main", key, Policy.scopeOf(Policy.table(level, custom)), cur?.createdAt ?: System.currentTimeMillis(), level = level, custom = custom)) + _list.value.filter { it.id != MAIN })
+        if (cur != null) com.kilon.agentvscreen.cmd.RunBook.cancel(MAIN)
     }
 
     private fun save(l: List<Token>) {
@@ -318,6 +320,7 @@ object Tokens {
             OnboardingCodes.revokeForToken(id)
             com.kilon.agentvscreen.host.StrongConfirm.revokeAllForToken(id)
             PublicOAuth.revokeAllForToken(id)
+            com.kilon.agentvscreen.cmd.RunBook.cancel(id)
         }
     }
     @Synchronized fun revokeAllPublic(): List<String> {
@@ -327,6 +330,7 @@ object Tokens {
             ids.forEach { id ->
                 com.kilon.agentvscreen.host.StrongConfirm.revokeAllForToken(id)
                 PublicOAuth.revokeAllForToken(id)
+                com.kilon.agentvscreen.cmd.RunBook.cancel(id)
             }
         }
         return ids

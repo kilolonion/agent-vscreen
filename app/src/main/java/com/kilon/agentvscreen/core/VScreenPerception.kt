@@ -463,9 +463,10 @@ object VScreenPerception {
             val now = SystemClock.elapsedRealtime()
             if (now - pkgAt > 5_000L || pkg == null) { pkg = VScreenShell.topPackage(d.displayId); pkgAt = now }
             if (!w.running || d.released) break
-            val manualOwned = ManualScreen.isManual(BackgroundOperation.state.value.ownerSessionId)
-            if (manualOwned) {
-                // Manual local/private query screens must not retain background OCR or recording history.
+            val owner = BackgroundOperation.state.value.ownerSessionId
+            if (ManualScreen.isManual(owner) || com.kilon.agentvscreen.live.Live.isLive(owner)) {
+                // Manual local/private query screens must not retain background OCR or recording history. A realtime
+                // model watches the video itself, so reading words off every frame would only heat the phone.
                 Thread.sleep(MIN_GAP_MS)
                 continue
             }
@@ -492,7 +493,8 @@ object VScreenPerception {
             // A screen that settled ends an animation streak; one that keeps changing backs off while no command runs.
             if (!changedSinceOcr && now - lastOcr >= baseGap) w.changeStreak = 0
             val gap = backgroundOcrGap(baseGap, w.changeStreak, BackgroundOperation.commandsInFlight > 0)
-            if (!w.ocrRunning && !isOcrPaused(d.displayId) && (forced || (now - lastOcr >= gap && (changedSinceOcr || now - lastOcr >= 5_000L)))) {
+            if (!w.ocrRunning && !isOcrPaused(d.displayId) && (forced || (now - lastOcr >= gap && (changedSinceOcr || now - lastOcr >= 5_000L))) &&
+                !VScreenRecorder.withheld(d.displayId)) {
                 w.changeStreak = if (!forced && changedSinceOcr) w.changeStreak + 1 else 0
                 // 2.0.4-beta5: no copy of its own. The display never recycles a frame it handed out (it only drops the
                 // reference), and both OCR engines read their own copy, so this was a second full-size copy per reading.

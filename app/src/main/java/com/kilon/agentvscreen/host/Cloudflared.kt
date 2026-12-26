@@ -275,7 +275,7 @@ object Cloudflared : PublicTunnel {
             _status.value = _status.value.copy(location = _status.value.location ?: loc, protocol = prot ?: _status.value.protocol)
             return
         }
-        if (!Regex("\\b(ERR|FTL)\\b").containsMatchIn(clean)) return
+        if (!isTunnelTrouble(clean)) return
         val problem = explain(clean) ?: return
         _status.value = _status.value.copy(problem = problem, raw = clean.take(400),
             state = if (_status.value.connections > 0) TunnelState.CONNECTED else TunnelState.ERROR)
@@ -293,7 +293,8 @@ object Cloudflared : PublicTunnel {
             tr(S.cloudflared_the_tunnel_is_up_but, ORIGIN_URL)
         line.contains("edge discovery", true) || line.contains("lookup", true) && line.contains("argotunnel", true) ->
             tr(S.cloudflared_cannot_reach_cloudflare_its_edge)
-        line.contains("failed to dial to edge", true) || line.contains("i/o timeout", true) || line.contains("Serve tunnel error", true) ->
+        line.contains("failed to dial to edge", true) || line.contains("i/o timeout", true) || line.contains("Serve tunnel error", true) ||
+            line.contains("Bootstrap request failed", true) ->
             tr(S.cloudflared_connecting_to_cloudflare_is_blocked)
         else -> null
     }
@@ -336,3 +337,9 @@ object Cloudflared : PublicTunnel {
         else -> TunnelProbe.commonError(e)
     }
 }
+
+/**
+ * A line of the client's about something that keeps the tunnel from working. Since 2026.12 it may first ask Cloudflare
+ * over HTTPS how to connect; where that is blocked it asks forever and only warns.
+ */
+internal fun isTunnelTrouble(line: String) = Regex("\\b(ERR|FTL)\\b").containsMatchIn(line) || line.contains("Bootstrap request failed")

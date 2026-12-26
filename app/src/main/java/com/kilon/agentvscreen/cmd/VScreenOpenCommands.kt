@@ -108,12 +108,11 @@ internal fun VScreenOffloadHandler.doLaunch(sid: String, pkg: String, orient: Bo
             if (declared == null && orient == null) VScreenMap.setProfile(pkg, mapOf("orientation" to
                 if (BackgroundOperation.nativeLandscape(d) != (d.rotation % 2 == 1)) "landscape" else "portrait"))
             if (!hold && depth == 0 && d.rotation % 2 == 1) needRefit = !BackgroundOperation.nativeLandscape(d)
-            val gs = VScreenShell.windowScale(d.displayId, pkg)
-            val crop = VScreenDownscale.surfaceCrop(pkg)
+            val s = VScreenDownscale.afterLaunch(d, pkg, again = restart || depth > 0)
             val late = restart && VScreenDownscale.consumeLateScaled(pkg)
-            if (!hold && depth == 0 && needRefit == null && ((gs != null && gs > 1.02) || crop?.cropped == true || late)) needUnscale = gs ?: 1.0
-            if (depth > 0 && ((gs != null && gs > 1.02) || crop?.cropped == true))
-                facts.notes += run { val x = gs?.let { "%.2f".format(it) } ?: "?"; tr(S.vscreen_open_commands_after_the_fix_is_still, pkg, x) } + Vendor.current.downscaleHint()
+            if (!hold && depth == 0 && needRefit == null && (s.scaled || late)) needUnscale = s.scale ?: 1.0
+            if (depth > 0 && s.scaled)
+                facts.notes += run { val x = s.scale?.let { "%.2f".format(it) } ?: "?"; tr(S.vscreen_open_commands_after_the_fix_is_still, pkg, x) } + Vendor.current.downscaleHint()
         }
     }
     needRefit?.let { land ->
@@ -133,6 +132,42 @@ internal fun VScreenOffloadHandler.doLaunch(sid: String, pkg: String, orient: Bo
     }
     if (landed == pkg && depth == 0) runCatching { VScreenDownscale.watchAfterLaunch(BackgroundOperation.acquire(sid, create = false), pkg) }
     return facts
+}
+
+/**
+ * Open [pkg] for a session that watches the screen as it goes: like a finger on an icon, done as soon as the system has the
+ * order, while [doLaunch] answers an agent, who sees nothing between two commands. [strayed]: the
+ * app came up on the user's screen instead (from another thread). False: the screen has to be fitted to the app first, which is [doLaunch]'s work.
+ */
+internal fun VScreenOffloadHandler.openNow(sid: String, pkg: String, strayed: () -> Unit): Boolean {
+    val d = BackgroundOperation.currentDisplay() ?: return false
+    val declared = VScreenShell.appOrientation(context, pkg, null)
+    if (!BackgroundOperation.hasParkedApps(sid)) {
+        val want = declared ?: VScreenMap.profile(pkg)["orientation"]?.let { it == "landscape" } ?: VScreenShell.naturalLandscape(context)
+        if (BackgroundOperation.nativeLandscape(d) != want || synchronized(wmFitted) { wmFitted[d.displayId] ?: pkg } != pkg) return false
+        // Games are what vendors scale, and what turns the screen after it started.
+        if (VScreenShell.isGame(context, pkg)) return false
+    }
+    VScreenKnowledge.startJourney(sid, pkg)
+    VScreenKnowledge.touch(sid, pkg)
+    val theirs = VScreenShell.topPackage(0) == pkg
+    BackgroundOperation.agentAction(sid, null, isRead = false, describe = tr(S.vscreen_open_commands_start, pkg), freshPage = true) {
+        val r = VScreenShell.open(it.displayId, pkg)
+        if (!r.ok) throw ActionError(r.code, r.message)
+        com.kilon.agentvscreen.core.InputReach.forgetScreenOk(it.displayId)
+        VScreenPerception.ensure(it)
+        VScreenPerception.noteLaunch(it.displayId)
+    }
+    Thread({
+        com.kilon.agentvscreen.host.quiet("opened") {
+            if (!VScreenShell.landed(d.displayId, pkg)) { if (!theirs && VScreenShell.topPackage(0) == pkg) strayed() }
+            else if (!d.released) {
+                if (declared == null) VScreenMap.setProfile(pkg, mapOf("orientation" to if (BackgroundOperation.nativeLandscape(d) != (d.rotation % 2 == 1)) "landscape" else "portrait"))
+                VScreenDownscale.watchAfterLaunch(d, pkg)
+            }
+        }
+    }, "vscreen-opened").apply { isDaemon = true }.start()
+    return true
 }
 
 /**

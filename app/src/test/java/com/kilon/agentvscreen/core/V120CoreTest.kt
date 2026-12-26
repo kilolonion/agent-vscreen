@@ -87,6 +87,14 @@ class V120CoreTest {
         assertEquals(4, VScreenShell.keyCode("back")); assertEquals(66, VScreenShell.keyCode("ENTER")); assertEquals(61, VScreenShell.keyCode("61"))
     }
 
+    /** The system takes these before any app does, whichever display they are sent to. */
+    @Test fun keysThatActOnThePhoneItselfDoNotExist() {
+        val phone = mapOf("take a call" to "05", "end it" to "06", "volume" to "24", "browser" to "64", "headset hook" to "79", "notifications" to "83", "play" to "85",
+            "microphone off" to "91", "screenshot" to "120", "mute" to "164", "calendar" to "208", "sleep" to "276", "panel" to "281")
+        for ((what, code) in phone) { assertNull(what, VScreenShell.keyCode(code)); assertTrue(what, runCatching { VScreenShell.combo("ctrl+$code") }.isFailure) }
+        for (code in listOf(19, 23, 66, 96, 112, 123, 142, 160, 168, 279)) assertEquals(code, VScreenShell.keyCode("$code"))
+    }
+
     @Test fun phaseIsDerivedAndTheGateIsOneTable() {
         fun ph(connected: Boolean = true, screen: Boolean = true, owner: String? = "a", takeover: String? = null, stopped: Boolean = false, idle: Boolean = false, parked: Boolean = false, sid: String? = "a") =
             ScreenPhase.of(connected, screen, owner, takeover, stopped, idle, parked, sid)

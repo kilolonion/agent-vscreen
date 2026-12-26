@@ -98,6 +98,16 @@ object VScreenRecorder {
         return existing(d.displayId)?.let { t -> synchronized(t) { t.frames.lastOrNull() } }
     }
 
+    /**
+     * Whether the picture is not for an agent now: the user has the screen, or an app they closed to background operation
+     * is in front. A look is refused then; what was kept or read meanwhile could be looked back at afterwards.
+     */
+    internal fun withheld(displayId: Int): Boolean {
+        if (BackgroundOperation.state.value.takeoverSessionId != null) return true
+        if (VScreenStore.rules.value.none { it.value == VScreenStore.Rule.BLOCK }) return false
+        return Guard.check(Guard.Act.READ, VScreenShell.topPackage(displayId)) is Guard.Verdict.Deny
+    }
+
     private fun offerInternal(d: VScreenDisplay, frame: Bitmap, version: Long, pkg: String?, respectGap: Boolean) {
         runCatching {
             if (d.isAllZeroVersion(version) || d.latestAllZero) return
@@ -109,7 +119,7 @@ object VScreenRecorder {
             val skip = synchronized(t) {
                 t.closed || (version == t.lastVersion && t.frames.isNotEmpty()) || (respectGap && t.lastMonoAt?.let { tick - it < gap } == true)
             }
-            if (skip) return
+            if (skip || withheld(d.displayId)) return
             t.on = on
             val k = MAX_SIDE.toDouble() / maxOf(frame.width, frame.height)
             val small = if (k >= 1.0) frame else Bitmap.createScaledBitmap(frame, maxOf(1, (frame.width * k).roundToInt()), maxOf(1, (frame.height * k).roundToInt()), true)

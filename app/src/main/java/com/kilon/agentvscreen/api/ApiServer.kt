@@ -1127,12 +1127,19 @@ class ApiServer(private val ctx: Context) {
         return Auth(t, false, null)
     }
 
-    /** The session a caller means: tokens other than the main one have their own session names (they cannot take each other's screen). */
+    /**
+     * The session a caller means: tokens other than the main one have their own session names (they cannot take each
+     * other's screen), and the main one cannot name theirs.
+     */
     fun sessionOf(r: Req, json: JSONObject? = null): String {
         val raw = (json?.optString("session")?.takeIf { it.isNotBlank() } ?: r.headers["x-vscreen-session"] ?: r.q("session"))
             ?.trim()?.take(64)?.replace(Regex("[^A-Za-z0-9_.:-]"), "_")?.takeIf { it.isNotEmpty() } ?: VScreenOffloadHandler.DEFAULT_SESSION
         val t = r.auth?.token
-        return if (t == null || t.id == Tokens.MAIN) raw else "${t.id}.$raw"
+        return when {
+            t != null && t.id != Tokens.MAIN -> "${t.id}.$raw"
+            Agents.ofSession(raw) != Tokens.MAIN -> raw.replaceFirst('.', '_')
+            else -> raw
+        }
     }
 
     // ── running a command ────────────────────────────────────────────────
@@ -1244,7 +1251,8 @@ class ApiServer(private val ctx: Context) {
         if (com.kilon.agentvscreen.host.ThermalGuard.locked) return NativeOffloadResult(1, tr(S.api_server_thermal_stop) + com.kilon.agentvscreen.host.ThermalGuard.reason(), "THERMAL_STOP", data = com.kilon.agentvscreen.host.ThermalGuard.thermalErrorData()) to false
         val deferred = r.deferredCaller
         val t = if (deferred != null) deferred.liveToken() ?: return NativeOffloadResult(1, "BAD_TOKEN", "BAD_TOKEN") to false
-            else Tokens.byId(auth.token.id) ?: auth.token
+            // Revoked while a batch was running: the rest of it is nobody's.
+            else Tokens.byId(auth.token.id)?.takeIf { it.key == auth.token.key } ?: return NativeOffloadResult(1, "BAD_TOKEN", "BAD_TOKEN") to false
         // A batch is admitted as ordinary. Decide on actual argv/session before invoking a possibly blocking tool.
         if (HttpAdmission.command(argv) == HttpAdmission.Lane.WAIT && !r.allowWait(session))
             return NativeOffloadResult(1, "Request capacity reached; retry shortly.", "SERVER_BUSY") to false

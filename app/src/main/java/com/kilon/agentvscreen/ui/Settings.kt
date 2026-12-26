@@ -313,6 +313,16 @@ fun SettingsTab(bottom: Dp) {
             )
         }
 
+        Group(tr(S.settings_experimental)) {
+            val live by com.kilon.agentvscreen.live.LivePrefs.enabled.collectAsState()
+            SwitchPreference(
+                checked = live,
+                onCheckedChange = { com.kilon.agentvscreen.live.LivePrefs.setEnabled(ctx, it) },
+                title = remember { com.kilon.agentvscreen.live.LivePrefs.provider(ctx).title },
+                startAction = { SettingsIconBadge(LiveIcon) },
+            )
+        }
+
         Group(tr(S.settings_updates)) {
             val newer by Updates.newer.collectAsState()
             val checking by Updates.checking.collectAsState()

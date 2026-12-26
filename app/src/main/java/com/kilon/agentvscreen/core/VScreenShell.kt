@@ -87,7 +87,7 @@ internal object VScreenShell {
                 // (the app keeps running, the user's copy on the main screen is
                 // untouched), then start a fresh task below.
                 val removed = VScreenRemoteDisplay.removeTask(taskId, displayId)
-                prefix = if (removed.getOrNull() == true) { Thread.sleep(250); tr(S.vscreen_shell_closed_the_old_page_stack) }
+                prefix = if (removed.getOrNull() == true) { soon(250) { taskIdOn(displayId, targetPkg) == null }; tr(S.vscreen_shell_closed_the_old_page_stack) }
                 else tr(S.vscreen_shell_could_not_close_the_old) + (removed.exceptionOrNull()?.message ?: tr(S.vscreen_shell_refused_by_the_system)) + tr(S.vscreen_shell_opening_a_new_task)
             }
         }
@@ -119,12 +119,15 @@ internal object VScreenShell {
         // Verify where it actually landed: on an untrusted display the system
         // quietly redirects the launch to the main screen and still says OK.
         var top: String? = null
-        for (i in 0 until 6) {
-            Thread.sleep(300)
-            val tasks = taskSource(displayId) ?: return fail("NOT_CONNECTED", tr(S.vscreen_tasks_unreadable))
-            top = frontActivity(tasks)?.substringBefore('/')
-            if (top == targetPkg) return ok((if (intent != null) tr(S.vscreen_shell_opened_directly_on_screen, prefix, displayId, what) else tr(S.vscreen_shell_started_home_page_on_screen, prefix, displayId, component)) + separate)
+        var blind = false
+        val there = soon(LANDED_MS) {
+            val tasks = taskSource(displayId)
+            blind = tasks == null
+            top = tasks?.let(::frontActivity)?.substringBefore('/')
+            blind || top == targetPkg
         }
+        if (blind) return fail("NOT_CONNECTED", tr(S.vscreen_tasks_unreadable))
+        if (there) return ok((if (intent != null) tr(S.vscreen_shell_opened_directly_on_screen, prefix, displayId, what) else tr(S.vscreen_shell_started_home_page_on_screen, prefix, displayId, component)) + separate)
         // Not when it was already there before this launch: then it says nothing about where this start went.
         val onMain = !userHasIt && topPackage(0) == targetPkg
         return if (onMain) {
@@ -137,7 +140,56 @@ internal object VScreenShell {
         }
     }
 
+    /** By when an app that was started is in front. */
+    private const val LANDED_MS = 1_800L
+    private const val GLANCE_MS = 40L
+
+    /** Whether [done] holds within [ms]: asked at once, then again and again. */
+    private inline fun soon(ms: Long, done: () -> Boolean): Boolean {
+        val w = Clock.Wait(ms)
+        while (true) {
+            if (done()) return true
+            val left = w.remainingMs(GLANCE_MS)
+            if (left == 0L) return false
+            Thread.sleep(left)
+        }
+    }
+
+    /**
+     * Open [pkg] as a phone's launcher does: an app that is still on the screen comes back with its page, another one is
+     * started. Returns as soon as the system has the order; for someone who watches the screen and need not be told when
+     * the app is there. Whether it came up here is [landed]'s question.
+     */
+    fun open(displayId: Int, pkg: String, activity: String? = null): Outcome {
+        Control.admitInput()
+        if (!PackageNames.isValid(pkg)) return fail("INVALID_ARGS", tr(S.vscreen_open_commands_invalid_package_name, pkg))
+        val tasks = taskSource(displayId) ?: return fail("NOT_CONNECTED", tr(S.vscreen_tasks_unreadable))
+        val full = activity?.let { android.content.ComponentName(pkg, it).flattenToShortString() }
+        tasks.firstOrNull { it.pkg == pkg && (full == null || full == it.rootTop || full == it.component) }?.let { t ->
+            if (front(tasks) === t || taskFocus(t.taskId, displayId).getOrNull() == true) return ok(pkg)
+        }
+        val component = full ?: resolveLauncher(pkg) ?: return fail("APP_NOT_FOUND", tr(S.vscreen_shell_no_launch_entry_for_not, pkg))
+        val r = run(arrayOf("am", "start", "--display", displayId.toString(), "--windowingMode", "1", "-f", "0x18000000", "-n", component), 15_000L)
+        val out = r.combined.trim()
+        return if (r.exitCode == 0 && !out.contains("Error")) ok(pkg)
+            else fail("LAUNCH_FAILED", tr(S.vscreen_shell_starting_on_screen_failed, displayId, component) + out.ifBlank { "exit=${r.exitCode}" })
+    }
+
+    /** After [open]: whether [pkg] came up on [displayId]. Waits for it a moment. */
+    fun landed(displayId: Int, pkg: String): Boolean = soon(LANDED_MS) { topPackage(displayId) == pkg }
+
+    /** The one launcher entry of [pkg], from the package manager: no process to start for it. Null: several, or another user's app, and the system's command decides. Test seam. */
+    @Volatile internal var ownEntry: (String) -> String? = { pkg ->
+        runCatching {
+            if (android.os.Process.myUid() / 100_000 != 0) null
+            else BackgroundOperation.appContextOrNull()?.packageManager?.queryIntentActivities(
+                android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setPackage(pkg), 0)
+                ?.singleOrNull()?.activityInfo?.let { android.content.ComponentName(it.packageName, it.name).flattenToShortString() }
+        }.getOrNull()
+    }
+
     internal fun resolveLauncher(pkg: String): String? {
+        ownEntry(pkg)?.let { return it }
         val r = run(arrayOf("cmd", "package", "resolve-activity", "--brief",
             "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", pkg), 8_000L)
         if (r.exitCode != 0) return null
@@ -255,6 +307,10 @@ internal object VScreenShell {
             else -> null
         }
     }.getOrNull()
+
+    fun isGame(context: Context, pkg: String): Boolean = runCatching {
+        context.packageManager.getApplicationInfo(pkg, 0).category == android.content.pm.ApplicationInfo.CATEGORY_GAME
+    }.getOrDefault(false)
 
     /** Id of [pkg]'s task on [displayId] (the background screen's own copy), or null. */
     fun taskIdOn(displayId: Int, pkg: String): Int? =
@@ -436,7 +492,7 @@ internal object VScreenShell {
         KEYS[k] ?: when {
             k.length == 1 && k[0] in 'a'..'z' -> 29 + (k[0] - 'a')
             Regex("f([1-9]|1[0-2])").matches(k) -> 130 + k.drop(1).toInt()
-            else -> k.toIntOrNull()?.let { n -> if (k.length == 1) 7 + n else n.takeIf { c -> c in 1..400 && c !in FORBIDDEN_KEYS } }
+            else -> k.toIntOrNull()?.let { n -> if (k.length == 1) 7 + n else n.takeIf { c -> APP_KEYS.any { c in it } } }
         }
     }
 
@@ -532,6 +588,12 @@ internal object VScreenShell {
         "up" to 19, "down" to 20, "left" to 21, "right" to 22, "page_up" to 92, "page_down" to 93,
         "paste" to 279, "copy" to 278, "cut" to 277,
     )
-    /** HOME 3, POWER 26, APP_SWITCH 187, SLEEP 223, WAKEUP 224, ASSIST 219, VOICE_ASSIST 231, ALL_APPS 284. */
-    val FORBIDDEN_KEYS: Set<Int> = setOf(3, 26, 187, 223, 224, 219, 231, 284)
+    /**
+     * The key codes a number may name: those the app in front gets. The system keeps the others for itself, whichever
+     * display they are sent to: home, power, volume, media, the microphone, taking and ending calls, screenshots, and the
+     * keys that open an app on the MAIN screen.
+     */
+    private val APP_KEYS = listOf(
+        4..4, 7..23, 29..63, 66..78, 81..82, 84..84, 92..112, 122..125, 131..163, 168..169, 188..203, 259..263, 268..271, 277..279, 285..285,
+    )
 }

@@ -1469,11 +1469,15 @@ internal fun VScreenOffloadHandler.fourBlocks(
     actLoud: ActLoudCtx? = null,
     segmentStartMonoAt: Long = Clock.monoMs(),
 ): NativeOffloadResult {
+    // The user's "blocked" apps are never read or shown, whichever way the command got there: an app may open another.
+    runCatching { VScreenShell.topPackage(d.displayId) }.getOrNull()
+        ?.takeIf { com.kilon.agentvscreen.core.Guard.check(com.kilon.agentvscreen.core.Guard.Act.READ, it) is com.kilon.agentvscreen.core.Guard.Verdict.Deny }
+        ?.let { return blockedBlocks(lines, notes, it) }
     // Whoever is handed 【现在】 has seen the current page: that is the re-read a takeover or restart asks for.
     BackgroundOperation.acknowledgeReread(sid)
     val now0 = System.currentTimeMillis()
     val turn = com.kilon.agentvscreen.api.Turns.turnOf(sid) + 1
-    val last = actLoud?.prevReturnAt ?: synchronized(VScreenOffloadHandler.lastReturn) { VScreenOffloadHandler.lastReturn[sid] }
+    val last = actLoud?.prevReturnAt ?: synchronized(VScreenOffloadHandler.lastReturn) { VScreenOffloadHandler.lastReturn[memoryOf(sid)] }
     val from = actLoud?.replayWindow?.get(0)
         ?: if (last != null && now0 - last <= VScreenRecorder.KEEP_MS && last <= segmentStart) last else segmentStart
     val received = Call.current()?.receivedAt ?: segmentStart
@@ -1485,8 +1489,8 @@ internal fun VScreenOffloadHandler.fourBlocks(
     fun recordReturned(frame: Bitmap?, version: Long, pkg: String?, quiet: Boolean?, windowFrom: Long): Long {
         if (frame != null && !frame.isRecycled) VScreenRecorder.offerFresh(d, frame, version, pkg)
         val returnedAt = System.currentTimeMillis()
-        synchronized(VScreenOffloadHandler.lastReturn) { VScreenOffloadHandler.lastReturn[sid] = returnedAt }
-        synchronized(lastWindows) { lastWindows[sid] = longArrayOf(windowFrom, returnedAt) }
+        synchronized(VScreenOffloadHandler.lastReturn) { VScreenOffloadHandler.lastReturn[memoryOf(sid)] = returnedAt }
+        synchronized(lastWindows) { lastWindows[memoryOf(sid)] = longArrayOf(windowFrom, returnedAt) }
         if (quiet != null) Loud.recordActReply(sid, quiet, windowFrom, returnedAt)
         return returnedAt
     }
@@ -1615,7 +1619,7 @@ internal fun VScreenOffloadHandler.fourBlocks(
     val now = System.currentTimeMillis()
     if (toastLines.isEmpty()) toastLines = collectSystemToasts(now)
     val els = numbered(sid, d, snap.els, snap.activity)
-    synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[sid] = ElSet(d.generation, now, els, snap.activity, snapAt) }
+    synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[memoryOf(sid)] = ElSet(d.generation, now, els, snap.activity, snapAt) }
     val (card, _) = PageBook.match(sid, snap.activity, els, turn)
 
     // 2.0.0-beta8 (C2): execute & verify --hold synchronously BEFORE sending the reply so we never
@@ -1903,7 +1907,7 @@ internal fun pageChangedSince(d: VScreenDisplay, set: ElSet, activity: String?):
 
 internal fun numbered(sid: String, d: VScreenDisplay, els: List<El>, activity: String? = null): List<El> {
     val key = "$sid@${d.generation}"
-    val prevSet = synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[sid] }?.takeIf { it.generation == d.generation }
+    val prevSet = synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[memoryOf(sid)] }?.takeIf { it.generation == d.generation }
     val book = synchronized(Numbers) { Numbers.of(key) }
     if (els.isEmpty()) return els
     val newPage = prevSet == null || pageChangedSince(d, prevSet, activity) || !samePage(prevSet.list, els)

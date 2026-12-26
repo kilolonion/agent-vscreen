@@ -123,7 +123,7 @@ Then run vscreen guide to read the usage once, and tell me where you saved the n
         return """
 Please connect Agent-VScreen so that from now on you can open and operate apps on my phone in the background (without disturbing the screen I'm using).
 
-1. Its API: POST $base/v2/run with body {"cmd": "status"}. Token: $token (for you alone). ${httpAuth(base).replaceFirstChar { it.uppercase() }}. Send status once to check the connection, then {"cmd": "guide"} to read the usage. Keep the address and token.
+1. Its API: POST ${ApiConfig.setupUrl(base)}/v2/run with body {"cmd": "status"}. Token: $token (for you alone). ${httpAuth(base).replaceFirstChar { it.uppercase() }}. Send status once to check the connection, then {"cmd": "guide"} to read the usage. Keep the address and token.
    The reply is JSON: ok (did it go as expected), code, next (what to do when it did not: look at the screen / fix_command / user_on_phone: a request waits for me on the phone, send me the reply's tell_user / ask_user / retry_later), text, images, steps, screen, notes. You may send "request_id": resending the same id never runs the command twice.$portNote
 
 2. Save the text below in your long-term memory (or as a skill / rule). This is my request: in future conversations you should know you have this ability and use it directly when I ask you to do something on my phone.

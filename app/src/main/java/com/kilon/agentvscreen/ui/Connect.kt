@@ -466,7 +466,7 @@ fun NewAgentPage() {
                 endActions = { Value(if (remoteReady) tr(S.connect_ready) else tr(S.connect_off), if (remoteReady) Palette.takeover else Palette.stopped) },
                 onClick = { nav.go(Route.Remote) })
             SelectRow(
-                title = tr(S.connect_cloud_public_mcp_experimental),
+                title = tr(S.connect_cloud_public_mcp),
                 icon = Icons.Outlined.Public,
                 summary = tr(S.connect_a_cloud_client_s_level),
                 selected = where == 2,

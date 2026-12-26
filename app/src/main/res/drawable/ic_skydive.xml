@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Skydive mark (a six-lobed cloud around a pointer) redrawn in one colour, to sit with the filled icons of the bottom bar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF000000" android:fillType="evenOdd"
+        android:pathData="M14.09,3.61A4.97,4.97 0 0 1 20.31,9.62A4.97,4.97 0 0 1 18.22,18A4.97,4.97 0 0 1 9.91,20.39A4.97,4.97 0 0 1 3.69,14.38A4.97,4.97 0 0 1 5.78,6A4.97,4.97 0 0 1 14.09,3.61ZM8.25,10.3A1.7,1.7 0 0 1 10.47,8.26L15.59,10.1A1.7,1.7 0 0 1 15.72,13.38L14.47,13.77A0.98,0.98 0 0 0 13.69,14.56L13.29,16A1.7,1.7 0 0 1 10.02,15.93Z" />
+</vector>

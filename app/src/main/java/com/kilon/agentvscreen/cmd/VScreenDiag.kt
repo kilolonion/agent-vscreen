@@ -30,9 +30,11 @@ import java.util.Locale
 /**
  * 1.2 `diag`: one text a user or an agent can hand to the developer. Versions, device, connection state, the last
  * commands (codes and timings only: the audit log already redacts typed text), exceptions that were swallowed, and the
- * end of the app log. No screenshots, no typed text, no tokens.
+ * end of the app log. No screenshots, no typed text, no tokens; addresses, host names and mail addresses are masked as in
+ * the app's own feedback, because this text ends up in public issues.
  */
-internal fun VScreenOffloadHandler.diagCmd(@Suppress("UNUSED_PARAMETER") sid: String?): NativeOffloadResult = NativeOffloadResult(0, diagText(context, DiagRequest(rerunOcr = true)) + "\n", "OK")
+internal fun VScreenOffloadHandler.diagCmd(@Suppress("UNUSED_PARAMETER") sid: String?): NativeOffloadResult = NativeOffloadResult(0,
+    com.kilon.agentvscreen.host.Feedback.redact(diagText(context, DiagRequest(rerunOcr = true)), com.kilon.agentvscreen.host.Feedback.userHosts()) + "\n", "OK")
 
 internal fun diagText(context: android.content.Context, request: DiagRequest = DiagRequest()): String = diagReport(context, request).full
 
@@ -118,6 +120,10 @@ internal fun diagReport(context: android.content.Context, request: DiagRequest =
                 "native_allocated_kib=${android.os.Debug.getNativeHeapAllocatedSize() / 1024}")
         }
         out += DiagSection("load", "load", load, topics = loadTopics)
+    }
+
+    com.kilon.agentvscreen.live.Live.facts().takeIf { it.isNotEmpty() && request.includes(setOf(FeedbackTopic.ACTION, FeedbackTopic.CONNECT, FeedbackTopic.OTHER)) }?.let {
+        out += DiagSection("live", "live", LogDigest.scrub(it.joinToString("\n")), topics = setOf(FeedbackTopic.ACTION, FeedbackTopic.CONNECT, FeedbackTopic.OTHER))
     }
 
     // 2.0.0 (issue #48): which display flags the screen got, which were refused and why, and whether it stays awake alone.

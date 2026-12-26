@@ -173,7 +173,7 @@ internal object VScreenRules {
             worker.start()
         }
         RuleService.refresh(ctx)
-        AppLogger.info(TAG, "keep ${l.spec.agentId}/${l.spec.name} started: ${l.spec.describe()}")
+        AppLogger.info(TAG, "keep ${l.spec.agentId}/${l.spec.name} started")
     }
 
     // ── 1.2: kept watches survive the app being restarted ───────────────────────────────────────────────────────
@@ -287,7 +287,7 @@ internal object VScreenRules {
             if (save) persist()
         }
         appContext?.let { RuleService.refresh(it) }
-        AppLogger.info(TAG, "keep ${l.spec.agentId}/${l.spec.name} ended: $reason")
+        AppLogger.info(TAG, "keep ${l.spec.agentId}/${l.spec.name} ended" + if (l.fired > 0) " (seen)" else ": $reason")
     }
 
     private fun loop(ctx: Context, l: Live, host: Host) {
@@ -351,7 +351,6 @@ internal object VScreenRules {
         }
         l.lastFire = parts.joinToString(tr(S.agent_guide_sep))
         BackgroundOperation.backgroundDone(s.sid)
-        AppLogger.info(TAG, "keep ${s.name} fired: ${l.lastFire}")
         stopInner(l, l.lastFire?.take(160) ?: tr(S.vscreen_rules_seen, hit))
     }
 

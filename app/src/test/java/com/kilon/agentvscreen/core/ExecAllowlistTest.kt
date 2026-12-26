@@ -117,6 +117,10 @@ class ExecAllowlistTest {
         ok("am", "set-standby-bucket", ownPkg, "active")
         ok("am", "display", "move-stack", "42", "2")
         ok("am", "start", "-W", "--display", "2", "--windowingMode", "1", "-f", "0x18000000", "-n", "com.example.app/.MainActivity")
+        // Our own pages stay off the background screen, but for the app list made for it.
+        ok("am", "start", "--display", "2", "-n", "$ownPkg/com.kilon.agentvscreen.ui.LiveHomeActivity")
+        deny("am", "start", "--display", "2", "-n", "$ownPkg/com.kilon.agentvscreen.ui.StrongConfirmActivity")
+        deny("am", "start", "--display", "2", "-n", "$ownPkg/.ui.MainActivity")
         ok(
             "/system/bin/app_process", "/system/bin", "com.kilon.agentvscreen.core.VScreenShellMain", "ime-hide", "2",
             env = arrayOf("CLASSPATH=$ownApk"),

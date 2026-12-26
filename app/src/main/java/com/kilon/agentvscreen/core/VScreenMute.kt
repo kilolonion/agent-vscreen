@@ -200,17 +200,26 @@ object VScreenMute {
     /** Apps that keep their sound on the background screen too. */
     fun plays(): Set<String> = set(K_PLAYS)
 
-    private fun uidOf(pkg: String): Int? = runCatching {
+    private fun uidOf(pkg: String, user: Int): Int? = runCatching {
         if (!PackageNames.isValid(pkg)) return null
-        VScreenShell.run(arrayOf("cmd", "package", "list", "packages", "-U", pkg), 4_000L).combined.lines()
+        VScreenShell.run(arrayOf("cmd", "package", "list", "packages", "--user", "$user", "-U", pkg), 4_000L).combined.lines()
             .firstOrNull { it.trim().startsWith("package:$pkg ") }?.let { Regex("uid:(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull() }
     }.getOrNull()
 
     /**
      * What changing one app's sound did: ok, the modes read after, and why not when refused. [stillHeard] (#132): muted,
-     * but a player it already had is still heard (read from the audio service, not assumed).
+     * but a player it already had is still heard (read from the audio service, not assumed). [said]: the system's own words.
      */
-    data class Change(val ok: Boolean, val modes: PlayAudio.Modes?, val why: String? = null, val stillHeard: Boolean = false)
+    data class Change(val ok: Boolean, val modes: PlayAudio.Modes?, val why: String? = null, val stillHeard: Boolean = false, val said: String = "")
+
+    /** Every user that has [pkg], with the uid of its copy: clones are apps of their own (#154). The first user always, even unread. */
+    private fun copies(pkg: String): List<Pair<Int, Int?>> =
+        PlayAudio.parseUsers(runCatching { VScreenShell.run(arrayOf("pm", "list", "users"), 4_000L).combined }.getOrDefault(""))
+            .map { it to uidOf(pkg, it) }.filter { (user, uid) -> user == 0 || uid != null }
+
+    /** [change] for every copy. The first user's is what counts: when it fails the clones stay as they are, and a clone that fails undoes nothing. */
+    private fun everywhere(copies: List<Pair<Int, Int?>>, change: (Int, Int?) -> Change): Change =
+        copies.first().let { (user, uid) -> change(user, uid) }.also { if (it.ok) copies.drop(1).forEach { (user, uid) -> change(user, uid) } }
 
     private fun applyArgvs(setArgvs: List<List<String>>, readArgv: List<String>, want: (PlayAudio.Modes) -> Boolean): Change {
         val sb = StringBuilder()
@@ -222,21 +231,22 @@ object VScreenMute {
         sb.append(read.combined)
         val m = PlayAudio.parse(read.combined)
         val combined = sb.toString()
-        return Change(want(m), m, if (PlayAudio.denied(combined)) "denied" else null)
+        return Change(want(m), m, if (PlayAudio.denied(combined)) "denied" else null, said = combined.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" | ").take(300))
     }
 
     /** Mute [pkg] everywhere (package and its own UID record), kept until [unmute]. */
     fun mute(pkg: String): Change {
         if (!PackageNames.isValid(pkg)) return Change(false, null, "invalid-package")
-        val uid = uidOf(pkg)?.takeIf { it >= 10_000 }
-        val c = applyArgvs(PlayAudio.silenceArgvs(0, pkg, uid), PlayAudio.readArgv(0, pkg)) { PlayAudio.silent(it) }
+        val copies = copies(pkg).map { (user, uid) -> user to uid?.takeIf { it % 100_000 >= 10_000 } }
+        val c = everywhere(copies) { user, uid -> applyArgvs(PlayAudio.silenceArgvs(user, pkg, uid), PlayAudio.readArgv(user, pkg)) { PlayAudio.took(it) } }
         if (!c.ok) return c
         put(K_MANUAL, manual() + pkg); put(K_PLAYS, plays() - pkg)
         // #132: the op is set; whether the system reached what is playing is read back from the players.
-        val heard = uid != null && runCatching {
+        val heard = runCatching {
             Thread.sleep(300)
-            PlayAudio.audible(VScreenShell.run(arrayOf("dumpsys", "audio"), 6_000L).combined, uid)
-        }.getOrNull() == true
+            val dump = VScreenShell.run(arrayOf("dumpsys", "audio"), 6_000L).combined
+            copies.any { (_, uid) -> uid != null && PlayAudio.audible(dump, uid) == true }
+        }.getOrDefault(false)
         return c.copy(stillHeard = heard)
     }
 
@@ -244,7 +254,7 @@ object VScreenMute {
     fun unmute(pkg: String): Change {
         if (!PackageNames.isValid(pkg)) return Change(false, null, "invalid-package")
         runCatching { if (VScreenRemoteDisplay.isConnected()) VScreenRemoteDisplay.soundGive(pkg) }
-        return applyArgvs(PlayAudio.giveBackArgvs(0, pkg, uidOf(pkg)), PlayAudio.readArgv(0, pkg)) { !PlayAudio.silent(it) }
+        return everywhere(copies(pkg)) { user, uid -> applyArgvs(PlayAudio.giveBackArgvs(user, pkg, uid), PlayAudio.readArgv(user, pkg)) { !PlayAudio.silent(it) } }
             .also { if (it.ok) put(K_MANUAL, manual() - pkg) }
     }
 

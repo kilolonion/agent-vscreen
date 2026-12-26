@@ -141,23 +141,26 @@ object RootBackend {
      * The script `su` runs. Adopts a running service of this build ([RootMain.REQ] makes it send its binder again),
      * otherwise stops an older one and starts this build's, as the shell user when `su 2000` works. The started service
      * is moved out of this app's process group, so killing the app (which kills its whole group) leaves it running.
+     * Its files lie in a folder of the shell's: each is made anew (`rm`, and `set -C` never writes to one that is there),
+     * so that root does not write through a link somebody put in its place.
      */
     internal fun script(pkg: String, version: Int, apk: String, user: Int): String {
         val p = RootMain.PID.removeSuffix(".pid")
         val name = RootMain.NICE_NAME
         val main = RootMain::class.java.name
         return """
+            set -C
             P=$p
             V=$version
             A='$apk'
             if [ -f ${'$'}P.pid ]; then
               read OP OV OU < ${'$'}P.pid
               if [ -n "${'$'}OP" ] && grep -q "$name" /proc/${'$'}OP/cmdline 2>/dev/null; then
-                if [ "${'$'}OV" = "${'$'}V" ]; then echo x > ${'$'}P.req; echo "AVS reused ${'$'}OP ${'$'}OU"; exit 0; fi
+                if [ "${'$'}OV" = "${'$'}V" ]; then rm -f ${'$'}P.req; echo x > ${'$'}P.req; echo "AVS reused ${'$'}OP ${'$'}OU"; exit 0; fi
                 kill ${'$'}OP 2>/dev/null; sleep 0.3
               fi
             fi
-            rm -f ${'$'}P.pid ${'$'}P.req
+            rm -f ${'$'}P.pid ${'$'}P.req ${'$'}P.log
             C="CLASSPATH=${'$'}A exec /system/bin/app_process /system/bin --nice-name=$name $main $pkg ${'$'}V ${'$'}A $user"
             if [ "${'$'}(su 2000 -c 'id -u' </dev/null 2>/dev/null)" = 2000 ]; then
               nohup su 2000 -c "${'$'}C" </dev/null >${'$'}P.log 2>&1 &
@@ -168,7 +171,7 @@ object RootBackend {
             while [ ${'$'}i -lt 50 ] && [ ! -s ${'$'}P.pid ]; do sleep 0.2; i=${'$'}((i+1)); done
             if [ -s ${'$'}P.pid ]; then
               read NP NV NU < ${'$'}P.pid
-              for g in /sys/fs/cgroup/cgroup.procs /acct/cgroup.procs; do [ -w ${'$'}g ] && echo ${'$'}NP > ${'$'}g 2>/dev/null; done
+              for g in /sys/fs/cgroup/cgroup.procs /acct/cgroup.procs; do [ -w ${'$'}g ] && echo ${'$'}NP >| ${'$'}g 2>/dev/null; done
               echo "AVS started ${'$'}NP ${'$'}NU"
             else
               echo "AVS failed"; tail -n 20 ${'$'}P.log 2>/dev/null

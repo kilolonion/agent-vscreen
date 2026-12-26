@@ -434,7 +434,6 @@ connect_changed_3	ui	已改：{0}	Changed: {0}	変更：{0}	Cambiado: {0}
 connect_check_that_the_address_and	ui	请确认地址和端口跟你在 Tailscale App 里填的“登录服务器”完全一样，并且这台手机现在能打开它（浏览器打开 {0}/key?v=1 应该能看到一串字）。	Check that the address and port are exactly your login server in the Tailscale app, and that this phone can open it now ({0}/key?v=1 should show some text in a browser).	アドレスとポートが Tailscale アプリのログインサーバーと完全に一致しているか、この端末から今開けるか（ブラウザで{0}/key?v=1に何か文字が表示されるはず）を確認してください。	Comprueba que la dirección y el puerto coincidan exactamente con el servidor de inicio de sesión de la aplicación Tailscale, y que este teléfono pueda abrirlo ahora (en un navegador, {0}/key?v=1 debería mostrar algo de texto).
 connect_check_the_pairing_code_and	ui	核对配对码并批准	Check the pairing code and approve	ペアリングコードを確認して承認	Comprobar el código de vinculación y aprobar
 connect_cloud_public_mcp	ui	云端（公网 MCP）	Cloud (Public MCP)	クラウド（公開 MCP）	En la nube (MCP público)
-connect_cloud_public_mcp_experimental	ui	云端（公网 MCP · 实验性）	Cloud (Public MCP · Experimental)	クラウド（公開 MCP · 試験的）	En la nube (MCP público · Experimental)
 connect_computer_or_another_phone_over	ui	电脑或其他手机，通过你的 Tailscale 网络	Computer or another phone over your own Tailscale network	自分の Tailscale ネットワーク経由のパソコンや別の端末	Ordenador u otro teléfono a través de tu red de Tailscale
 connect_confirm	ui	确认接入	Confirm	確認	Confirmar conexión
 connect_connect	ui	接入 {0}（{1}）	Connect {0} ({1})	{0}を接続（{1}）	Conectar {0} ({1})
@@ -899,10 +898,111 @@ kept_share_title	ui	导入与导出	Import and export	インポートとエク�
 kept_share_too_big	ui	文件过大	The file is too large	ファイルが大きすぎます	El archivo es demasiado grande
 kept_share_write_failed	ui	保存失败	Could not save	保存できませんでした	No se pudo guardar
 kit_about_this	ui	说明	About this	これについて	Acerca de esto
+live_account	ui	账号与权限	Account and access	アカウントと権限	Cuenta y permisos
+live_allowance_again	ui	{0} 恢复	resets {0}	{0} にリセット	se renueva {0}
+live_allowance_left	ui	剩余 {0}%	{0}% left	残り {0}%	queda {0} %
+live_asking	ui	等你确认	Needs your OK	確認待ち	Espera tu confirmación
+live_cancel	ui	取消	Cancel	キャンセル	Cancelar
+live_checking	ui	安全检查中	Safety check	安全確認中	Control de seguridad
+live_clear_marks	ui	清除标注	Clear marks	書き込みを消す	Borrar marcas
+live_connecting	ui	正在连接	Connecting	接続中	Conectando
+live_connecting_go_ahead	ui	说吧，正在连接	Go ahead, connecting	話してください（接続中）	Habla, conectando
+live_deaf	ui	麦克风没有声音，可能正被其他应用占用	No sound from the microphone. Another app may be using it	マイクの音が入りません。他のアプリが使用中かもしれません	No llega sonido del micrófono. Puede que lo use otra aplicación
+live_done	ui	完成	Done	完了	Listo
+live_effort	ui	思考	Thinking	思考	Razonamiento
+live_effort_high	ui	高	High	高	Alto
+live_effort_least	ui	极低	Minimal	最小	Mínimo
+live_effort_low	ui	低	Low	低	Bajo
+live_effort_medium	ui	中	Medium	中	Medio
+live_ended	ui	已结束	Ended	終了	Terminado
+live_example_1	ui	打开系统设置，看看还剩多少存储空间	Open Settings and see how much storage is left	設定を開いてストレージの空き容量を確認して	Abre Ajustes y mira cuánto almacenamiento queda
+live_example_2	ui	在地图里找附近评分最高的咖啡馆	Find the best rated café nearby in Maps	地図で近くの評価が一番高いカフェを探して	Busca en Mapas la cafetería cercana mejor valorada
+live_example_3	ui	打开日历，看看明天有什么安排	Open the calendar and see what is on tomorrow	カレンダーを開いて明日の予定を確認して	Abre el calendario y mira qué hay mañana
+live_fault_busy_account	ui	用量已到上限，或已在别处使用	Usage limit reached, or already in use elsewhere	利用上限に達したか、別の場所で使用中です	Límite de uso alcanzado o ya en uso en otro lugar
+live_fault_exit	ui	当前网络出口不受支持	Not available from your current network exit	現在のネットワーク出口からは利用できません	No disponible desde tu salida de red actual
+live_fault_media	ui	连上了，但画面和声音传不过去	Connected, but picture and sound do not get through	接続できましたが、映像と音声が届きません	Conectado, pero la imagen y el sonido no llegan
+live_fault_network	ui	连接不上，请检查网络	Cannot connect. Check your network	接続できません。ネットワークを確認してください	No se puede conectar. Revisa la red
+live_fault_no_access	ui	这个账号还不能使用实时控制	This account cannot use realtime control yet	このアカウントではまだリアルタイム操作を使えません	Esta cuenta aún no puede usar el control en tiempo real
+live_fault_protocol	ui	对方的接口变了，需要更新 Agent-VScreen	The service has changed. Agent-VScreen needs an update	サービスの仕様が変わりました。Agent-VScreen の更新が必要です	El servicio ha cambiado. Hay que actualizar Agent-VScreen
+live_fault_rejected	ui	对方拒绝了连接	The service refused the connection	サービスが接続を拒否しました	El servicio rechazó la conexión
+live_fault_safety	ui	出于安全原因已停止	Stopped for safety reasons	安全上の理由で停止しました	Detenido por motivos de seguridad
+live_fault_screen	ui	后台屏没有打开	The background screen did not open	バックグラウンド画面を開けませんでした	No se abrió la pantalla en segundo plano
+live_fault_sign_in	ui	登录已失效，请重新登录	Your sign-in has expired. Sign in again	ログインの有効期限が切れました。もう一度ログインしてください	La sesión ha caducado. Vuelve a iniciar sesión
+live_fault_video	ui	画面传不出去	The picture could not be sent	画面を送信できませんでした	No se pudo enviar la imagen
 live_frame_loading	ui	正在加载…	Loading…	読み込み中…	Cargando…
 live_frame_no_app_is_running_on	ui	副屏上没有运行的应用（空闲）	No app is running on the background screen	バックグラウンド画面で実行中のアプリはありません	No hay ninguna aplicación en ejecución en la pantalla en segundo plano
 live_frame_no_background_screen_right_now	ui	当前没有副屏画面	No background screen right now	今はバックグラウンド画面がありません	No hay imagen de la pantalla en segundo plano en este momento
 live_frame_the_background_screen_is_blank	ui	副屏暂时没有画面	The background screen is blank right now	バックグラウンド画面は今は空白です	La pantalla en segundo plano no muestra imagen por ahora
+live_go_ahead	ui	说吧	Go ahead	どうぞ	Adelante
+live_help_change_account	ui	换账号	Change account	アカウントを変更	Cambiar de cuenta
+live_help_copy_shell	ui	复制包名	Copy name	パッケージ名をコピー	Copiar nombre
+live_help_end_it_elsewhere	ui	结束其他设备上的会话	End the session on your other device	ほかの端末のセッションを終了する	Termina la sesión en tu otro dispositivo
+live_help_error_code	ui	错误代码	Error code	エラーコード	Código de error
+live_help_let_shell_through	ui	在“分应用代理”里让 Shell（{0}）走代理；Agent-VScreen 保持绕过就好	In per-app proxy, let Shell ({0}) use the proxy. Leave Agent-VScreen bypassed	アプリ別プロキシで Shell（{0}）をプロキシ経由にする。Agent-VScreen は除外のままで大丈夫です	En el proxy por app, deja que Shell ({0}) use el proxy. Agent-VScreen puede seguir excluida
+live_help_open_your_proxy	ui	打开你的代理 App	Open your proxy app	プロキシアプリを開く	Abre tu app de proxy
+live_help_or_another_account	ui	或者换一个账号登录	Or sign in with another account	または別のアカウントでログインする	O inicia sesión con otra cuenta
+live_help_or_wait_for_the_limit	ui	或者等用量恢复	Or wait until your usage limit resets	または利用上限のリセットを待つ	O espera a que se restablezca tu límite de uso
+live_help_pick_a_node	ui	换到 OpenAI 支持地区的节点	Switch to a node in a region OpenAI supports	OpenAI の対応地域のノードに切り替える	Cambia a un nodo en una región que OpenAI admita
+live_help_pick_a_udp_node	ui	还不行就换一个支持 UDP 的节点	If that is not enough, switch to a node that supports UDP	それでもだめなら UDP 対応のノードに切り替える	Si no basta, cambia a un nodo compatible con UDP
+live_help_try_again	ui	重试	Try again	再試行	Reintentar
+live_help_turn_on_udp	ui	在代理 App 里打开 UDP 转发	Turn on UDP forwarding in your proxy app	プロキシアプリで UDP 転送をオンにする	Activa el reenvío UDP en tu app de proxy
+live_help_which_plans	ui	{0} 需要 ChatGPT Pro 或 Business Premium；Pro 在欧洲经济区、英国和瑞士不可用	{0} needs ChatGPT Pro or Business Premium. Pro does not include it in the EEA, the UK and Switzerland	{0} には ChatGPT Pro または Business Premium が必要です。EEA・英国・スイスの Pro では使えません	{0} requiere ChatGPT Pro o Business Premium. Pro no lo incluye en el EEE, Reino Unido ni Suiza
+live_history	ui	会话记录	Sessions	セッション履歴	Sesiones
+live_history_clear	ui	清空全部会话记录？	Clear all sessions?	すべてのセッション履歴を消去しますか？	¿Borrar todas las sesiones?
+live_history_empty	ui	还没有会话	No sessions yet	まだセッションはありません	Aún no hay sesiones
+live_home_type	ui	输入应用名	Type an app name	アプリ名を入力	Escribe el nombre de una aplicación
+live_last	ui	上次	Last time	前回	La última vez
+live_listening	ui	正在听	Listening	聞いています	Escuchando
+live_marks	ui	标注	Marks	書き込み	Marcas
+live_microphone_not_allowed	ui	没有麦克风权限	Microphone access is not allowed	マイクが許可されていません	El micrófono no está permitido
+live_net_check	ui	检查	Check	確認	Comprobar
+live_net_direct	ui	已连通	Reachable	接続できます	Accesible
+live_net_not_reached	ui	不可用	Not available	利用できません	No disponible
+live_net_through_the_vpn	ui	已连通，经 VPN	Reachable, through the VPN	接続できます（VPN 経由）	Accesible, por la VPN
+live_no_browser	ui	没有可用的浏览器	No browser available	使えるブラウザがありません	No hay ningún navegador disponible
+live_no_such_app	ui	没有找到应用“{0}”	No app called “{0}”	「{0}」というアプリはありません	No hay ninguna aplicación llamada «{0}»
+live_no_such_text	ui	屏幕上没有“{0}”	“{0}” is not on the screen	画面に「{0}」がありません	«{0}» no está en la pantalla
+live_once_more	ui	再做一次	Do it again	もう一度	Repetir
+live_options	ui	选项	Options	オプション	Opciones
+live_paste_address	ui	没有自动返回？粘贴浏览器地址	Not returning? Paste the browser address	戻らない場合はブラウザのアドレスを貼り付け	¿No vuelve? Pega la dirección del navegador
+live_pointer	ui	指针	Pointer	ポインター	Puntero
+live_response	ui	响应	Response	応答	Respuesta
+live_returning	ui	重新连接	Reconnecting	再接続中	Reconectando
+live_say_more	ui	继续说	Say more	続けて話す	Di algo más
+live_send	ui	发送	Send	送信	Enviar
+live_sign_in	ui	使用 ChatGPT 登录	Sign in with ChatGPT	ChatGPT でログイン	Iniciar sesión con ChatGPT
+live_sign_in_refused	ui	没有登录成功，请回到 Agent-VScreen 重试	Sign-in did not work. Go back to Agent-VScreen and try again	ログインできませんでした。Agent-VScreen に戻ってやり直してください	No se pudo iniciar sesión. Vuelve a Agent-VScreen e inténtalo de nuevo
+live_sign_in_return	ui	已登录，可以回到 Agent-VScreen	Signed in. You can go back to Agent-VScreen	ログインしました。Agent-VScreen に戻れます	Sesión iniciada. Puedes volver a Agent-VScreen
+live_sign_out	ui	退出登录	Sign out	ログアウト	Cerrar sesión
+live_signed_in	ui	已登录	Signed in	ログイン済み	Sesión iniciada
+live_sketch	ui	省电模式在这里	Battery saver is here	省電力モードはここ	El ahorro de batería está aquí
+live_span_days	ui	{0} 天	{0} days	{0} 日間	{0} días
+live_span_hours	ui	{0} 小时	{0} hours	{0} 時間	{0} horas
+live_span_minutes	ui	{0} 分钟	{0} min	{0} 分間	{0} min
+live_speaking	ui	正在说	Speaking	話しています	Hablando
+live_speed	ui	速度	Speed	速度	Velocidad
+live_speed_cost	ui	仅限 Pro 500，约耗 10 倍额度	Pro 500 only. Uses about 10x the allowance	Pro 500 限定。利用枠を約10倍消費	Solo Pro 500. Consume unas 10 veces más
+live_speed_fast	ui	标准	Standard	標準	Estándar
+live_speed_fastest	ui	极速	Fastest	最速	Máxima
+live_spoken	ui	语音指令	Spoken request	音声での依頼	Petición hablada
+live_start	ui	开始	Start	開始	Empezar
+live_start_in	ui	先打开应用	Open an app first	先にアプリを開く	Abrir antes una aplicación
+live_step_account	ui	ChatGPT 账号	ChatGPT account	ChatGPT アカウント	Cuenta de ChatGPT
+live_step_authorize	ui	去授权	Authorize	許可する	Autorizar
+live_step_background_screen	ui	后台屏	Background screen	バックグラウンド画面	Pantalla en segundo plano
+live_step_network	ui	网络	Network	ネットワーク	Red
+live_step_not_authorized	ui	未授权	Not authorized	未許可	Sin autorizar
+live_strayed	ui	{0} 打开到了你的屏幕上	{0} opened on your own screen	{0} があなたの画面で開きました	{0} se abrió en tu pantalla
+live_talk	ui	说话	Talk	話す	Hablar
+live_thinking	ui	正在想	Thinking	考え中	Pensando
+live_voice_reply	ui	语音回复	Voice	音声返答	Voz
+live_waiting_for_browser	ui	在浏览器里登录	Sign in in the browser	ブラウザでログイン	Inicia sesión en el navegador
+live_what_is_sent	ui	后台屏的画面和你说的话会发送给 OpenAI。{0} 使用未公开的接口，可能失效或影响账号。	The background screen and what you say are sent to OpenAI. {0} uses an unpublished interface: it may stop working or affect your account.	バックグラウンド画面とあなたの発言は OpenAI に送信されます。{0} は非公開のインターフェースを使うため、使えなくなったりアカウントに影響したりすることがあります。	La pantalla en segundo plano y lo que dices se envían a OpenAI. {0} usa una interfaz no publicada: puede dejar de funcionar o afectar a tu cuenta.
+live_what_to_do	ui	想让它做什么？留空就直接说	What should it do? Leave empty to say it	何をしてもらう？空のまま話しかけてもOK	¿Qué debe hacer? Déjalo vacío para decirlo
+live_while_it_works	ui	会话显示	During a session	セッション中の表示	Durante la sesión
+live_window	ui	悬浮窗	Window	ウィンドウ	Ventana
+live_working	ui	正在操作	Working	操作中	Trabajando
+live_your_turn	ui	等你说话	Your turn	あなたの番です	Tu turno
 liveness_app_info_under_battery_choose	ui	应用信息（在“电池”里选“不限制 / 允许后台活动”）	App info (under Battery choose "Unrestricted / allow background activity")	アプリ情報（バッテリーで「制限なし / バックグラウンド動作を許可」を選択）	Información de la aplicación (en "Batería", elige "Sin restricciones / permitir actividad en segundo plano")
 liveness_honor_app_launch	ui	荣耀 应用启动管理	Honor App launch	Honor のアプリ起動管理	Honor: Administración de inicio de aplicaciones
 liveness_huawei_app_launch	ui	华为 应用启动管理	Huawei App launch	Huawei のアプリ起動管理	Huawei: Administración de inicio de aplicaciones
@@ -1577,6 +1677,7 @@ settings_download_apk	ui	下载 APK	Download APK	APK をダウンロード	Desca
 settings_each_agent_uses_its_own	ui	每个 agent 使用独立令牌：各自有权限档位，可单独移除，操作日志按令牌区分来源；不同令牌的 agent 不能接管彼此的会话。⏎⏎“临时免确认支付（30 分钟）”位于 agent 详情页：开启期间该 agent 的支付操作不再请求确认（仍写入操作日志）。仅在你在场监督时使用。	Each agent uses its own token: it has its own permission level, can be removed alone, and the activity log shows which token did what; agents with different tokens cannot take over each other's sessions.⏎⏎"Payments without confirmation (30 min)" is on the agent's page: while on, that agent's payments are not confirmed (still logged). Use it only while you are watching.	エージェントごとに専用のトークンを使います。それぞれ権限レベルを持ち、個別に削除でき、操作ログでどのトークンが何をしたか分かります。トークンが異なるエージェントは互いのセッションを引き継げません。⏎⏎「確認なしで支払い（30分）」はエージェントのページにあります。オンの間、そのエージェントの支払いは確認されません（記録は残ります）。画面を見ているときだけ使ってください。	Cada agente usa su propio token: tiene su propio nivel de permisos, puede eliminarse por separado y el registro de actividad indica qué token hizo cada cosa; los agentes con tokens distintos no pueden tomar el control de las sesiones de los demás.⏎⏎"Pagos sin confirmación temporal (30 minutos)" está en la página del agente: mientras está activado, los pagos de ese agente no requieren confirmación (se siguen registrando). Úsalo solo mientras estés supervisando.
 settings_event_broadcast	ui	事件广播	Event broadcast	イベントのブロードキャスト	Difusión de eventos
 settings_events_from_watches_are_queued	ui	监视条件触发时，事件默认只进入队列，由 agent 通过 vscreen events 读取。填写应用包名后，事件还会广播给该应用，其他应用收不到。	Events from watches are queued by default and read by agents with vscreen events. With a package name set, each event is also broadcast to that app only.	監視のイベントは既定でキューに入り、エージェントが vscreen events で読みます。パッケージ名を設定すると、各イベントはそのアプリにだけブロードキャストもされます。	Cuando se cumple la condición de una vigilancia, el evento solo se pone en cola de forma predeterminada y los agentes lo leen con vscreen events. Si indicas un nombre de paquete, cada evento también se difunde solo a esa app.
+settings_experimental	ui	实验性功能	Experimental	試験的な機能	Experimental
 settings_floating_window	ui	悬浮窗	Floating window	フローティングウィンドウ	Ventana flotante
 settings_general	ui	通用	General	一般	General
 settings_help	ui	帮助	Help	ヘルプ	Ayuda
@@ -2736,7 +2837,7 @@ vscreen_screen_commands_shizuku_or_a_compatible_fork	agent	手机上没有安装
 vscreen_screen_commands_system_exemptions_the_vendor_s	agent	系统白名单：{0}{1}。厂商自己的后台管理只能用户手动设：请用户打开 Agent-VScreen，点“后台运行受限”的“去设置”，允许自启动、关联启动和后台活动	System exemptions: {0}{2}. The vendor's own background management can only be set by the user: ask the user to open Agent-VScreen, tap Settings on "Background running restricted", and allow auto-start, start by other apps and background activity
 vscreen_screen_commands_system_version_limit_needs_android	agent	系统版本限制（需 Android 14+），无法修复	system version limit (needs Android 14+), cannot be fixed
 vscreen_screen_commands_the_accessibility_service_is_connected	agent	无障碍服务已连接	the accessibility service is connected
-vscreen_screen_commands_the_caller_s_model_looks	agent	由调用方的模型看截图（本应用不调用任何模型）	the caller's model looks at screenshots (this app calls no model)
+vscreen_screen_commands_the_caller_s_model_looks	agent	由调用方的模型看截图（此命令不调用任何模型）	the caller's model looks at screenshots (this command calls no model)
 vscreen_screen_commands_the_rest_the_user_does	agent	{0}。其余请用户手动：{1}	{0}. The rest the user does by hand: {1}
 vscreen_screen_commands_the_screen_does_not_steal	agent	副屏不抢主屏焦点（STEAL_TOP_FOCUS_DISABLED），键盘只跟着用户的主屏	the screen does not steal the main screen's focus (STEAL_TOP_FOCUS_DISABLED); the keyboard stays with the user's screen
 vscreen_screen_commands_the_screen_exists_but_has	agent	副屏还在但上面没有应用：用 launch 打开	The screen exists but has no app: open one with launch
@@ -2814,7 +2915,7 @@ vscreen_sound_cmd_has_its_sound_back_what	agent	{0} 的声音恢复了；已经�
 vscreen_sound_cmd_heard_hint	agent	heard 是现在正在出声的应用。muted_but_playing=true：已静音但正在放的声音系统没停，要在应用里暂停再播放一次；false：没有静音，需要的话 sound mute 它	heard lists what is sounding now. muted_but_playing=true: muted, but what was already playing was not stopped by the system; pause and play again in the app. false: not muted; sound mute it if needed
 vscreen_sound_cmd_is_muted_on_every_screen	agent	{0} 已静音（所有屏幕），直到 sound unmute	{0} is muted on every screen until sound unmute
 vscreen_sound_cmd_is_silent_on_the_screen	agent	{0} 在副屏里静音	{0} is silent on the screen
-vscreen_sound_cmd_it_did_not_change_the	agent	没有改成：系统读回来是 包={0}、UID={1}	It did not change: the system reads package={0}, UID={1}
+vscreen_sound_cmd_it_did_not_change_the	agent	没有改成：系统读回来是 包={0}、UID={1}。系统原话：{2}	It did not change: the system reads package={0}, UID={1}. Its own words: {2}
 vscreen_sound_cmd_keeps_its_sound_on_the	agent	{0} 在副屏里也出声	{0} keeps its sound on the screen
 vscreen_sound_cmd_must_be_connected	ui	需要 {0} 已连接	{0} must be connected	{0}の接続が必要です	{0} debe estar conectado
 vscreen_sound_cmd_muted_but_still_heard	agent	{0} 已静音（所有屏幕），但它正在放的声音系统没有停：要在应用里暂停再播放一次才会静音，告诉用户	{0} is muted on every screen, but what it is already playing was not stopped by the system: it goes quiet once paused and played again in the app; tell the user

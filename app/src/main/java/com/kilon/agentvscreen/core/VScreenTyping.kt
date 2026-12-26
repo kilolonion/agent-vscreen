@@ -302,6 +302,45 @@ object VScreenTyping {
         )
     }
 
+    /**
+     * For someone who watches the screen as it is (a realtime model): put [text] in at the cursor, over what is selected,
+     * and return. Nothing is read back; they see by themselves what came of it.
+     */
+    @Throws(ActionError::class)
+    fun typeNow(displayId: Int, text: String) {
+        Control.admitInput()
+        val svc = VScreenAccessibilityService.getInstance()
+        var node: AccessibilityNodeInfo? = null
+        if (svc != null && BackgroundOperation.nodeRoots(displayId).isNotEmpty()) {
+            // The box just tapped gets its focus a moment later.
+            val w = Clock.Wait(FOCUS_WAIT_MS)
+            while (true) {
+                node = focusedEditable(displayId)
+                if (node != null) break
+                val left = w.remainingMs(40)
+                if (left == 0L) break
+                Thread.sleep(left)
+            }
+        }
+        Control.admitInput()
+        if (node != null && !node.isPassword) {
+            val had = fieldText(node)
+            if (svc!!.setNodeText(node, spliced(had, text, node.textSelectionStart, node.textSelectionEnd))) return
+        }
+        if (text.all { it.code in 32..126 }) {
+            ensureInputFocus(displayId)
+            val r = VScreenShell.typeKeys(displayId, text)
+            if (!r.ok) throw ActionError(r.code, r.message)
+        } else pasteText(displayId, text, node, agent = true)
+    }
+    private const val FOCUS_WAIT_MS = 350L
+
+    /** [had] with [text] in place of what is selected ([from] to [to]), or at its end when the selection is not known. */
+    internal fun spliced(had: String, text: String, from: Int, to: Int): String {
+        val a = minOf(from, to); val b = maxOf(from, to)
+        return if (a < 0 || b > had.length) had + text else had.replaceRange(a, b, text)
+    }
+
     /** What a paste did: [sent] false = nothing could press paste (no key route and no field for its own paste). */
     class Paste(val sent: Boolean, val method: String)
 

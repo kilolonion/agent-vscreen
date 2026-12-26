@@ -57,6 +57,9 @@ class VScreenOffloadHandler(internal val context: Context) : NativeOffloadHandle
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean = size > RECENT
         }
 
+        /** What a look-only agent does with the screen that exists ([sessionFor]). */
+        private val LOOKS_AT_SCREEN = setOf("look", "zoom", "frames", "spots", "act", "tasks", "status")
+
         /** Commands that do not read the app on the screen themselves (act and launch check app rules directly). */
         internal val RULE_FREE = setOf("status", "apps", "sound", "release", "stop", "fix", "help", "handoff", "note", "keep", "schedule", "ask", "teach", "launch", "act", "events", "done", "title", "task", "tasks", "diag", "elevate", "permissions")
 
@@ -160,11 +163,8 @@ class VScreenOffloadHandler(internal val context: Context) : NativeOffloadHandle
         if (argv.drop(1).contains("--help")) return NativeOffloadResult(0, helpFor(sub) + "\n")
         // 2.0.0-beta5 (5.1 & 5.6): unfreeze any held app BEFORE any command logic (including `look` and `status`).
         val resumed = ActHold.unholdBeforeCommand()
-        // 1.2.0-beta2: a look-only token cannot open a screen of its own, so its commands look at the screen that exists
-        // (whoever owns it) instead of meeting NO_SCREEN / BUSY for ever.
-        val sid = (request.sessionId?.takeIf { it.isNotBlank() } ?: DEFAULT_SESSION).let { own ->
-            if (Call.current()?.scopes == setOf("look")) BackgroundOperation.state.value.ownerSessionId ?: own else own
-        }
+        val own = request.sessionId?.takeIf { it.isNotBlank() } ?: DEFAULT_SESSION
+        val sid = sessionFor(sub, own)
         fun attachResumed(res: NativeOffloadResult): NativeOffloadResult {
             if (resumed == null) return res
             val data = (res.data ?: org.json.JSONObject()).put("resumed_after_ms", resumed.pausedMs)
@@ -183,7 +183,7 @@ class VScreenOffloadHandler(internal val context: Context) : NativeOffloadHandle
             val args = VScreenOptions.args(sub, rest)
             allowed(spec, spec.scopeFor(args))
             com.kilon.agentvscreen.host.Risk.check(context, Call.current(), spec, args)
-            if (spec.long && args.hasFlag("async")) return attachResumed(Tasks.start(this, sid, sub, argv.filter { it != "--async" }, Call.current()))
+            if (spec.long && args.hasFlag("async")) return attachResumed(Tasks.start(this, own, sub, argv.filter { it != "--async" }, Call.current()))
             queued(spec, sid) {
                 BackgroundOperation.refreshStatus()
                 if (sub == "look") BackgroundOperation.requireNotParked(sid)
@@ -241,6 +241,28 @@ class VScreenOffloadHandler(internal val context: Context) : NativeOffloadHandle
             }
         }
     }
+
+    /**
+     * 1.2.0-beta2: a look-only token cannot open a screen of its own, so its commands look at the screen that exists
+     * (whoever owns it) instead of meeting NO_SCREEN / BUSY for ever. Only those about the screen: the owner's events and
+     * record of steps are not the screen, and stay the owner's.
+     */
+    internal fun sessionFor(sub: String, own: String): String =
+        if (sub in LOOKS_AT_SCREEN && Call.current()?.scopes == setOf("look")) BackgroundOperation.state.value.ownerSessionId ?: own else own
+
+    /** Whether the caller may operate apps as it is, without the user being asked ([allowed] would let it through at once). */
+    private fun mayOperate(): Boolean {
+        val call = Call.current() ?: return true
+        val tok = com.kilon.agentvscreen.api.Tokens.byId(call.tokenId)
+        if ((call.source == Call.Source.PUBLIC || tok == null || tok.publicOnly) && "operate" !in call.scopes) return false
+        return tok == null || com.kilon.agentvscreen.host.StrongConfirm.effectiveAct(tok, "operate", touch = false) == com.kilon.agentvscreen.api.Policy.Act.ALLOW
+    }
+
+    /**
+     * An act that only waits is let through as a look. What it would bring along by itself (the steps kept for the app,
+     * the pause between turns) is not looking, so a caller that may only look goes without.
+     */
+    internal fun onlyLooks(args: OffloadArgs): Boolean = CommandSpec.of("act")!!.scopeFor(args) == CommandSpec.Scope.LOOK && !mayOperate()
 
     /** A row set to "ask me": one tap on the phone, which can cover this run or today. */
     private fun askRow(call: Call, spec: CommandSpec.Cmd, key: String) {

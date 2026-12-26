@@ -30,9 +30,9 @@ class V202Beta2InputTest {
         assertTrue(runCatching { Steps.parse("type \"中文\" keys") }.isFailure)
     }
 
-    @Test fun theServiceServesTheClipboardAsItsLastCall() {
-        assertEquals(26, VScreenDisplayService.PROTOCOL)
-        assertEquals(VScreenDisplayService.SLEEP, VScreenDisplayService.LAST_CALL)
+    @Test fun theServiceServesTheWayOutAsItsLastCall() {
+        assertEquals(28, VScreenDisplayService.PROTOCOL)
+        assertEquals(VScreenDisplayService.EGRESS, VScreenDisplayService.LAST_CALL)
     }
 
     @Test fun agentsAreToldHowTypingWorks() {

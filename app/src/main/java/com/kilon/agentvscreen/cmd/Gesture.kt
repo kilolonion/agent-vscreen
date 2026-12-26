@@ -979,7 +979,7 @@ private val SEEK_READ_POOL = Executors.newCachedThreadPool { r ->
 /**
  * 2.0.0-beta4 (4.3 & 4.7) + 2.0.0-beta8 (C4 + E): execute a closed-loop `press … hold`, `drag … hold`, or `drag … seek` gesture.
  *
- * - Runs existing `payGuard` (press) or `bounds` (drag) before finger down.
+ * - Runs existing `payGuard` (press) or `bounds` and `payGuardPath` (drag) before finger down.
  * - Boosts display frame rate and pauses background full-screen OCR (`VScreenPerception.setOcrPaused`), always
  *   restoring both OCR and `finger("cancel")` in `finally`.
  * - For `seek`: pre-checks start before touching the screen, runs [SeekSearch] with strict post-move frames and a
@@ -1006,6 +1006,7 @@ internal fun VScreenOffloadHandler.closedLoop(sid: String, d: VScreenDisplay, st
         ctx.point = start
     } else {
         bounds(d, step.points)
+        payGuardPath(sid, d, step.points)
         val start = if (hu != null) hu.drift(step.points[0], Gesture.HUMAN_START_DRIFT_PX, d.width, d.height) else step.points[0]
         path = listOf(start) + step.points.drop(1)
         ctx.point = null

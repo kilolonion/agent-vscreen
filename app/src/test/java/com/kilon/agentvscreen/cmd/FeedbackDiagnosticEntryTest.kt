@@ -61,4 +61,12 @@ class FeedbackDiagnosticEntryTest {
         assertTrue(Diag.report(ctx).full.contains("cached build 201: no result"))
         assertEquals(2, calls.get())
     }
+
+    /** What the command prints ends up in public issues, like the app's own feedback. */
+    @Test
+    fun theCommandPrintsNoAddressesOrHosts() {
+        VScreenOcr.mlkitSelfTestRunner = { "ok" to "someone@example.org from 203.0.113.7 at https://phone.tail1234.ts.net/mcp" }
+        val out = VScreenOffloadHandler(ctx).diagCmd(null).output
+        assertTrue(out, "<email> from <ip> at https://<host>/mcp" in out)
+    }
 }

@@ -28,15 +28,8 @@ internal class HelperOwner(
     /** The live helper recorded for [user], or null. */
     fun owner(user: Int): Int? = read(file(user))?.takeIf { alive(it) }
 
-    /** This helper owns [user] from now on. Written whole (temp file, then rename), so a reader never sees half. */
-    fun claim(user: Int): Boolean = runCatching {
-        val tmp = File(dir, "$PREFIX$user$SUFFIX.$myPid.tmp")
-        tmp.writeText("$myPid\n")
-        tmp.setReadable(true, false)
-        // Written by a root helper, it must stay the shell's, or a later Shizuku helper could not replace it.
-        if (asRoot()) runCatching { android.system.Os.chown(tmp.path, 2000, 2000) }
-        if (!tmp.renameTo(file(user))) { tmp.delete(); false } else true
-    }.getOrDefault(false)
+    /** This helper owns [user] from now on. */
+    fun claim(user: Int): Boolean = runCatching { ShellFile.write(file(user), "$myPid\n", asRoot()) }.isSuccess
 
     /** This helper ends: forget its record for [user] if the record is still its own. */
     fun drop(user: Int) {

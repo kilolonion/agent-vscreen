@@ -51,6 +51,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -282,8 +283,8 @@ class StrongConfirmActivity : ComponentActivity() {
         syncNativeBar()
     }
 
-    private fun resolveActiveRequest(): StrongConfirm.Request? =
-        StrongConfirm.byId(requestIdState.value) ?: StrongConfirm.latestPending()
+    /** The request this page shows, and no other: one that arrived meanwhile has its own notification. */
+    private fun resolveActiveRequest(): StrongConfirm.Request? = StrongConfirm.byId(requestIdState.value)
 
     private fun syncNativeBar() {
         val req = resolveActiveRequest()
@@ -319,8 +320,9 @@ class StrongConfirmActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    /** Which request to show when the page opens: the one asked for, or the newest waiting one when that is over. */
     private fun resolveId(i: Intent?): String? =
-        i?.getStringExtra(EXTRA_ID)?.takeIf { it.isNotBlank() } ?: StrongConfirm.latestPending()?.id
+        i?.getStringExtra(EXTRA_ID)?.takeIf { StrongConfirm.byId(it)?.live == true } ?: StrongConfirm.latestPending()?.id
 
     private fun isDeviceSecure(): Boolean =
         runCatching { getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true }.getOrDefault(false)
@@ -375,7 +377,11 @@ class StrongConfirmActivity : ComponentActivity() {
     @Composable
     private fun StrongConfirmScreen() {
         val reqId = requestIdState.value
-        val req = remember(reqId) { StrongConfirm.byId(reqId) ?: StrongConfirm.latestPending() }
+        val req = remember(reqId) { StrongConfirm.byId(reqId) }
+        // [StrongConfirm.pending] is published again when a request runs out of time: the card and the buttons go together.
+        val waiting by StrongConfirm.pending.collectAsState()
+        val open = req != null && (req.answer != null || waiting.any { it.id == req.id })
+        androidx.compose.runtime.LaunchedEffect(open) { syncNativeBar() }
         val secure = secureState.value
         var showHelp by remember { mutableStateOf(false) }
         var showReturnHelp by remember { mutableStateOf(false) }
@@ -393,7 +399,7 @@ class StrongConfirmActivity : ComponentActivity() {
         ) {
             // An expired request seen here leaves 等你处理 and its notification at once, not at the next event.
             androidx.compose.runtime.LaunchedEffect(req?.id) { if (req != null && req.answer == null && !req.live) StrongConfirm.expireDue() }
-            if (req == null || !req.live) {
+            if (req == null || !open) {
                 Card(
                     Modifier
                         .align(Alignment.Center)

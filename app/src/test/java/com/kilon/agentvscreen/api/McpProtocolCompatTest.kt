@@ -947,8 +947,8 @@ class McpProtocolCompatTest {
         val revokedId = register(revoked.id, safeTail("s1"))
         Tokens.revoke(tok.id)
         assertTrue(StrongConfirm.approve(ctx, revoked.id, "biometric"))
-        // This direct unit-only read uses the previous identity to inspect the refusal; an HTTP request no longer authenticates.
-        assertEquals("BAD_TOKEN", pollTaskUntilDone(revokedId, tok).getJSONObject("result").getJSONObject("structuredContent").getString("code"))
+        // What waited for the user ended with the token. Only this test can still read it: an HTTP request no longer authenticates.
+        assertEquals("cancelled", pollTaskUntilDone(revokedId, tok).getString("status"))
         assertEquals(1, executed.get())
     }
 

@@ -77,6 +77,8 @@ fun AvsField(
     singleLine: Boolean = true,
     minLines: Int = 1,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    /** The keyboard's action key (or Enter on a one-line field). */
+    onSubmit: (() -> Unit)? = null,
 ) {
     val c = MiuixTheme.colorScheme
     val multiline = !singleLine || minLines > 1
@@ -85,6 +87,7 @@ fun AvsField(
         BasicTextField(
             value = value, onValueChange = onValueChange, singleLine = singleLine && minLines <= 1, minLines = minLines,
             keyboardOptions = keyboardOptions,
+            keyboardActions = if (onSubmit == null) androidx.compose.foundation.text.KeyboardActions.Default else androidx.compose.foundation.text.KeyboardActions { onSubmit() },
             textStyle = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = c.onSurface),
             cursorBrush = SolidColor(c.primary),
             modifier = Modifier.fillMaxWidth(),

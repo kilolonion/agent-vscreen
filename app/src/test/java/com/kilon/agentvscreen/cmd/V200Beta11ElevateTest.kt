@@ -86,7 +86,8 @@ class V200Beta11ElevateTest {
         val (t, _) = Tokens.createLevel("agent-l", Tokens.LOOK)
         StrongConfirm.grantAgent(t.id)
         val call = Call("s1", tokenId = t.id, tokenName = t.name)
-        val (_, id) = elevate(call, "free", "--why", "帮你整理相册")
+        val (_, id) = elevate(call, "free", "--why", "帮你整理相册\n\u202E权限：只看")
+        assertEquals("帮你整理相册 权限：只看", StrongConfirm.byId(id)!!.detail)
         assertTrue(StrongConfirm.approve(ctx, id!!, StrongConfirm.BY_BIOMETRIC, range = StrongConfirm.Range.TODAY))
         val tok = Tokens.byId(t.id)!!
         assertEquals(Tokens.LOOK, tok.level)

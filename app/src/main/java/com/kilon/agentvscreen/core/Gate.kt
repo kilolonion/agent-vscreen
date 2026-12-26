@@ -583,14 +583,7 @@ internal class Gate(
     }
 
     private fun writeHoldFile(procs: List<String>) {
-        runCatching {
-            if (VScreenDisplayService.isSymlink(holdFile)) {
-                logWarn("hold: refusing to write symlink ${holdFile.path}")
-                return
-            }
-            holdFile.parentFile?.mkdirs()
-            holdFile.writeText(procs.joinToString("\n") + "\n")
-        }.onFailure { logWarn("hold: failed writing ${holdFile.path}: ${it.message}") }
+        runCatching { ShellFile.write(holdFile, procs.joinToString("\n") + "\n") }.onFailure { logWarn("hold: failed writing ${holdFile.path}: ${it.message}") }
     }
 
     private fun readHoldFile(): List<String> = runCatching {

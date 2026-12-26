@@ -148,6 +148,7 @@ sealed interface Route : NavKey {
     @Serializable data class AppRoutines(val pkg: String) : Route
     @Serializable data object KeptShare : Route
     @Serializable data object Sound : Route
+    @Serializable data object LiveHistory : Route
     @Serializable data object Log : Route
     @Serializable data object Diag : Route
     @Serializable data object Feedback : Route
@@ -205,6 +206,11 @@ class AppState {
 
 const val TAB_CONNECT = 1
 const val TAB_RECORDS = 2
+const val TAB_LIVE = 3
+const val TAB_SETTINGS = 4
+
+/** The tabs in the bar, left to right. Realtime control can be switched off (Settings > Experimental). */
+internal fun tabsShown(live: Boolean): List<Int> = if (live) listOf(0, TAB_CONNECT, TAB_RECORDS, TAB_LIVE, TAB_SETTINGS) else listOf(0, TAB_CONNECT, TAB_RECORDS, TAB_SETTINGS)
 
 val LocalHost = staticCompositionLocalOf<AppHost> { error("no host") }
 val LocalNav = staticCompositionLocalOf<Nav> { error("no nav") }
@@ -241,11 +247,15 @@ fun AppRoot(host: AppHost, firstPage: Route?, snack: SnackbarHostState, firstTab
     ObserveUiUpdates(sources = listOf(HostService.alive, Liveness.revision)) {
         app.liveProblem = Liveness.problem()
     }
-    val pager = rememberPagerState(initialPage = firstTab, pageCount = { 4 })
+    val live by com.kilon.agentvscreen.live.LivePrefs.enabled.collectAsState()
+    val tabs = tabsShown(live)
+    val pager = rememberPagerState(initialPage = tabs.indexOf(firstTab).coerceAtLeast(0), pageCount = { tabs.size })
+    val shownTabs by androidx.compose.runtime.rememberUpdatedState(tabs)
     val stack = rememberNavBackStack<Route>(Route.Main)
     // 1.4.0-beta11 (rainbow: from the first tab straight to the third or fourth stuttered): animating across several
     // pages composed and drew every page in between. Jump next to the target at once, then slide the last page only.
-    val toTab: (Int) -> Unit = { i -> scope.launch {
+    val toTab: (Int) -> Unit = { tab -> scope.launch {
+        val i = shownTabs.indexOf(tab).coerceAtLeast(0)
         val from = pager.currentPage
         if (kotlin.math.abs(i - from) > 1) pager.scrollToPage(if (i > from) i - 1 else i + 1)
         pager.animateScrollToPage(i)
@@ -273,7 +283,7 @@ fun AppRoot(host: AppHost, firstPage: Route?, snack: SnackbarHostState, firstTab
         Box(Modifier.fillMaxSize()) {
             NavDisplay(backStack = stack, onBack = { nav.back() }) {
                 val swipe = NavSwipeDirection.LeftToRight
-                entry<Route.Main> { MainTabs(pager, stack.lastOrNull() == Route.Main) }
+                entry<Route.Main> { MainTabs(pager, tabs, stack.lastOrNull() == Route.Main) }
                 entry<Route.Setup>(swipeDismiss = swipe) { SetupFlowPage() }
                 entry<Route.Connect>(swipeDismiss = swipe) { ConnectPage() }
                 entry<Route.Remote>(swipeDismiss = swipe) { RemotePage() }
@@ -293,6 +303,7 @@ fun AppRoot(host: AppHost, firstPage: Route?, snack: SnackbarHostState, firstTab
                 entry<Route.AppRoutines>(swipeDismiss = swipe) { r -> AppRoutinesPage(r.pkg) }
                 entry<Route.KeptShare>(swipeDismiss = swipe) { KeptSharePage() }
                 entry<Route.Sound>(swipeDismiss = swipe) { SoundPage() }
+                entry<Route.LiveHistory>(swipeDismiss = swipe) { LiveHistoryPage() }
                 entry<Route.Log>(swipeDismiss = swipe) { LogPage() }
                 entry<Route.Diag>(swipeDismiss = swipe) { DiagPage() }
                 entry<Route.Feedback>(swipeDismiss = swipe) { FeedbackPage() }
@@ -443,20 +454,23 @@ private fun ChangeItemRow(
     }
 }
 
-/** The four tabs, swiped or picked in the floating bar; the bar blurs the tab behind it. */
+/** The tabs, swiped or picked in the floating bar; the bar blurs the tab behind it. */
 @Composable
-private fun MainTabs(pager: androidx.compose.foundation.pager.PagerState, top: Boolean) {
+private fun MainTabs(pager: androidx.compose.foundation.pager.PagerState, shown: List<Int>, top: Boolean) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val surface = MiuixTheme.colorScheme.surface
     val backdrop = if (Glass.blurOk) rememberLayerBackdrop { drawRect(surface); drawContent() } else null
     val app = LocalApp.current
+    val liveTitle = remember { com.kilon.agentvscreen.live.LivePrefs.provider(ctx).title }
     val tabs = listOf(
         Triple(tr(S.app_now), MiuixIcons.Home, 0),
         Triple(tr(S.app_connect), androidx.compose.material.icons.Icons.Outlined.AddLink, TAB_CONNECT),
         Triple(tr(S.app_records), MiuixIcons.Recent, TAB_RECORDS),
-        Triple(tr(S.app_settings), MiuixIcons.Settings, 3),
-    )
+        Triple(liveTitle, LiveIcon, TAB_LIVE),
+        Triple(tr(S.app_settings), MiuixIcons.Settings, TAB_SETTINGS),
+    ).filter { it.third in shown }
     Scaffold(
         bottomBar = {
             FloatingNavigationBar(
@@ -470,7 +484,7 @@ private fun MainTabs(pager: androidx.compose.foundation.pager.PagerState, top: B
                     val needs = i == 0 && (pendingAsks().isNotEmpty() || (app.items.isNotEmpty() && !app.allOk))
                     val badge: (@Composable () -> Unit)? = if (needs) { { Dot(Palette.stopped) } } else null
                     FloatingNavigationBarItem(
-                        selected = pager.currentPage == i, onClick = { nav.tab(i) },
+                        selected = shown.getOrNull(pager.currentPage) == i, onClick = { nav.tab(i) },
                         icon = icon, label = label,
                         // A dot on 现在 while something there needs the user.
                         badge = badge,
@@ -481,11 +495,11 @@ private fun MainTabs(pager: androidx.compose.foundation.pager.PagerState, top: B
     ) { pad ->
         // 1.4.0-beta13 (rainbow: switching tabs still stutters). Two costs met in the frames of a switch: a tab composed
         // for the first time mid-slide (only the neighbours were kept), and every tab's top bar blurring its page live
-        // while three pages move under the bar's own blur. All four tabs are now composed once the app has drawn its
+        // while three pages move under the bar's own blur. All tabs are now composed once the app has drawn its
         // first page, and a tab's bar blurs only when content is scrolled under it and the pager is still (MiuixPage).
         var keep by remember { mutableIntStateOf(1) }
         val moving = remember(pager) { { pager.isScrollInProgress } }
-        LaunchedEffect(Unit) { delay(700); keep = 3 }
+        LaunchedEffect(Unit) { delay(700); keep = 4 }
         // 2.0.0-beta8 (K.4): guarantee every tab clears the FloatingNavigationBar height uniformly.
         val navInset = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val bottom = maxOf(pad.calculateBottomPadding() + 16.dp, navInset + 96.dp)
@@ -493,13 +507,14 @@ private fun MainTabs(pager: androidx.compose.foundation.pager.PagerState, top: B
             CompositionLocalProvider(LocalPagerMoving provides moving) {
             HorizontalPager(
                 state = pager, beyondViewportPageCount = keep, verticalAlignment = Alignment.Top,
-                flingBehavior = PagerDefaults.flingBehavior(state = pager),
+                flingBehavior = PagerDefaults.flingBehavior(state = pager), key = { shown.getOrElse(it) { -1 } },
             ) { page ->
                 CompositionLocalProvider(LocalUiVisible provides (top && pager.settledPage == page)) {
-                    when (page) {
+                    when (shown.getOrNull(page)) {
                         0 -> OverviewTab(bottom)
                         TAB_CONNECT -> ConnectPage(tab = true, bottom = bottom)
                         TAB_RECORDS -> RecordsTab(bottom)
+                        TAB_LIVE -> LiveTab(bottom)
                         else -> SettingsTab(bottom)
                     }
                 }

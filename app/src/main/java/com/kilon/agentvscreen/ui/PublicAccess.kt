@@ -147,7 +147,7 @@ fun PublicAccessPage() {
     val mcpUrl = remember(ts.dnsName, channel, cfCfg, ngCfg) { PublicAccess.mcpUrl() }
 
     MiuixPage(
-        title = tr(S.connect_cloud_public_mcp_experimental),
+        title = tr(S.connect_cloud_public_mcp),
         resetScrollKey = enabled,
     ) {
         HoldServiceWhileShown("public")

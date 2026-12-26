@@ -37,9 +37,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-/** [vscreen] The live picture of the background screen (floating window and full screen). */
+/** [vscreen] The live picture of the background screen (floating window and full screen). [subtitles]: with what a realtime model says over it. */
 @Composable
-fun VScreenLiveFrame(sessionId: String, modifier: Modifier = Modifier) {
+fun VScreenLiveFrame(sessionId: String, modifier: Modifier = Modifier, subtitles: Boolean = true) {
     // Follow the session's CURRENT screen. Before, the frame only recomposed on the old screen's
     // frame counter: after a rebuild (orientation / restart) the window kept the released screen
     // and showed "loading" or a stale picture forever, while the agent worked on the new one.
@@ -129,6 +129,7 @@ fun VScreenLiveFrame(sessionId: String, modifier: Modifier = Modifier) {
                 Text(tr(S.live_frame_loading), fontSize = 9.sp, color = Color.Gray)
             }
         }
+        if (com.kilon.agentvscreen.live.Live.isLive(sessionId)) LiveLayer(subtitles)
     }
 }
 

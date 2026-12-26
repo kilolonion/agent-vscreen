@@ -49,6 +49,15 @@ class RootWayTest {
         assertTrue(s.contains("--nice-name=${RootMain.NICE_NAME} ${RootMain::class.java.name} com.kilon.agentvscreen \$V \$A 0"))
         assertTrue(s.contains("echo x > \$P.req"))
         assertTrue(s.contains("P=/data/local/tmp/agent-vscreen-root\n"))
+        // The folder is the shell's: root makes each file anew and never writes to one that is there. The kernel's are.
+        assertTrue(s.startsWith("set -C\n"))
+        for (f in listOf("req", "log")) {
+            val lines = s.lines()
+            val made = lines.indexOfFirst { Regex(">\\s*\"?\\\$P\\.$f").containsMatchIn(it) }
+            val gone = lines.indexOfFirst { "rm -f" in it && "\$P.$f" in it }
+            assertTrue("$f: removed at $gone, written at $made", gone in 0..made && (gone < made || lines[made].indexOf("rm -f") < lines[made].indexOf('>')))
+        }
+        assertTrue(s.contains("echo \$NP >| \$g"))
         assertTrue(s.endsWith("exit 0\n"))
     }
 

@@ -24,27 +24,27 @@ object ManualScreen {
 
     fun isManual(session: String?): Boolean = session == SESSION
 
+    /**
+     * The service up and ready for something the user started in the app, or an exception that says why not. On demand
+     * (HIDDEN) it sleeps while idle and turns [BackgroundOperation] off with it: wake it instead of telling the user it
+     * is off. Off the main thread.
+     */
+    fun wakeService(app: Context, why: String) {
+        if (com.kilon.agentvscreen.host.ServiceControl.now(app) == com.kilon.agentvscreen.host.ServiceControl.State.BLOCKED)
+            error(tr(S.manual_screen_the_service_is_off_turn))
+        fun up() = BackgroundOperation.state.value.enabled && com.kilon.agentvscreen.host.HostService.isAlive
+        if (up()) return
+        if (com.kilon.agentvscreen.host.HostService.wakeFor(app, why)) for (i in 0 until 80) {
+            if (up()) return
+            Thread.sleep(100)
+        }
+        if (!BackgroundOperation.state.value.enabled) error(tr(S.manual_screen_could_not_wake_service))
+    }
+
     /** Open [pkg] on the background screen for the user. Network-free but slow (launch waits for the picture): call off the main thread. */
     fun open(ctx: Context, pkg: String): Result<String> = runCatching {
         val app = ctx.applicationContext
-        val svcState = com.kilon.agentvscreen.host.ServiceControl.now(app)
-        if (svcState == com.kilon.agentvscreen.host.ServiceControl.State.BLOCKED) {
-            error(tr(S.manual_screen_the_service_is_off_turn))
-        }
-        // In On-Demand mode (HIDDEN), HostService sleeps when idle and sets BackgroundOperation.enabled=false.
-        // Wake it automatically on user launch instead of falsely reporting the service as turned off.
-        if (!BackgroundOperation.state.value.enabled || !com.kilon.agentvscreen.host.HostService.isAlive) {
-            if (!com.kilon.agentvscreen.host.HostService.wakeFor(app, "manual screen")) {
-                error(tr(S.manual_screen_could_not_wake_service))
-            }
-            for (i in 0 until 80) {
-                if (BackgroundOperation.state.value.enabled && com.kilon.agentvscreen.host.HostService.isAlive) break
-                Thread.sleep(100)
-            }
-            if (!BackgroundOperation.state.value.enabled) {
-                error(tr(S.manual_screen_could_not_wake_service))
-            }
-        }
+        wakeService(app, "manual screen")
         val s = BackgroundOperation.state.value
         val owner = s.ownerSessionId
         if (s.displayId != null && owner != null && owner != SESSION && BackgroundOperation.isTaskActive(owner))
@@ -64,6 +64,11 @@ object ManualScreen {
             BackgroundOperation.onTaskFinished(SESSION)
             throw t
         }
+    }
+
+    /** The user's screen goes on with something else they started (a realtime session): it idles at once, page and all. Off the main thread. */
+    internal fun handOver() {
+        if (isManual(BackgroundOperation.state.value.ownerSessionId)) BackgroundOperation.onTaskFinished(SESSION)
     }
 
     /**

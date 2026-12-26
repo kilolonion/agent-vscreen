@@ -28,9 +28,11 @@ import kotlinx.coroutines.launch
 
 /** Foreground start with the type this app declares (specialUse on 14+, none before). */
 object Fg {
-    fun start(s: Service, id: Int, n: Notification) {
-        if (Build.VERSION.SDK_INT >= 34) s.startForeground(id, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        else s.startForeground(id, n)
+    /** [mic]: the user is talking to a realtime model; without this type the system mutes the microphone once the app is not in front. */
+    fun start(s: Service, id: Int, n: Notification, mic: Boolean = false) {
+        val talk = if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
+        if (Build.VERSION.SDK_INT >= 34) s.startForeground(id, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or talk)
+        else s.startForeground(id, n, talk)
     }
 }
 
@@ -111,6 +113,14 @@ class HostService : Service() {
             runCatching { liveInstance?.renotify() }
         }
         @Volatile private var liveInstance: HostService? = null
+
+        /** The microphone is in use by a realtime session. Turn it on while the app is in front: the system refuses it later. */
+        @Volatile private var mic = false
+        fun setMic(on: Boolean) {
+            if (mic == on) return
+            mic = on
+            liveInstance?.let { s -> android.os.Handler(android.os.Looper.getMainLooper()).post { if (liveInstance === s) s.goForeground() } }
+        }
 
         /**
          * 1.4.0-beta5: the local server outlives the service unless the user turned it off. On demand, the app's
@@ -366,7 +376,9 @@ class HostService : Service() {
 
     /** Without a real foreground service nothing keeps this process running in the background: check, don't assume. */
     private fun goForeground() {
-        runCatching { Fg.start(this, NOTE_ID, notification()) }
+        runCatching { Fg.start(this, NOTE_ID, notification(), mic) }
+            // The microphone type is refused when the app is not in front: the service itself must stay up all the same.
+            .recoverCatching { if (!mic) throw it; mic = false; AppLogger.warning("HostService", "microphone type refused: ${it.message}"); Fg.start(this, NOTE_ID, notification()) }
             .onSuccess { Liveness.foregroundOk() }
             .onFailure { Liveness.foregroundFailed("${it.javaClass.simpleName}: ${it.message}") }
     }

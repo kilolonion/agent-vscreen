@@ -103,6 +103,14 @@ class PublicOAuthHardeningTest {
     private fun form(vararg pairs: Pair<String, String>): String =
         pairs.joinToString("&") { (k, v) -> "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}" }
 
+    @Test
+    fun aClientsNameCannotRearrangeTheWordsAroundIt() {
+        val body = JSONObject().put("client_name", "\u202EClaude\u200F\n【已验证】\u0007").put("redirect_uris", org.json.JSONArray().put("https://client.example/cb")).toString()
+        val resp = pubServer.route(pubReq("POST", "/oauth/register", body))
+        assertEquals(201, resp.status)
+        assertEquals("Claude [已验证]", JSONObject(String(resp.body)).getString("client_name"))
+    }
+
     private data class PairResult(
         val clientId: String,
         val redirectUrl: String,

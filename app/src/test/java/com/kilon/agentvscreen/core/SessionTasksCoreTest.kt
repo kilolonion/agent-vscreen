@@ -122,6 +122,55 @@ class SessionTasksCoreTest {
         assertEquals(listOf(5, 4), rows.map { it.taskId })
     }
 
+    @Test fun anAppThatIsThereComesBackAsItWasAndAnotherIsStartedWithoutWaiting() {
+        val rows = listOf(task(4, "example.a", true), task(5, "example.b", false))
+        val focused = mutableListOf<Int>()
+        val started = mutableListOf<List<String>>()
+        VScreenShell.taskSource = { if (it == 7) rows else null }
+        VScreenShell.taskFocus = { id, _ -> focused += id; Result.success(true) }
+        VScreenShell.runner = { argv, _ -> started += argv.toList(); ProcessResult(0, if (argv.first() == "cmd") "example.c/.Home" else "Starting: Intent", "") }
+        val t = System.nanoTime()
+        assertTrue(VScreenShell.open(7, "example.a").ok)
+        assertTrue("in front already", focused.isEmpty())
+        assertTrue(VScreenShell.open(7, "example.b").ok)
+        assertEquals(listOf(5), focused); assertTrue(started.isEmpty())
+        assertTrue(VScreenShell.open(7, "example.c").ok)
+        assertEquals("no -W: nobody waits for its first picture", listOf("am", "start", "--display", "7", "--windowingMode", "1", "-f", "0x18000000", "-n", "example.c/.Home"), started.last())
+        assertTrue(VScreenShell.open(7, "example.b", "example.b.List").ok)
+        assertEquals("another page of it than the one that is there", "example.b/.List", started.last().last())
+        assertTrue("it did not come up yet, and that is not waited for", System.nanoTime() - t < 1_000_000_000L)
+        VScreenShell.runner = { argv, _ -> ProcessResult(0, if (argv.first() == "cmd") "example.d/.Home" else "Error type 3", "") }
+        assertEquals("LAUNCH_FAILED", VScreenShell.open(7, "example.d").code)
+        VScreenShell.taskSource = { null }
+        assertEquals("NOT_CONNECTED", VScreenShell.open(7, "example.a").code)
+    }
+
+    @Test fun aLaunchIsOverAsSoonAsTheAppIsThere() {
+        val rows = listOf(task(5, "example.b", true))
+        var asked = 0
+        VScreenShell.taskSource = { if (it == 7 && ++asked >= 3) rows else emptyList() }
+        VScreenShell.runner = { _, _ -> ProcessResult(0, "Status: ok", "") }
+        val t = System.nanoTime()
+        assertTrue(VScreenShell.launch(7, "example.b", ".Home").ok)
+        assertTrue((System.nanoTime() - t) / 1_000_000 < 300)
+    }
+
+    @Test fun anAppSeenAtFullSizeIsNotMeasuredAtEveryLaunch() = withTestDisplay("a") { d ->
+        var dumps = 0
+        var scale = "1.0"
+        VScreenShell.runner = { argv, _ ->
+            if (argv.first() == "dumpsys") synchronized(this) { dumps++ }
+            ProcessResult(0, if ("window" in argv) "  Window #1 Window{1 u0 example.full/.Home}:\n    mDisplayId=${d.displayId} rootTaskId=1\n    mGlobalScale=$scale\n" else "", "")
+        }
+        assertFalse(VScreenDownscale.afterLaunch(d, "example.full", again = false).scaled)
+        assertEquals(2, dumps)
+        assertFalse(VScreenDownscale.afterLaunch(d, "example.full", again = false).scaled)
+        assertEquals("remembered", 2, dumps)
+        scale = "1.17"
+        assertTrue("asked for again", VScreenDownscale.afterLaunch(d, "example.full", again = true).scaled)
+
+    }
+
     @Test fun successfulAmStartCannotVerifyAnUnreadableDisplay() {
         VScreenShell.taskSource = { null }
         VScreenShell.runner = { _, _ -> ProcessResult(0, "Status: ok", "") }

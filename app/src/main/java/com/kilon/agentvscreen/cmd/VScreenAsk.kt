@@ -111,7 +111,7 @@ internal fun VScreenOffloadHandler.collectedAsk(ask: UserAsk.Ask, args: OffloadA
         if (ask.fieldTicket == null) field.remove("id")
         return ok(args, JSONObject().put("field", field))
     }
-    val els = synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[session] }
+    val els = synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[memoryOf(session)] }
         ?.takeIf { d != null && it.generation == d.generation }?.list.orEmpty()
     fun el(e: El) = JSONObject().put("n", e.n).put("text", e.text).put("x", e.box.centerX()).put("y", e.box.centerY())
     val data = JSONObject().put("question", question).put("kind", kind.key).put("answer", reply)

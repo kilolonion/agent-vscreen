@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Talking to a realtime model (live/): asked for when the user first taps the microphone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
@@ -82,6 +86,17 @@
             android:theme="@style/Theme.AgentVScreen.Fullscreen"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- live/: the app list on the background screen, opened there by the shell (uid 2000 needs exported="true"; DUMP keeps
+             other apps out). It closes itself on the phone's own display. -->
+        <activity
+            android:name=".ui.LiveHomeActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.kilon.agentvscreen.livehome"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:theme="@style/Theme.AgentVScreen.Fullscreen" />
+
         <!-- 1.3: the user answers an agent's question (tap on the picture, a box, a choice, a line). -->
         <activity
             android:name=".ui.AskActivity"
@@ -114,7 +129,7 @@
             android:name=".host.HostService"
             android:exported="true"
             android:permission="android.permission.DUMP"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|microphone">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local automation server that keeps a virtual display for agent apps" />
         </service>

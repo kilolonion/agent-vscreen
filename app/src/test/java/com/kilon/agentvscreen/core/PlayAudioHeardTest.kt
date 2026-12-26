@@ -62,6 +62,44 @@ class PlayAudioHeardTest {
             heard)
     }
 
+    @Test fun aMuteTookWhenTheRecordTheSystemGoesBySaysSo() {
+        fun took(out: String) = PlayAudio.took(PlayAudio.parse(out))
+        assertTrue(took("Uid mode: PLAY_AUDIO: ignore\nPLAY_AUDIO: ignore"))
+        assertTrue("only the uid's record kept (#154)", took("Uid mode: PLAY_AUDIO: ignore\nNo operations."))
+        assertTrue(took("PLAY_AUDIO: ignore; time=+1m ago"))
+        assertFalse("the uid's record wins", took("Uid mode: PLAY_AUDIO: allow\nPLAY_AUDIO: ignore"))
+        assertFalse(took("No operations.\nDefault mode: allow"))
+    }
+
+    @Test fun aCloneThatCannotBeMutedDoesNotUndoTheApp() {
+        val before = VScreenShell.runner
+        val asked = ArrayList<String>()
+        // Two users have the app; the system refuses to touch the clone's record, or the app's own ([refused]).
+        fun mute(refused: Int): VScreenMute.Change {
+            asked.clear()
+            VScreenShell.runner = { argv, _ ->
+                val line = argv.joinToString(" ")
+                asked += line
+                val clone = "--user 999" in line
+                val out = when {
+                    line == "pm list users" -> "Users:\n\tUserInfo{0:Owner:c13} running\n\tUserInfo{999:Clone:4001010} running\n"
+                    "list packages" in line -> "package:com.example.chat uid:" + if (clone) "99910123" else "10123"
+                    " set " in line -> if (clone == (refused == 999)) "SecurityException: not allowed" else ""
+                    " get " in line -> if (clone == (refused == 999)) "PLAY_AUDIO: allow" else "Uid mode: PLAY_AUDIO: ignore\nPLAY_AUDIO: ignore"
+                    else -> ""
+                }
+                com.kilon.agentvscreen.host.ShizukuManager.ProcessResult(0, out, "")
+            }
+            return VScreenMute.mute("com.example.chat")
+        }
+        try {
+            assertTrue("the app itself is quiet", mute(refused = 999).ok)
+            assertTrue("the clone was tried", asked.any { "--user 999" in it && " set " in it })
+            assertFalse(mute(refused = 0).ok)
+            assertFalse("nothing is left half done", asked.any { "--user 999" in it && " set " in it })
+        } finally { VScreenShell.runner = before }
+    }
+
     @Test fun aSharedUidListsAllItsPackages() {
         val m = PlayAudio.packagesByUid("package:a.b uid:10500\npackage:c.d uid:10500\npackage:e.f\nnot a line\n")
         assertEquals(mapOf(10500 to listOf("a.b", "c.d")), m)

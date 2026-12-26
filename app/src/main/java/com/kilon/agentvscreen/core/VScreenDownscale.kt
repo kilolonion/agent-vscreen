@@ -231,6 +231,30 @@ internal object VScreenDownscale {
     private val token = HashMap<Int, Long>()
     private val notes = HashMap<Int, String>()
     private val lateScaled = HashSet<String>()
+    /** Seen drawing at full size on a screen of this size. In memory only: a system update or a setting may change it. */
+    private val full = HashSet<String>()
+    private fun mark(d: VScreenDisplay, pkg: String) = "$pkg ${d.width}x${d.height}"
+
+    /** How the system scales [pkg] on [d]: the window's scale and what is cut off, null where it does not say. */
+    class Scaling(val scale: Double?, val crop: Crop?) { val scaled get() = (scale != null && scale > 1.02) || crop?.cropped == true }
+
+    /**
+     * Asked right after a launch. It takes two dumps of the system, the larger part of a launch, so an app that was found at
+     * full size once is not asked about again ([again]: do); should it be scaled later, [watchAfterLaunch] sees that and
+     * forgets it here.
+     */
+    fun afterLaunch(d: VScreenDisplay, pkg: String, again: Boolean): Scaling {
+        if (!again && synchronized(full) { mark(d, pkg) in full }) return Scaling(1.0, null)
+        val s = scaling(d, pkg)
+        if (!again && s.scale != null && !s.scaled) synchronized(full) { full += mark(d, pkg) }
+        return s
+    }
+
+    private fun scaling(d: VScreenDisplay, pkg: String): Scaling {
+        val crop = java.util.concurrent.CompletableFuture.supplyAsync { surfaceCrop(pkg) }
+        return Scaling(VScreenShell.windowScale(d.displayId, pkg), crop.get())
+    }
+
     private fun note(displayId: Int, s: String) { synchronized(notes) { notes[displayId] = s }; AppLogger.info(TAG, s) }
 
     /** Consume the pending late-downscale notice for [displayId] (wired into the next reply's 【注意】). */
@@ -256,11 +280,11 @@ internal object VScreenDownscale {
                 val wait = t0 + at - SystemClock.elapsedRealtime()
                 if (wait > 0) Thread.sleep(wait)
                 if (!alive() || VScreenShell.topPackage(d.displayId) != pkg) return@Thread
-                val gs = VScreenShell.windowScale(d.displayId, pkg)
-                val crop = surfaceCrop(pkg)
-                if (!((gs != null && gs > 1.02) || crop?.cropped == true)) continue
+                val s = scaling(d, pkg)
+                if (!s.scaled) continue
                 synchronized(lateScaled) { lateScaled += pkg }
-                val what = "compat ${gs?.let { "%.2f".format(it) } ?: "?"}x" + (crop?.let { ", ${it.describe()}" } ?: "")
+                synchronized(full) { full.removeAll { it.startsWith("$pkg ") } }
+                val what = "compat ${s.scale?.let { "%.2f".format(it) } ?: "?"}x" + (s.crop?.let { ", ${it.describe()}" } ?: "")
                 note(d.displayId, tr(S.vscreen_downscale_was_scaled_by_the_system, pkg, at / 1000, what) + fitHint(pkg))
                 return@Thread
             }

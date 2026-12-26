@@ -77,6 +77,9 @@ class V200Beta11CloudflareTest {
         assertTrue(Cloudflared.explain("2026-11-25T02:00:00Z ERR Provided Tunnel token is not valid")!!.contains("令牌"))
         assertTrue(Cloudflared.explain("ERR Unable to reach the origin service. dial tcp 127.0.0.1:18790: connect: connection refused")!!.contains("127.0.0.1:18790"))
         assertNull(Cloudflared.explain("INF Starting metrics server"))
+        val asking = "2026-12-22T02:00:00Z WRN Bootstrap request failed; retrying error=\"dial tcp: i/o timeout\""
+        assertTrue(com.kilon.agentvscreen.host.isTunnelTrouble(asking)); assertTrue(Cloudflared.explain(asking)!!.contains("Cloudflare"))
+        assertFalse(com.kilon.agentvscreen.host.isTunnelTrouble("2026-12-22T02:00:00Z WRN The user running cloudflared process has a GID"))
         val base = "https://phone.example.com"
         assertEquals(TunnelSelfTest.Ok, Cloudflared.judge(base, 200, """{"resource":"$base/mcp"}"""))
         assertTrue((Cloudflared.judge(base, 530, "error code: 1033") as TunnelSelfTest.Failed).title.contains("未连接"))

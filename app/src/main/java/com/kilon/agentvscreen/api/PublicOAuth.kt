@@ -7,6 +7,7 @@ import android.content.Context
 import android.util.Base64
 import androidx.core.util.AtomicFile
 import com.kilon.agentvscreen.BuildConfig
+import com.kilon.agentvscreen.cmd.ScreenText
 import com.kilon.agentvscreen.host.AppLogger
 import com.kilon.agentvscreen.host.Audit
 import com.kilon.agentvscreen.host.StrongConfirm
@@ -839,8 +840,8 @@ object PublicOAuth {
             return oauthError(400, "invalid_client_metadata", "Supported application_type: native, web")
         }
 
-        val rawName = body.optString("client_name").trim().replace(Regex("[\\r\\n\\t]+"), " ").take(64)
-        val clientName = rawName.ifEmpty { "MCP Client" }
+        // It is shown on the confirmation page: nothing in it may break the line or turn the words around it.
+        val clientName = ScreenText.clean(body.optString("client_name"), maxLen = 64).ifEmpty { "MCP Client" }
         val reqScope = body.optString("scope").takeIf { it.isNotBlank() && !body.isNull("scope") }?.take(128)
         val clientId = "pub_" + randomHex(12)
         val client = RegisteredClient(clientId, clientName, uris, reqScope, null, now, deviceOnly = deviceOnly)

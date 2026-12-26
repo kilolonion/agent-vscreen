@@ -7,7 +7,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import com.kilon.agentvscreen.host.AppLogger
+import java.nio.ByteBuffer
 import java.nio.FloatBuffer
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -176,6 +178,7 @@ internal object VScreenPaddleOcr {
             synchronized(this) {
                 val e = engine ?: return false
                 engine = null
+                read.clear()
                 runCatching { e.det.close() }
                 runCatching { e.rec.close() }
             }
@@ -365,13 +368,16 @@ internal object VScreenPaddleOcr {
         boxes: List<DetBox>,
         onHandle: ((OnnxRuntime.ActiveHandle) -> Unit)? = null,
     ): List<VScreenOcr.Item> {
-        val widths = IntArray(boxes.size) { i ->
-            val crop = boxes[i].crop
-            PaddleRecognitionInput.widthFor(crop.width(), crop.height())
-        }
         val items = ArrayList<VScreenOcr.Item>()
-        PaddleRecognitionInput.forEachBatch(widths, { i ->
-            PaddleRecognitionInput.pixels(frame, boxes[i].crop, widths[i])
+        val inks = boxes.map { Ink.of(frame, it.crop) }
+        val left = boxes.indices.filter { i ->
+            val known = read[inks[i].key]
+            if (known != null) items += items(boxes[i], known.map { it.moved(inks[i].left.toFloat()) })
+            known == null
+        }
+        val widths = IntArray(left.size) { n -> boxes[left[n]].crop.let { PaddleRecognitionInput.widthFor(it.width(), it.height()) } }
+        PaddleRecognitionInput.forEachBatch(widths, { n ->
+            PaddleRecognitionInput.pixels(frame, boxes[left[n]].crop, widths[n])
         }) { batch, mw, input ->
             val recShape = longArrayOf(batch.size.toLong(), 3, PaddleRecognitionInput.HEIGHT.toLong(), mw.toLong())
             OnnxTensor.createTensor(e.env, FloatBuffer.wrap(input), recShape).use { t ->
@@ -381,9 +387,14 @@ internal object VScreenPaddleOcr {
                         val shape = out.info.shape
                         val steps = shape[1].toInt()
                         val classes = shape[2].toInt()
-                        val buf = out.floatBuffer
-                        batch.forEachIndexed { bi, i ->
-                            items += decode(e, buf, bi * steps * classes, steps, classes, mw, boxes[i], widths[i])
+                        // A copy on the heap already; read as the array it is, millions of numbers a batch.
+                        val v = out.floatBuffer.let { b -> if (b.hasArray() && b.arrayOffset() == 0) b.array() else FloatArray(b.remaining()).also(b::get) }
+                        batch.forEachIndexed { bi, n ->
+                            val i = left[n]
+                            val crop = boxes[i].crop
+                            val chars = decode(e, v, bi * steps * classes, steps, classes, mw, widths[n]).map { it.scaled(crop.width().toFloat() / widths[n], crop.left.toFloat()) }
+                            read[inks[i].key] = chars.map { it.moved(-inks[i].left.toFloat()) }
+                            items += items(boxes[i], chars)
                         }
                     }
                 }
@@ -393,10 +404,28 @@ internal object VScreenPaddleOcr {
         return items
     }
 
-    private class Ch(val text: String, val centre: Float, val start: Float, val end: Float, val score: Float)
+    /** One character, and where it is: in the pixels of the model's input, then of the frame. */
+    internal class Ch(val text: String, val centre: Float, val score: Float) {
+        fun scaled(by: Float, from: Float) = Ch(text, from + centre * by, score)
+        fun moved(by: Float) = Ch(text, centre + by, score)
+    }
 
-    /** Greedy CTC decode of one crop, split into items with character boxes. */
-    private fun decode(e: Engine, buf: FloatBuffer, base: Int, steps: Int, classes: Int, mw: Int, box: DetBox, width: Int): List<VScreenOcr.Item> {
+    /**
+     * Lines read before, by their ink: most of a page is the same after a tap, and the same but further up after a scroll,
+     * and reading a line takes far longer than finding it. In memory only, gone with the models.
+     */
+    private val read = object {
+        private val lines = object : LinkedHashMap<Ink.Key, List<Ch>>(256, 0.75f, true) {
+            override fun removeEldestEntry(eldest: Map.Entry<Ink.Key, List<Ch>>) = size > KEPT_LINES
+        }
+        @Synchronized operator fun get(k: Ink.Key): List<Ch>? = lines[k]
+        @Synchronized operator fun set(k: Ink.Key, v: List<Ch>) { lines[k] = v }
+        @Synchronized fun clear() = lines.clear()
+    }
+    private const val KEPT_LINES = 800
+
+    /** Greedy CTC decode of one crop; empty when it is not read with any certainty. */
+    private fun decode(e: Engine, v: FloatArray, base: Int, steps: Int, classes: Int, mw: Int, width: Int): List<Ch> {
         val stride = mw.toFloat() / steps
         val usable = min(steps, ceil(width / stride).toInt() + 1)
         val chars = ArrayList<Ch>()
@@ -406,9 +435,7 @@ internal object VScreenPaddleOcr {
         var runLen = 0
         fun close(tEnd: Int) {
             if (prev != 0 && runStart >= 0 && prev < e.chars.size) {
-                val s = runStart * stride
-                val en = tEnd * stride
-                chars += Ch(e.chars[prev], (s + en) / 2f, s, en, runScore / runLen)
+                chars += Ch(e.chars[prev], (runStart + tEnd) * stride / 2f, runScore / runLen)
             }
         }
         for (t in 0 until usable) {
@@ -416,8 +443,8 @@ internal object VScreenPaddleOcr {
             var bestV = -Float.MAX_VALUE
             val off = base + t * classes
             for (ci in 0 until classes) {
-                val v = buf.get(off + ci)
-                if (v > bestV) { bestV = v; best = ci }
+                val x = v[off + ci]
+                if (x > bestV) { bestV = x; best = ci }
             }
             if (best != prev) {
                 close(t)
@@ -427,19 +454,19 @@ internal object VScreenPaddleOcr {
             runScore += bestV; runLen++
         }
         close(usable)
-        if (chars.isEmpty()) return emptyList()
-        if (chars.map { it.score }.average() < REC_MIN_SCORE) return emptyList()
+        return if (chars.isEmpty() || chars.map { it.score }.average() < REC_MIN_SCORE) emptyList() else chars
+    }
 
-        // Crop pixels -> frame pixels.
+    /** What was read in [box], split into items with character boxes. */
+    private fun items(box: DetBox, chars: List<Ch>): List<VScreenOcr.Item> {
         val crop = box.crop
-        val kx = crop.width().toFloat() / width
         val tight = box.tight
         val top = tight.top
         val bottom = tight.bottom
         val textH = (bottom - top).coerceAtLeast(1)
         val ink = chars.filter { it.text.isNotBlank() }
         if (ink.isEmpty()) return emptyList()
-        val centres = ink.map { crop.left + it.centre * kx }
+        val centres = ink.map { it.centre }
         val gaps = centres.zipWithNext { a, b -> b - a }
         val pitch = if (gaps.isEmpty()) textH * 0.8f else gaps.sorted()[gaps.size / 2]
         val halfEdge = min(pitch, textH.toFloat()) / 2f
@@ -476,6 +503,47 @@ internal object VScreenPaddleOcr {
         }
         flush(ink.size)
         return out
+    }
+}
+
+/** The written part of a crop: what differs from the ground it stands on, wherever in the crop that is. */
+internal class Ink(val left: Int, val key: Key) {
+    /** [sum] over every pixel: what is read here also decides what the user is asked about, so no page may pass for another. */
+    data class Key(val w: Int, val h: Int, val sum: ByteBuffer)
+
+    companion object {
+        /** So much of a colour has to change to be ink; less is the ground, shaded. */
+        private const val STEP = 20
+
+        fun of(frame: Bitmap, c: Rect): Ink {
+            val px = IntArray(c.width() * c.height())
+            frame.getPixels(px, 0, c.width(), c.left, c.top, c.width(), c.height())
+            return of(px, c.width(), c.height()).let { Ink(c.left + it.left, it.key) }
+        }
+
+        fun of(px: IntArray, w: Int, h: Int): Ink {
+            val ground = ground(px, w, h)
+            fun inked(p: Int) = abs((p and 0xFF) - (ground and 0xFF)) > STEP || abs((p shr 8 and 0xFF) - (ground shr 8 and 0xFF)) > STEP || abs((p shr 16 and 0xFF) - (ground shr 16 and 0xFF)) > STEP
+            var x0 = w; var x1 = -1; var y0 = h; var y1 = -1
+            for (y in 0 until h) for (x in 0 until w) if (inked(px[y * w + x])) {
+                if (x < x0) x0 = x; if (x > x1) x1 = x
+                if (y < y0) y0 = y; y1 = y
+            }
+            if (x1 < 0) { x0 = 0; x1 = w - 1; y0 = 0; y1 = h - 1 }
+            val iw = x1 - x0 + 1; val ih = y1 - y0 + 1
+            val bytes = ByteBuffer.allocate((iw * ih + 1) * 4)
+            bytes.asIntBuffer().apply { put(ground); for (y in y0..y1) put(px, y * w + x0, iw) }
+            return Ink(x0, Key(iw, ih, ByteBuffer.wrap(java.security.MessageDigest.getInstance("SHA-256").digest(bytes.array()))))
+        }
+
+        /** The colour most of the edge has: a crop is a little larger than what is written in it. */
+        private fun ground(px: IntArray, w: Int, h: Int): Int {
+            val n = HashMap<Int, Int>()
+            fun see(p: Int) = n.merge(p, 1, Int::plus)
+            for (x in 0 until w) { see(px[x]); see(px[(h - 1) * w + x]) }
+            for (y in 0 until h) { see(px[y * w]); see(px[y * w + w - 1]) }
+            return n.maxBy { it.value }.key
+        }
     }
 }
 

@@ -114,8 +114,9 @@ internal fun VScreenOffloadHandler.status(sid: String?, args: OffloadArgs): Nati
         .also { o -> if (BackgroundOperation.state.value.userStopped) o.put("user_stopped_note", BackgroundOperation.userStoppedMessage()) }
         .put("window_hidden_by_user", s.windowHidden)
         .put("remote", when (com.kilon.agentvscreen.api.ApiConfig.tailnetMode) {
-            com.kilon.agentvscreen.host.Tailnet.Mode.BUILTIN -> com.kilon.agentvscreen.host.Tailnet.json(context)
-            com.kilon.agentvscreen.host.Tailnet.Mode.SYSTEM -> JSONObject().put("mode", "system").put("ip", com.kilon.agentvscreen.host.HostService.server?.tailAddress ?: JSONObject.NULL)
+            // A cloud client has no use for the private network's name (often the user's mail address), address and devices.
+            com.kilon.agentvscreen.host.Tailnet.Mode.BUILTIN -> if (Call.current()?.source == Call.Source.PUBLIC) JSONObject().put("mode", "builtin") else com.kilon.agentvscreen.host.Tailnet.json(context)
+            com.kilon.agentvscreen.host.Tailnet.Mode.SYSTEM -> JSONObject().put("mode", "system").also { if (Call.current()?.source != Call.Source.PUBLIC) it.put("ip", com.kilon.agentvscreen.host.HostService.server?.tailAddress ?: JSONObject.NULL) }
             else -> JSONObject().put("mode", "off")
         })
         .also { o -> d?.let { o.put("accessibility_sees_display", BackgroundOperation.nodeRoots(it.displayId).isNotEmpty()) } }

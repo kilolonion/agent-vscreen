@@ -5,6 +5,9 @@ import com.kilon.agentvscreen.steps
 import com.kilon.agentvscreen.tr
 
 import androidx.compose.foundation.border
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.draw.shadow
 import android.annotation.SuppressLint
 import android.content.Context
@@ -1091,7 +1094,9 @@ internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (
                 Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(cs.surfaceContainer)
                     .then(if (s.miniShowControls) Modifier.tapOrEat { if (s.miniTapToExpand) Overlay.fromMini() } else Modifier),
             ) {
-                if (picture != null) picture(owner) else VScreenLiveFrame(owner, Modifier.fillMaxSize())
+                var foot by remember { mutableStateOf(0) }
+                CompositionLocalProvider(LocalFoot provides foot) { if (picture != null) picture(owner) else VScreenLiveFrame(owner, Modifier.fillMaxSize(), subtitles = false) }
+                Spoken(owner, mk, Modifier.align(Alignment.BottomCenter), if (s.miniShowControls && action != null) (32 * mk).dp else (6 * mk).dp) { foot = it }
                 val asks = waiting.size + if (review != null || showing) 1 else 0
                 if (asks > 0) Box(Modifier.fillMaxSize().background(cs.surface.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) { AskMark(22f, asks) }
             }
@@ -1164,7 +1169,9 @@ internal fun OverlayContent(fixed: BackgroundOperation.State? = null, picture: (
         Box(Modifier.width(w).height(h).glowBorder(mode, corner, pad = PAD - 1.dp)) {
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(cs.surfaceContainer)) {
                 // The picture: the only layer whose fingers reach the background screen.
-                PictureLayer(owner, k, picture)
+                var foot by remember { mutableStateOf(0) }
+                CompositionLocalProvider(LocalFoot provides foot) { PictureLayer(owner, k, picture) }
+                Spoken(owner, k, Modifier.align(Alignment.BottomCenter), if (action != null || Overlay.barShown.value) (42 * k).dp else (9 * k).dp) { foot = it }
                 if (mine != null) Column(
                     Modifier.fillMaxSize().eatTouches().background(cs.surfaceContainer).padding((12 * k).dp),
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
@@ -1345,7 +1352,7 @@ private fun PictureLayer(owner: String, k: Float, picture: (@Composable (String)
             }
         }
     }) {
-        if (picture != null) picture(owner) else VScreenLiveFrame(owner, Modifier.fillMaxSize())
+        if (picture != null) picture(owner) else VScreenLiveFrame(owner, Modifier.fillMaxSize(), subtitles = false)
 
         // Gesture hint (a tap on the picture while the AI has the screen).
         var now by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
@@ -1369,6 +1376,24 @@ private fun PictureLayer(owner: String, k: Float, picture: (@Composable (String)
             }
             Icon(Icons.Filled.PanTool, null, tint = Color.White, modifier = Modifier.offset { IntOffset(holdAt.x.roundToInt() - 24, holdAt.y.roundToInt() - 24) }.size(16.dp))
         }
+    }
+}
+
+/** What a realtime model is saying, in letters made for this window and not for the screen in it, and who is heard. [covers]: the pixels it takes at the bottom. */
+@Composable
+private fun Spoken(owner: String, k: Float, modifier: Modifier, up: Dp, covers: (Int) -> Unit) {
+    if (!com.kilon.agentvscreen.live.Live.isLive(owner)) return
+    val marks by com.kilon.agentvscreen.live.Live.board.marks.collectAsState()
+    val live by com.kilon.agentvscreen.live.Live.state.collectAsState()
+    val said = (marks.firstOrNull { it.subtitle }?.shape as? com.kilon.agentvscreen.live.Shape.Words)?.text
+    val heard = live.talk != com.kilon.agentvscreen.live.Live.Talk.NOBODY
+    if (said == null && !heard) return
+    val c = MiuixTheme.colorScheme
+    DisposableEffect(Unit) { onDispose { covers(0) } }
+    Column(modifier.onSizeChanged { covers(it.height) }.padding(bottom = up).padding(horizontal = (8 * k).dp).glassSheet(RoundedCornerShape((12 * k).dp)).padding(horizontal = (9 * k).dp, vertical = (6 * k).dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        if (heard) LiveWave(live, Modifier.width((84 * k).dp).height((20 * k).dp))
+        if (said != null) Text(said, color = c.onSurface, fontSize = (11.5f * k).sp, lineHeight = (15.5f * k).sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
     }
 }
 

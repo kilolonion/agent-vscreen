@@ -119,10 +119,8 @@ class VScreenAccessibilityService : AccessibilityService() {
                         e.text.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }.joinToString(" "),
                         maxLen = 200,
                     )
-                    if (pkg.isNotEmpty() && joined.isNotEmpty()) {
-                        recordToast(pkg, joined, System.currentTimeMillis(), now)
-                        AppLogger.info("A11yToast", "pkg=$pkg text=${joined.take(120)}")
-                    }
+                    // Any app's, on the user's screen too: never into the log, which `diag` hands out.
+                    if (pkg.isNotEmpty() && joined.isNotEmpty()) recordToast(pkg, joined, System.currentTimeMillis(), now)
                 }
             }
         }

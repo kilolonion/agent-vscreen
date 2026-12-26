@@ -119,6 +119,7 @@ KeptPack.kt[PD7M]: F:把选中的应用笔记、习惯和操作段导出为可�
 LoopWatchdog.kt[RR8M]: F:App与特权进程通用的后台循环看门狗：托管线程(startLoop)及外部协程/HandlerThread(registerExternal)，提供1s/2s/5s/30s指数退避、60s内5次崩溃熔断、世代防竞态与健康快照 | R:code:app/src/main/java/com/kilon/agentvscreen/host/Liveness.kt,code:app/src/main/java/com/kilon/agentvscreen/host/Readiness.kt,code:app/src/main/java/com/kilon/agentvscreen/core/Gate.kt,code:app/src/main/java/com/kilon/agentvscreen/core/VScreenDisplayService.kt | A:LoopWatchdog.startLoop,registerExternal,snapshot,unhealthyCriticalNames,unhealthyFromJson,process | S:绝不吞VirtualMachineError必原样重抛；InterruptedException、handle.stop、ctx.stopCleanly或!shouldRun均作正常退出清expected不误报降级；以generation号隔离同名重建线程防旧线程finally覆盖新态；unhealthyCriticalNames与unhealthyFromJson仅报critical且tripped或expected&&!alive项
 OnnxRuntime.kt[RP7M]: F:统一ONNX Runtime全局非自旋共享线程池配置与常驻推理诊断，服务PP-OCRv6与图标检测器并记录并发、热状态、超时迟到及卡死推理 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenPaddleOcr.kt,code:app/src/main/java/com/kilon/agentvscreen/core/VScreenDetector.kt,code:app/src/main/java/com/kilon/agentvscreen/host/ThermalGuard.kt | A:OnnxRuntime.environment,sessionOptions,runInference,recordLatePipelineCompletion,perceptionJson,stuckTimedOut | S:固定禁用单会话线程池与线程自旋防发热争抢；原生推理无法中断，ActiveHandle与computing()供ThermalGuard判别仍在运行或超时卡死；仅留近50条
 PackageNames.kt[CS6T]: F:纯Kotlin的Android包名与进程名严格格式校验器，供特权命令构造、ExecAllowlist与/data/local/tmp持久化状态反序列化共享 | R:code:app/src/main/java/com/kilon/agentvscreen/core/ExecAllowlist.kt,code:app/src/main/java/com/kilon/agentvscreen/core/PlayAudio.kt,code:app/src/main/java/com/kilon/agentvscreen/core/VScreenDisplayService.kt | A:PackageNames.isValid,isValidProcess,requireValid,MAX_LENGTH | S:包名限3..128字符且至少含一段点分标识符，进程名限3..192字符仅允单冒号子进程后缀，杜绝参数/标志注入与空白/元字符
+ShellFile.kt[RS5T]: F:特权进程在/data/local/tmp写状态文件：新建临时文件写完再原子替换，不跟随符号链接，root写的归还给shell | R:code:app/src/main/java/com/kilon/agentvscreen/core/HelperOwner.kt,code:app/src/main/java/com/kilon/agentvscreen/core/Gate.kt,code:app/src/main/java/com/kilon/agentvscreen/core/RootMain.kt,code:app/src/main/java/com/kilon/agentvscreen/core/VScreenDisplayService.kt | A:ShellFile.write | S:该目录归shell，任何shell进程都能预先放置同名链接；root按名写入或改属主会作用到链接目标
 Pictures.kt[CP7T]: F:图片编码唯一入口：每种用途的最长边与JPEG质量表，缩放与写文件 | R:code:app/src/main/java/com/kilon/agentvscreen/api/ImagePolicy.kt | A:Pictures.Use,fit,write | S:其他文件禁止直接调用Bitmap.compress(有测试守住)
 PlayAudio.kt[DH6S]: F:PLAY_AUDIO应用操作的读取、静音判定及直接argv命令组生成与解析(纯函数)，并解析音频服务的播放器列表判断是否真的还在出声 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenMute.kt,code:app/src/main/java/com/kilon/agentvscreen/core/PackageNames.kt | A:PlayAudio.parse,silent,silenceArgvs,giveBackArgvs,readArgv,Player | S:命令用silenceArgvs/giveBackArgvs/readArgv直传argv经ExecAllowlist执行，不走sh -c；appops get须UID与包两条都allow才恢复；播放器列表跳过事件日志
 ScreenPhase.kt[DB7T]: F:副屏当前阶段的唯一推导(离线/无屏/已停止/被接管/他人占用/空闲/休眠/自己活动)及各阶段对动作的拒绝表 | R:code:app/src/main/java/com/kilon/agentvscreen/core/BackgroundOperation.kt | A:ScreenPhase.of,refusal | S:阶段从State推导而不存储，避免与状态不一致
@@ -165,6 +166,7 @@ Meter.kt[KO6S]: F:回复成本纯函数计量器：统计正文与可选结构�
 HelperOwner.kt[RR7S]: F:特权副屏助手按Android用户单实例：/data/local/tmp记录每个用户当前助手pid，新助手启动Gate前认领并接管端口，旧助手发现被替换后自行收尾退出，无记录的遗留助手被结束 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenDisplayService.kt,code:app/src/main/java/com/kilon/agentvscreen/core/Gate.kt,code:app/src/main/java/com/kilon/agentvscreen/core/RootMain.kt | A:HelperOwner.claim,replaced,drop,verdict,isHelper,helperOnPort | S:记录先写临时文件再rename，root写完chown给shell；记录缺失、不可读或进程已死都不算被替换；持口者先判定再认领；别的用户助手不动
 ModelIdle.kt[RP6T]: F:读屏模型(PP-OCR、无字检测器、ML Kit)按最后使用时间在任何服务模式下空闲5分钟后关闭，服务停止时关闭全部未在使用的模型 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenPaddleOcr.kt,code:app/src/main/java/com/kilon/agentvscreen/core/VScreenDetector.kt,code:app/src/main/java/com/kilon/agentvscreen/core/VScreenOcr.kt,code:app/src/main/java/com/kilon/agentvscreen/host/HostService.kt | A:used,releaseAll,sweep,Model,IDLE_MS | S:正在推理的模型绝不关闭；定时检查只在有模型加载时运行，异常须在任务内捕获以免取消调度；下次读屏自动重建
 PictureFeed.kt[KA5S]: F:根据持续纯色、树中文字与窗口保护证据判断画面通道停滞，规划无感重接并记录恢复情况 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenPerception.kt,code:app/src/main/java/com/kilon/agentvscreen/core/VScreenShell.kt | A:PictureFeed.stuck,next,secureWindowIn,secureWindowState,reattaches,recoveries | S:只认同一窗口段内目标显示、明确可见且带SECURE的证据，忽略隐藏窗口和尾部汇总；缺证返回未知，不能跨显示继承保护标志。重接表面不重建副屏
+Egress.kt[EG8S]: F:在特权进程里为实时厂商提供以shell身份出网的中转：限定域名的CONNECT代理与指向单个公网地址的TCP/UDP转发 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenDisplayService.kt,code:app/src/main/java/com/kilon/agentvscreen/live/LiveNet.kt | A:proxy,forward,closeAll,asked,isPublic | S:只监听回环，域名须在名单内且只到443；UDP按本地来源各用一个外部套接字；空闲60秒自动关闭
 
 ===/<repository>/app/src/main/java/com/kilon/agentvscreen/host/===
 A11yHeal.kt[RR5T]: F:只读无障碍断开后按曾经授权、主动拒绝、限频和系统阻挡结果决定是否尝试恢复 | R:code:app/src/main/java/com/kilon/agentvscreen/host/Heal.kt | A:want,wanted,onLost,userOff,blocked,maybeHeal | S:用户关闭或设备阻挡时不循环重开；尝试只添加本应用服务
@@ -215,6 +217,33 @@ RootBackend.kt[IH8M]: F:在 Root 路径单飞启动或认领特权显示服务�
 RootLink.kt[IS7T]: F:导出的provider，接收root进程交来的屏幕服务binder，无数据 | R:code:app/src/main/java/com/kilon/agentvscreen/core/RootMain.kt,code:app/src/main/java/com/kilon/agentvscreen/host/RootBackend.kt | A:RootLink.call,${applicationId}.root | S:只接受uid 0与2000，普通应用无法冒充塞入服务
 Reach.kt[DR6T]: F:按三种开启级别判定每个接入入口此刻是否在线，并在用户停留接入页面时请求唤醒与保留按需服务 | R:code:app/src/main/java/com/kilon/agentvscreen/host/ServiceControl.kt,code:app/src/main/java/com/kilon/agentvscreen/host/OnDemand.kt,code:app/src/main/java/com/kilon/agentvscreen/host/PublicAccess.kt,code:app/src/main/java/com/kilon/agentvscreen/host/Access.kt | A:Reach,state,now,onlineTime,label,UserHold | S:本机入口能唤醒服务；内置与系统Tailscale和公网住在服务里只随服务在线，按需时绝不单独撑住服务；入口开关表示允许接入而非运行
 
+===/<repository>/app/src/main/java/com/kilon/agentvscreen/live/===
+Live.kt[LV1S]: F:唯一的实时操控会话：以保留会话名@live占用副屏，管理连接、指令排队与撤回、断线续接、提问、空闲关闭、过热与接管，并为页面发布状态 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveHands.kt,code:app/src/main/java/com/kilon/agentvscreen/live/LiveProvider.kt,code:app/src/main/java/com/kilon/agentvscreen/core/ManualScreen.kt | A:SESSION,isLive,start,say,mic,end,open,State | S:指令只在到达时的修订号下执行；画面先到再说第一句话；结束由任意线程触发且只生效一次
+LiveHands.kt[LH2E]: F:在副屏执行实时模型的指令，复用act的应用规则、付款确认、接管与历元检查，写入任务记录与审计 | R:code:app/src/main/java/com/kilon/agentvscreen/core/Guard.kt,code:app/src/main/java/com/kilon/agentvscreen/core/BackgroundOperation.kt,code:app/src/main/java/com/kilon/agentvscreen/host/Consent.kt | A:perform,home,open,lift,scale,sweep | S:需要画面的指令必须对得上仍有效的画面；忘抬的手指用cancel收回，绝不抬起
+LiveModel.kt[LM3T]: F:厂商中立的指令、步骤、结果与故障类型 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveHands.kt | A:LiveCommand,LiveStep,LiveOutcome,LiveFault,Axis | S:故障细节只放短技术事实，不放令牌或网页
+LivePrefs.kt[LP4T]: F:实时操控的页面开关、标注/指针/语音开关、厂商与选项设置 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveProvider.kt | A:enabled,load,provider,option | S:默认开启；关闭页面即结束会话
+LiveProvider.kt[LR5T]: F:厂商适配接口：账号、选项、连接与事件，以及厂商列表 | R:code:app/src/main/java/com/kilon/agentvscreen/live/skydive/SkydiveProvider.kt | A:LiveProvider,LiveAccount,LiveLink,LiveEvents,LiveProviders | S:厂商不得直接操作副屏
+LiveVoice.kt[VC7E]: F:实时会话的声音：点下即录，连接期间先存着，按说话速度交给连接并靠缩短停顿追上；判断用户与模型谁在说及音量 | R:code:app/src/main/java/com/kilon/agentvscreen/live/Live.kt | A:record,take,played,silent,behindMs | S:只在内存中保留未发出的录音；模型说话时麦克风里的声音不算用户说的
+LiveScreen.kt[LS6E]: F:把副屏画面作为视频源，限帧并登记每张已发画面对应的尺寸、代次与控制历元 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenDisplay.kt | A:start,book,find,current,awaitFirst,fits | S:落定的最后一帧不受限帧约束；静止画面每500毫秒重发；按时间就近匹配画面，不要求时间戳完全一致
+LiveNet.kt[LN7S]: F:判断VPN是否把本应用排除在外并为实时厂商选路，改写WebRTC应答地址使媒体走中转 | R:code:app/src/main/java/com/kilon/agentvscreen/core/Egress.kt,code:app/src/main/java/com/kilon/agentvscreen/core/VScreenRemoteDisplay.kt,code:app/src/main/java/com/kilon/agentvscreen/live/LiveProvider.kt | A:LiveNet,LiveRoute,LiveWay,relayed,withoutLoopback | S:有VPN且本应用不在其中时先走shell，未见VPN时shell作后备，本应用在VPN内时只走自身；检查只在用户点登录、检查、点输入框或开始会话时进行；不改动也不绕过用户的VPN
+LiveMarks.kt[LK5S]: F:标注的形状与坐标，以及全局唯一的标注板：增改、草稿、清除、擦除 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LivePainter.kt | A:LiveMark,Shape,Spot,LiveBoard | S:标注板内坐标是屏幕占比；字幕同时只有一条
+LivePainter.kt[LX6T]: F:把标注、字幕与指针画到任意画布，模型视频与用户预览共用 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveMarks.kt | A:marks,pointer,colorOf,unit | S:尺寸一律按短边折算；每线程一个实例
+LiveLog.kt[LG8T]: F:在本机保存最近50次实时会话的对话记录 | R:code:app/src/main/java/com/kilon/agentvscreen/live/Live.kt | A:entries,load,add,remove,clear,Entry | S:只存对话与故障说明，不存令牌或画面
+LiveNotice.kt[LO1T]: F:用户离开本应用时，用通知送达实时任务的答复 | R:code:app/src/main/java/com/kilon/agentvscreen/live/Live.kt | A:answer,cancel | S:-
+
+===/<repository>/app/src/main/java/com/kilon/agentvscreen/live/rtc/===
+RtcPeer.kt[RP7E]: F:通用WebRTC连接：H.264视频、可选双向语音与一条JSON数据通道 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveScreen.kt,code:app/src/main/java/com/kilon/agentvscreen/live/rtc/ScreenVideo.kt | A:offer,answer,send,mic,post,close | S:所有WebRTC调用在同一线程；告别消息先发完再按依赖次序释放
+ScreenVideo.kt[RV8E]: F:副屏帧转I420、缩放、转正并携带其画面信息送入WebRTC | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveScreen.kt | A:sizeFor,pictureOf | S:缓冲按引用计数释放；宽高须为偶数
+Stencil.kt[RS9E]: F:把半透明标注图预先换算后叠到I420画面 | R:code:app/src/main/java/com/kilon/agentvscreen/live/rtc/ScreenVideo.kt | A:Stencil,onto | S:只改动被覆盖的像素，不动行尾填充
+
+===/<repository>/app/src/main/java/com/kilon/agentvscreen/live/skydive/===
+FrameStamp.kt[SF1E]: F:在H.264首个切片前写入Skydive识别画面的时间戳SEI | R:code:app/src/main/java/com/kilon/agentvscreen/live/skydive/SkydiveProvider.kt | A:FrameStamp,StampedEncoders | S:须插入防起始码字节；小数部分向上取整
+SkydiveAccount.kt[SA2S]: F:ChatGPT OAuth登录(PKCE、本机回调端口或手工粘贴地址)，令牌经AndroidKeyStore加密保存与续期，换令牌失败时只记录状态码与服务给出的错误代码 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveProvider.kt,code:app/src/main/java/com/kilon/agentvscreen/host/UserHold.kt | A:signIn,finishWith,credentials,signOut | S:令牌与授权码绝不进日志；续期被拒即退出登录
+SkydiveProvider.kt[SP3T]: F:Skydive适配器：选项、握手与连接的组装 | R:code:app/src/main/java/com/kilon/agentvscreen/live/rtc/RtcPeer.kt,code:app/src/main/java/com/kilon/agentvscreen/live/skydive/SkydiveWire.kt,code:app/src/main/java/com/kilon/agentvscreen/live/skydive/SkydiveSignal.kt | A:SkydiveProvider | S:401只用新令牌重试一次；指令未获确认不重发
+SkydiveSignal.kt[SG4T]: F:建立Skydive会话的HTTPS握手与拒绝原因归类 | R:code:app/src/main/java/com/kilon/agentvscreen/live/skydive/SkydiveAccount.kt | A:open,body,answer,refusal,AGENT | S:以自身名义请求，不冒充官方客户端；错误只留状态码和短代号
+SkydiveWire.kt[SW5E]: F:Skydive数据通道编解码与桌面按键映射 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveModel.kt | A:SkydiveWire,SkydiveKeys,faultOf | S:批次缺号即结束会话；只执行ready指令
+SkydiveDrawing.kt[SD6T]: F:解析Skydive的图形与画笔标注，含逐步到达的草稿 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveMarks.kt | A:TOOLS,mark,rubbed,SkydiveDraft | S:坐标是画面像素；缺少位置的图形不画
+
 ===/<repository>/app/src/main/java/com/kilon/agentvscreen/ui/===
 App.kt[EU8L]: F:应用根容器、底栏导航和二级路由(含连接状态页)，按特权、无障碍、服务和设置状态采集首页共用快照 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/UiUpdates.kt,code:app/src/main/java/com/kilon/agentvscreen/host/Liveness.kt,code:app/src/main/java/com/kilon/agentvscreen/ui/Overview.kt | A:AppRoot,AppHost,AppState,Route,Nav,MiuixPage | S:根状态不以旧短周期轮询触发页面；可见订阅共享后台厂商补采信号，但补采不递增全局刷新计数，也不迁移页面状态读取
 AskActivity.kt[EU6M]: F:在没有开放副屏时显示手机回答界面，提供倒计时、图片落点、选择、输入与确认 | R:code:app/src/main/java/com/kilon/agentvscreen/host/UserAsk.kt,code:app/src/main/java/com/kilon/agentvscreen/ui/PageActivity.kt | A:AskActivity | S:页面按提问同一种单调来源计算倒计时；回答或到期后正常退出并恢复浮窗；只在主显示屏呈现
@@ -257,12 +286,20 @@ Markdown.kt[EU4S]: F:无依赖的小Markdown读取与渲染，用于发布说明
 WindowProtection.kt[DU7M]: F:全屏宿主统一窗口保护状态机与防遮挡触摸守卫，协调中性无敏感帧捕获与FLAG_SECURE安全审阅切换 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/Surface.kt,code:app/src/main/java/com/kilon/agentvscreen/ui/FullscreenActivity.kt | A:ProtectionDemand,ProtectionPhase,WindowProtectionMachine,ObscuredTouchGuard,WindowProtectionHandle,rememberWindowProtection | S:先在FLAG_SECURE下用不透明中性帧刷屏两帧再清标志，且先提交FLAG_SECURE两帧再显敏感像素；遮挡触摸立即取消在途手势并须洁净重按
 WindowSizes.kt[CU4T]: F:悬浮窗尺寸与可放区域纯函数：扣减刘海与系统栏计算Placeable、右上角迷你窗热区判定、横竖屏小窗/大窗宽度上限及底栏等比拖拽缩放 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/Overlay.kt | A:WindowSizes.Placeable,computePlaceable,inMiniCorner,miniWidth,bigWidth,resized | S:高度40%上限优先于最小宽度；横屏热区限高25%防占半屏；纯函数无Android依赖
 ConnectionStatus.kt[EU7S]: F:按来源刷新接入检查，接入页显示一行总览与问题项，二级页列出全部检查状态、手动验证说明和重新检查 | R:code:app/src/main/java/com/kilon/agentvscreen/host/Readiness.kt,code:app/src/main/java/com/kilon/agentvscreen/ui/Connect.kt,code:app/src/main/java/com/kilon/agentvscreen/ui/UiUpdates.kt | A:rememberConnectionSteps,ConnectionSummary,ConnectionStatusPage,openNext | S:只有 PROBLEM 级检查在接入页展开；IDLE（未检查、副屏按需关闭）不算问题；检查只读被动事实，不开连接、不读副屏。
+LiveHomeActivity.kt[LH6T]: F:副屏上的应用列表，充当实时模型的主屏，可搜索并打开应用 | R:code:app/src/main/java/com/kilon/agentvscreen/live/Live.kt,code:app/src/main/java/com/kilon/agentvscreen/core/AppCatalog.kt | A:LiveHomeActivity | S:导出但须DUMP权限；落在主屏时自行关闭；不列出被用户禁止的应用
+LiveTab.kt[LT7T]: F:底栏第四页：登录、下达任务、上次结果、响应档位、显示开关、账号与额度 | R:code:app/src/main/java/com/kilon/agentvscreen/live/Live.kt,code:app/src/main/java/com/kilon/agentvscreen/live/LivePrefs.kt | A:LiveTab,LiveIcon | S:登录前须说明画面与语音会发给厂商；麦克风只在用户按下后申请
+LiveLayer.kt[LY5T]: F:在副屏画面上叠加标注与会滑动的指针 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LivePainter.kt | A:LiveLayer | S:关闭动画时直接定位
+LiveSession.kt[LQ7T]: F:进行中的实时会话页：大画面、一列控制、提问卡、对话，底部按麦克风开关切换声波与输入框，并让悬浮窗让位 | R:code:app/src/main/java/com/kilon/agentvscreen/live/Live.kt,code:app/src/main/java/com/kilon/agentvscreen/ui/LiveLayer.kt | A:SessionView,phaseWord,FloatingWindowAside,Bubble | S:-
+LiveWave.kt[WV5T]: F:随用户与模型真实音量起伏的声波、语音气泡与等待点 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveVoice.kt | A:LiveWave,Said,Pondering | S:只在绘制时读取音量，无声时不逐帧刷新
+LiveHistory.kt[LI4T]: F:实时会话记录页：按日列出、查看对话、再做一次、删除与清空 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveLog.kt | A:LiveHistoryPage,EntryRow | S:-
+LiveHelp.kt[LH8T]: F:实时操控失败的说明与分步处理、登录三步清单的行样式 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveModel.kt,code:app/src/main/java/com/kilon/agentvscreen/live/LiveNet.kt,code:app/src/main/java/com/kilon/agentvscreen/ui/LiveTab.kt | A:Trouble,stepsFor,StepRow,netWord | S:本应用被VPN排除时引导用户放行Shell，绝不让用户取消对本应用的排除
 
 ===/<repository>/app/src/main/res/drawable/===
 ic_bg.xml[FU1T]: F:自适应图标背景：深紫到深蓝渐变 | R:- | A:- | S:-
 ic_fg.xml[FU1T]: F:自适应图标前景矢量图 | R:- | A:- | S:-
 ic_mono.xml[FU1T]: F:主题图标用的单色图标 | R:- | A:- | S:-
 ic_stat.xml[FU2T]: F:通知栏小图标 | R:- | A:- | S:-
+ic_skydive.xml[SK1T]: F:底栏实时操控页的单色标志，六瓣形中镂空指针 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/LiveTab.kt | A:- | S:-
 
 ===/<repository>/app/src/main/res/mipmap-anydpi-v26/===
 ic_launcher.xml[FU2T]: F:自适应启动图标，组合背景、前景与单色层 | R:- | A:- | S:-
@@ -304,6 +341,7 @@ ShotReferenceShapeTest.kt[TN5T]: F:验证递归图引用只投影完整匹配的
 V140Beta15Test.kt[TN3T]: F:测试从socket表找监听端口的uid | R:code:app/src/main/java/com/kilon/agentvscreen/api/PortHolder.kt | A:- | S:-
 V140Beta7Test.kt[TI4T]: F:测试会话名解析到agent令牌与按agent命名 | R:code:app/src/main/java/com/kilon/agentvscreen/api/Agents.kt,code:app/src/main/java/com/kilon/agentvscreen/api/Tokens.kt | A:- | S:-
 HttpGzipTest.kt[TN2T]: F:验证gzip协商与压缩：Accept-Encoding质量值解析、远端JSON压缩后原样解回、不该压缩的情况与写出字节计数 | R:code:app/src/main/java/com/kilon/agentvscreen/api/HttpCore.kt | A:- | S:-
+AgentIsolationTest.kt[TS5S]: F:测试主令牌不能指名别的agent的会话，撤销令牌后正在执行的停下、同批余下的不再执行 | R:code:app/src/main/java/com/kilon/agentvscreen/api/ApiServer.kt,code:app/src/main/java/com/kilon/agentvscreen/api/Tokens.kt,code:app/src/main/java/com/kilon/agentvscreen/cmd/RunBook.kt | A:- | S:-
 
 ===/<repository>/app/src/test/java/com/kilon/agentvscreen/cmd/===
 AsyncRunCallerTest.kt[TI5T]: F:在线程隔离夹具检查异步副本携带原身份、范围、会话、控制纪元及共享取消 | R:code:app/src/main/java/com/kilon/agentvscreen/cmd/CmdTypes.kt,code:app/src/main/java/com/kilon/agentvscreen/cmd/RunBook.kt | A:- | S:工作方没有继承线程局部调用值也可检查权威；范围须复制而不能被父容器后续修改扩大。
@@ -374,6 +412,8 @@ V142ParkTest.kt[TB4T]: F:验证KEEP、任务列表、停放、取回和APP_PARKE
 V200Beta1Test.kt[TO5M]: F:测试回复计量规则、附图尺寸估计只读、HTTP结构化计量与原文本并存、TaskLog计量字段及评测场景语法 | R:code:app/src/main/java/com/kilon/agentvscreen/core/Meter.kt,code:app/src/main/java/com/kilon/agentvscreen/api/ApiServer.kt,code:app/src/main/java/com/kilon/agentvscreen/core/TaskLog.kt,code:app/src/main/java/com/kilon/agentvscreen/host/HostService.kt | A:- | S:计量路由夹具用服务状态的测试入口而非反射字段，结束须还原进入前状态。
 KeptRecallTest.kt[TB3S]: F:验证经验与示教在进入应用、示教起点页、卡住和done时只提醒一次，按页面相关性与用途排序，不依赖应用类型 | R:code:app/src/main/java/com/kilon/agentvscreen/cmd/KeptRecall.kt | A:- | S:-
 ResultFieldTest.kt[TB4L]: F:验证结果字段同帧交叉核对、局部遮罩、相对布局和标签重定位、问题凭据过期及多种传输返回值 | R:code:app/src/main/java/com/kilon/agentvscreen/cmd/ResultField.kt,code:app/src/main/java/com/kilon/agentvscreen/cmd/VScreenReport.kt | A:- | S:残缺树和搜索包装不应遮死已捕获兄弟；上下槽位拒绝擦边、竞争插入及跨卡片大字号，数字不能随标签放宽匹配
+PayGuardKeyTest.kt[TS5S]: F:测试按键与滑动拖动触发付款时与点按一样询问，只读应用不收会起作用的按键 | R:code:app/src/main/java/com/kilon/agentvscreen/cmd/VScreenAct.kt | A:- | S:-
+LookOnlyTest.kt[TS5S]: F:测试只看或逐步询问的agent发只等待的act时不带上应用存下的前置/收尾步骤与暂停 | R:code:app/src/main/java/com/kilon/agentvscreen/cmd/VScreenOffloadHandler.kt,code:app/src/main/java/com/kilon/agentvscreen/cmd/VScreenAct.kt | A:- | S:-
 
 ===/<repository>/app/src/test/java/com/kilon/agentvscreen/core/===
 BackgroundLoadTest.kt[TP4T]: F:验证动态画面在命令间降低后台读屏频率、有命令时回到基础频率以及关录像时的采帧上限 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenPerception.kt | A:- | S:命令运行和命令间隔的资源策略不能合并成同一帧间隔。
@@ -390,6 +430,7 @@ TargetedInputWakeTest.kt[TH6S]: F:验证熄屏定向唤醒等待真实输入恢�
 TaskWindowsTest.kt[TH5T]: F:验证交还前整理全屏、悬浮、画中画与分屏的任务迁移决策 | R:code:app/src/main/java/com/kilon/agentvscreen/core/TaskWindows.kt | A:- | S:分屏只迁指定的子任务，绝不把分屏容器一起迁；桌面与受保护任务不得移动。
 V120CoreTest.kt[TH5S]: F:测试显示屏内容只取系统任务列表、注入走唯一入口且失败要说、受保护包不强停、厂商映射(含三星One UI)与adb受限提示、授权请求按次记拒绝 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenDisplay.kt,code:app/src/main/java/com/kilon/agentvscreen/core/Vendor.kt,code:app/src/main/java/com/kilon/agentvscreen/host/ShizukuBackend.kt | A:- | S:-
 SessionTasksCoreTest.kt[TH4T]: F:模拟系统任务列表和聚焦，验证KEEP只切换指定任务、缺失时新建、聚焦失败不重开及前台任务标注 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenShell.kt,code:app/src/main/java/com/kilon/agentvscreen/core/VScreenHandoff.kt | A:- | S:-
+InkTest.kt[TK4S]: F:测试同一行字换位置后仍被认出，内容、颜色或底色不同则不会 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenPaddleOcr.kt | A:- | S:-
 CaptureThrottleTest.kt[TH4T]: F:验证首次全尺寸取帧不限、被动取帧遵守预算、主动刷新合并且只绕过一次，以及显式高速区间 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenDisplay.kt | A:- | S:-
 V142Beta4Test.kt[TW3T]: F:测试接管规则：接管跨过agent一轮、被握的屏不暂停不释放并保持唤醒、他人不能接手、重读只拒一次与跨轮欠账、结果码说明 | R:code:app/src/main/java/com/kilon/agentvscreen/core/Takeover.kt,code:app/src/main/java/com/kilon/agentvscreen/cmd/Codes.kt | A:- | S:-
 V142Beta6Test.kt[TS5M]: F:测试控制纪元、FENCE服务应答、仅向己方副屏注入、FallbackHome排除、窗口尺寸纯函数及LRU容量上限 | R:code:app/src/main/java/com/kilon/agentvscreen/core/Control.kt,code:app/src/main/java/com/kilon/agentvscreen/core/VScreenDisplayService.kt,code:app/src/main/java/com/kilon/agentvscreen/ui/WindowSizes.kt | A:- | S:-
@@ -399,6 +440,28 @@ HelperOwnerTest.kt[TR5T]: F:测试副屏助手单实例记录：新助手替换�
 ModelIdleTest.kt[TP4T]: F:测试模型空闲释放：只关已加载且空闲够久的模型、使用中不关、单个模型出错不影响其他 | R:code:app/src/main/java/com/kilon/agentvscreen/core/ModelIdle.kt | A:- | S:-
 PictureFeedTest.kt[TH4T]: F:验证画面停滞信号、重接退避和就绪警告，并检查分显示窗口保护证据 | R:code:app/src/main/java/com/kilon/agentvscreen/core/PictureFeed.kt,code:app/src/main/java/com/kilon/agentvscreen/host/Readiness.kt | A:- | S:隐藏、显示编号异常或可见性未知的窗口不能判成明确防截屏
 PlayAudioHeardTest.kt[TP3T]: F:验证静音是否生效改读音频服务的播放器：事件日志不算播放器、已开始且未被静音才算出声 | R:code:app/src/main/java/com/kilon/agentvscreen/core/PlayAudio.kt | A:- | S:-
+EgressTest.kt[TE8S]: F:测试出网中转的域名放行、单地址转发、UDP多来源回路、空闲关闭与地址校验 | R:code:app/src/main/java/com/kilon/agentvscreen/core/Egress.kt | A:- | S:-
+HeldFrameTest.kt[TH5T]: F:测试停稳的最后一帧按观看者的节奏送达 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenDisplay.kt | A:- | S:-
+ShellFileTest.kt[TS4S]: F:测试状态文件替换已有文件与链接而不写穿其目标，失败时不留下临时文件 | R:code:app/src/main/java/com/kilon/agentvscreen/core/ShellFile.kt | A:- | S:-
+WithheldTest.kt[TS5S]: F:测试接管期间与被禁止应用在前台时不录像、回复不显示被禁止的应用、各应用的提示不进日志 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenRecorder.kt,code:app/src/main/java/com/kilon/agentvscreen/cmd/VScreenReport.kt,code:app/src/main/java/com/kilon/agentvscreen/host/VScreenAccessibilityService.kt | A:- | S:-
+
+===/<repository>/app/src/test/java/com/kilon/agentvscreen/live/===
+LiveHandsTest.kt[TL1T]: F:测试画面与屏幕坐标换算、滚动轨迹、画面有效性和视频尺寸 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveHands.kt,code:app/src/main/java/com/kilon/agentvscreen/live/LiveScreen.kt,code:app/src/main/java/com/kilon/agentvscreen/live/rtc/ScreenVideo.kt | A:- | S:-
+LiveVoiceTest.kt[TV6S]: F:测试连接前说的话不丢、积压时只缩短停顿、按说话速度发送、区分用户与环境声及模型回声 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveVoice.kt | A:- | S:-
+LiveNetTest.kt[TN7T]: F:测试选路次序、失败取舍与WebRTC应答地址改写 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveNet.kt | A:- | S:-
+LiveMarksTest.kt[TM8T]: F:测试标注解码、坐标换算、标注板规则与画面叠加 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveMarks.kt,code:app/src/main/java/com/kilon/agentvscreen/live/rtc/Stencil.kt,code:app/src/main/java/com/kilon/agentvscreen/live/skydive/SkydiveDrawing.kt | A:- | S:-
+LiveTalkTest.kt[TV2T]: F:测试对话去重与逐字更新、断线续接的条件、会话记录读写 | R:code:app/src/main/java/com/kilon/agentvscreen/live/Live.kt,code:app/src/main/java/com/kilon/agentvscreen/live/LiveLog.kt | A:- | S:-
+LiveCoverTest.kt[TS5S]: F:测试用户接管期间与被禁止的应用在前台时画面被盖住，之后只从新取的一帧开始 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveScreen.kt | A:- | S:-
+LiveRulesTest.kt[TS5S]: F:用替身注入器测试实时会话的规则：双击中途换了内容要重新检查、盖住的画面不可点、输入文字不进记录、应用列表按占用者身份打开应用 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveHands.kt,code:app/src/main/java/com/kilon/agentvscreen/live/Live.kt | A:- | S:-
+LiveInputTest.kt[TL5S]: F:测试手势与修饰键状态、滚轮缩放、目标位置变化判定及按键只认名称 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveHands.kt,code:app/src/main/java/com/kilon/agentvscreen/live/LiveScreen.kt | A:- | S:-
+LiveEndTest.kt[TL5S]: F:测试手动停止与自然结束时悬浮窗、停止锁和下一轮的先后关系 | R:code:app/src/main/java/com/kilon/agentvscreen/live/Live.kt,code:app/src/main/java/com/kilon/agentvscreen/core/BackgroundOperation.kt | A:- | S:-
+LiveLabelsTest.kt[TL4S]: F:测试多条文字标注互不遮挡、放不下时先收起最早的并让出字幕位置 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LivePainter.kt | A:- | S:-
+
+===/<repository>/app/src/test/java/com/kilon/agentvscreen/live/skydive/===
+FrameStampTest.kt[TF2T]: F:测试时间戳SEI的位置、转义与取值往返 | R:code:app/src/main/java/com/kilon/agentvscreen/live/skydive/FrameStamp.kt | A:- | S:-
+SkydiveSignalTest.kt[TG3T]: F:测试握手请求体、应答校验与拒绝归类 | R:code:app/src/main/java/com/kilon/agentvscreen/live/skydive/SkydiveSignal.kt | A:- | S:拒绝信息不得带出网页或正文
+SkydiveWireTest.kt[TW4T]: F:测试会话事件、批次次序、撤回、结果回报与按键映射 | R:code:app/src/main/java/com/kilon/agentvscreen/live/skydive/SkydiveWire.kt | A:- | S:-
+SkydiveAccountTest.kt[TK6S]: F:测试换令牌失败的原因归类：服务给出的错误代码、浏览器校验，且不留存网页或令牌 | R:code:app/src/main/java/com/kilon/agentvscreen/live/skydive/SkydiveAccount.kt | A:- | S:失败说明只含HTTP状态与短代号
 
 ===/<repository>/app/src/test/java/com/kilon/agentvscreen/ui/===
 FieldSelectionTest.kt[TU4T]: F:用定格位图验证选区撤销、重置、换问题与找位置时的迟到回包隔离，检查改值需重审、确认一次性及查询缓存键 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/FieldSelection.kt,code:app/src/main/java/com/kilon/agentvscreen/ui/QuerySheet.kt | A:- | S:同一问题编号重置也必须让之前的发送失效
@@ -406,6 +469,9 @@ ShotTest.kt[TU3S]: F:用Robolectric原生图形渲染首页、浮层状态和多
 TaskTitleBarTest.kt[TU4T]: F:在禁用无限动画下以窄屏渲染任务顶栏，验证长中文标题不改变单行栏高，且折叠保留CJK行高指标后仍能正常展开 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/App.kt | A:- | S:-
 TaskTitleSpacingTest.kt[TU2T]: F:验证任务名两侧留白只在相邻字符同属一种文字时补上，不改变别处的文本 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/Tasks.kt | A:- | S:-
 WindowProtectionTest.kt[TU5T]: F:验证窗口保护状态机的前后两帧提交顺序、协程取消安全性以及遮挡触摸守卫的手势取消与洁净重按语义 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/WindowProtection.kt | A:- | S:-
+TabsTest.kt[TT5T]: F:测试实时页开关前后的底栏次序 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/App.kt | A:- | S:设置始终在最后
+LiveHelpTest.kt[TH8T]: F:测试各类失败的处理步骤与Shell放行提示的出现条件 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/LiveHelp.kt | A:- | S:-
+StrongConfirmPageTest.kt[TS5S]: F:测试确认页的按钮只作用于页面显示的那个请求，过期后不落到别的请求上 | R:code:app/src/main/java/com/kilon/agentvscreen/ui/StrongConfirmActivity.kt,code:app/src/main/java/com/kilon/agentvscreen/host/StrongConfirm.kt | A:- | S:-
 
 ===/<repository>/app/src/test/resources/===
 robolectric.properties[TL2T]: F:Robolectric默认zh-rCN限定符，测试默认中文文字 | R:- | A:- | S:-
@@ -444,11 +510,12 @@ requirements-ci.txt[FV5T]: F:CI OCR资产核验的哈希锁定Python依赖清单
 build.sh[OV6T]: F:以裁剪tags静态编译内置Tailscale/ngrok桥接程序为arm64与x86_64的libtsbridge.so写入jniLibs | R:code:tsbridge/main.go,code:tsbridge/localapi_cert_android.go,code:build.sh,code:.github/workflows/ci.yml | A:- | S:必须CGO_ENABLED=0；编前强制校验android/arm64含localapi_cert_android.go与feature/acme；x86_64以linux/amd64静态编译供CI匹配ABI
 dns.go[IN7M]: F:内置节点自带DNS：并发问手机各网络解析器，迟迟无答再用公共解析器 | R:code:tsbridge/main.go | A:- | S:代理VPN(如FlClash)下手机DNS不可达，逐个拨号曾让首个服务器成唯一被问者；保持并发与延后回落
 funnel_check.go[IN6S]: F:Tailscale Funnel辅助模块：实现funnel-check前提检查、上线前TLS证书主动拉取验签，以及解包FunnelConn提取真实公网来源IP | R:code:tsbridge/main.go,code:app/src/main/java/com/kilon/agentvscreen/host/Tailnet.kt,code:tsbridge/beta8_test.go | A:evaluateFunnelCheck,fetchAndVerifyFunnelCert,extractPublicSource | S:非官方Tailscale或未Running时短路跳过特性探测；证书须经X509KeyPair校验；非FunnelConn直连统一标为tailnet:<ip>供公网限流分桶
-go.mod[FN5T]: F:tsbridge Go模块依赖清单：锁定Go 1.27.3、tailscale.com、ngrok/v2与x/net版本，供构建及CI setup-go读取Go版本 | R:code:tsbridge/main.go,code:tsbridge/ngrok.go,code:tsbridge/dns.go,code:.github/workflows/ci.yml | A:- | S:CI与device工作流均按本文件go-version-file固定Go工具链版本
+go.mod[FN5T]: F:tsbridge Go模块依赖清单：锁定Go 1.27.5、tailscale.com、ngrok/v2与x/net版本，供构建及CI setup-go读取Go版本 | R:code:tsbridge/main.go,code:tsbridge/ngrok.go,code:tsbridge/dns.go,code:.github/workflows/ci.yml | A:- | S:CI与device工作流均按本文件go-version-file固定Go工具链版本
 localapi_cert.go[IN6T]: F:Android LocalAPI证书路由处理器：复刻上游/localapi/v0/cert/<domain>权限、min_validity与cert/key/pair响应语义 | R:code:tsbridge/localapi_cert_android.go,code:tsbridge/beta8_test.go | A:certFetcher,serveCertHandler | S:须先验permitWrite或permitCert；透传tsweb.HTTPStatuser状态码并经certFetcher接口支持Linux侧无ACME单测
 localapi_cert_android.go[IN6T]: F:Android构建专用LocalAPI补丁：在init注册cert/路由，补齐上游!android条件编译缺失以支撑tsnet.ListenFunnel取证 | R:code:tsbridge/localapi_cert.go,code:tsbridge/build.sh,code:.github/workflows/ci.yml | A:- | S:受//go:build android && !ts_omit_acme保护，build.sh与CI强制校验android/arm64包含此文件及feature/acme，缺则Funnel TLS 404
 main.go[IN8L]: F:内置Tailscale节点(tsnet)与ngrok双模入口：转发tailnet及Funnel :443至App本地/公网服务，经stdin/stdout上报链路与Funnel状态并响应控制命令，502公网代理错误脱敏输出 | R:code:tsbridge/dns.go,code:tsbridge/funnel_check.go,code:tsbridge/ngrok.go,code:tsbridge/localapi_cert_android.go,code:app/src/main/java/com/kilon/agentvscreen/host/Tailnet.kt,code:app/src/main/java/com/kilon/agentvscreen/api/PublicServer.kt | A:- | S:配置与密钥仅走环境变量防ps泄漏；PR_SET_PDEATHSIG+stdin EOF随宿主退出并用.bridge.lock防双节点互踢；转发前剥离外部X-VScreen-*/X-AVS-*；Funnel仅限官方Tailscale先过cert验签再报on；502错误仅写stderr不向公网回传底层err详情
 ngrok.go[IN6S]: F:公网MCP的ngrok隧道通道实现：TSB_MODE=ngrok时复用tsbridge与Android DNS启动ngrok端点，清洗头并附桥接密钥与真实源IP转发至PublicServer，502错误脱敏 | R:code:tsbridge/main.go,code:tsbridge/dns.go,code:app/src/main/java/com/kilon/agentvscreen/host/Ngrok.kt,code:app/src/main/java/com/kilon/agentvscreen/api/PublicServer.kt | A:runNgrok,ngrokProxy,ngrokURL,ngrokSource | S:NGROK_AUTHTOKEN与TSB_PUBLIC_SECRET仅走环境变量且不落日志；仅取ngrok追加的末位X-Forwarded-For为X-AVS-Public-Src并删原头防伪造；502仅记stderr不向公网暴露底层错误细节；stdin EOF即退出
+proxy.go[IS6S]: F:tailnet与公网反向代理的唯一出口：先清掉请求方自带的内部头，再写入来源标记与桥接密钥 | R:code:tsbridge/main.go,code:tsbridge/ngrok.go,code:app/src/main/java/com/kilon/agentvscreen/api/ApiServer.kt | A:tailnetProxy,publicProxy,stripInternalHeaders | S:必须用Rewrite而非Director：Director返回后ReverseProxy会按请求方的Connection头再删一遍，我方标记也会被删掉
 
 ===/<repository>/.github/workflows/===
 detector-data.yml[OQ3T]: F:手工触发的模拟器数据采集流：在API34与35模拟器运行tools/detector/collect.py抓取界面与无障碍转储并上传产物 | R:code:tools/detector/collect.py | A:- | S:仅workflow_dispatch触发，产物供Colab训练无字图标检测模型
@@ -489,6 +556,7 @@ confirm_attack.py[TS7L]: F:强确认与安全边界对抗验收套件(API30/34)�
 gate.py[TR7L]: F:Gate守门人设备冒烟套件(API30/34×Shizuku/Root，兼容SetupFlow新版与旧版Root回退按钮文案)：验证冻结唤醒、强停拉起或3.5s内503、外部STOP忽略及--hold强停自动解冻 | R:code:app/src/main/java/com/kilon/agentvscreen/core/Gate.kt,code:app/src/debug/java/com/kilon/agentvscreen/CiHook.kt,code:torture/src/main/java/com/kilon/avstorture/SceneActivity.kt,code:.github/workflows/device.yml | A:- | S:依赖CiHook与torture-debug.apk；setup_root同时匹配SetupFlow新旧中英Root回退按钮文案；API30容忍首启OCR自测崩溃后重启确认持久化；Root禁用HostService用例须在finally执行pm enable恢复
 public_local.py[TN7L]: F:以 Android 调试模拟器验证公网监听与本机入口隔离、OAuth 发现和配对、MCP 访问、刷新令牌轮换及按来源限流，确认日志不记入敏感凭证 | R:code:.github/workflows/device.yml,code:app/src/debug/java/com/kilon/agentvscreen/PublicTestHook.kt,code:app/src/main/java/com/kilon/agentvscreen/api/PublicServer.kt | A:main | S:测试连本机转发，不需要真实公网隧道或用户账号；签发测试凭证前清理模拟器日志，并同时查询应用私有审计与 logcat。不能把此验收当作公网部署或真实授权页面验收。
 shizuku.py[TI4S]: F:经真实Shizuku管理器UI弹窗验证授权与强停重启持久化，支持fresh、published-beta与同签名双debug包原地upgrade路径 | R:code:.github/workflows/device.yml | A:- | S:upgrade模式用同debug密钥的app-debug-prev.apk与app-debug.apk；弹窗仍在时重试防API30吞点击
+check_native_classes.sh[CN8S]: F:校验正式包完整保留原生库按名查找的WebRTC与jni_zero类及成员，防止精简后加载即崩 | R:code:app/proguard-rules.pro,code:.github/workflows/ci.yml | A:- | S:以未精简包为对照，对照中没有这些类时也判失败
 
 ===/<repository>/tools/eval/===
 baseline.json[FQ4M]: F:2.0.0-beta1在API34模拟器上的评测基线数据：记录12/13基础任务通过状态、13个高阶跳过任务及逐轮回复token与耗时基线 | R:code:tools/eval/run.py,code:.github/workflows/device.yml | A:- | S:CI逐任务ID核验ok=true项不得退化，并供beta3对比act中位token降幅
@@ -548,8 +616,8 @@ NOTICE.txt[SZ3T]: F:声明model.onnx基于YOLO11n与OmniParser微调并独立采
 model.json[FA4T]: F:内置无字图标检测模型元数据：模型id、文件名、SHA-256、字节数、320x704输入尺寸、0.1阈值与AGPL-3.0声明 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenDetector.kt,code:app/src/main/java/com/kilon/agentvscreen/core/DetectorModels.kt | A:- | S:sha256与输入宽高须与同目录model.onnx完全一致
 
 ===/<repository>/cloudflared/===
-COMMIT[FV4T]: F:锁定上游cloudflared构建源码提交哈希(b0297f0b)，供构建脚本检出后做强一致性校验 | R:code:cloudflared/build.sh,code:cloudflared/VERSION | A:- | S:升级版本时须与VERSION同步更新，否则build.sh因HEAD不匹配中止
-VERSION[FV4T]: F:声明内置cloudflared二进制锁定的上游发行版标签(2026.11.0)，供构建脚本检出并注入版本信息 | R:code:cloudflared/build.sh,code:cloudflared/COMMIT | A:- | S:变更版本号时须同步更新COMMIT，否则build.sh校验HEAD失败中止
+COMMIT[FV4T]: F:锁定上游cloudflared构建源码提交哈希(73fc76df)，供构建脚本检出后做强一致性校验 | R:code:cloudflared/build.sh,code:cloudflared/VERSION | A:- | S:升级版本时须与VERSION同步更新，否则build.sh因HEAD不匹配中止
+VERSION[FV4T]: F:声明内置cloudflared二进制锁定的上游发行版标签(2026.12.2)，供构建脚本检出并注入版本信息 | R:code:cloudflared/build.sh,code:cloudflared/COMMIT | A:- | S:变更版本号时须同步更新COMMIT，否则build.sh校验HEAD失败中止
 avs_init.go[IN5T]: F:cloudflared构建期overlay初始化文件：在init中以AVS_DNS与公共DNS替换net.DefaultResolver，解决Android无resolv.conf问题 | R:code:cloudflared/build.sh,code:tsbridge/dns.go,code:app/src/main/java/com/kilon/agentvscreen/host/Cloudflared.kt | A:- | S:依赖同包overlay编入的tsbridge/dns.go中newResolver/dnsServerList/publicDNS；不直接修改上游cloudflared源码
 build.sh[OV6T]: F:将锁定版本的cloudflared与Android DNS overlay静态编译为arm64与x86_64的libcloudflared.so写入jniLibs | R:code:cloudflared/VERSION,code:cloudflared/COMMIT,code:cloudflared/avs_init.go,code:tsbridge/dns.go,code:build.sh,code:.github/workflows/ci.yml | A:- | S:必须CGO_ENABLED=0且校验HEAD==COMMIT；以-overlay注入avs_init.go与dns.go而不改上游；x86_64产出linux/amd64静态二进制供CI匹配ABI
 
@@ -613,6 +681,9 @@ ADR-008-shell-owned-play-audio-muting.md[SH4T]: F:架构决策记录008：特权
 ADR-009-virtual-display-lifecycle-focus-and-thermal.md[SH4T]: F:记录副屏能力降级、停放、熄屏动作路由，以及当期的热锁和冷却设定 | R:code:app/src/main/java/com/kilon/agentvscreen/core/VScreenAwake.kt | A:- | S:热阈、手动解锁与协议号的叙述是当期决策，不应代替当前实现中的分档和自动恢复。
 ADR-010-background-thread-isolation-and-liveness.md[SR4T]: F:架构决策记录010：后台线程异常边界(绝不吞VirtualMachineError、禁quiet包裹sleep)、跨进程LoopWatchdog退避熔断及ThreadGuard线程名与Readiness健康暴露 | R:code:app/src/main/java/com/kilon/agentvscreen/core/LoopWatchdog.kt,code:app/src/main/java/com/kilon/agentvscreen/host/Readiness.kt | A:- | S:-
 ADR-011-local-queries-private-queries-and-version-codes.md[SR3T]: F:记录字段相对布局校验、本机查询与私人配对复用既有界面的决策、停步修复边界及版本号规划 | R:code:app/src/main/java/com/kilon/agentvscreen/cmd/FieldRead.kt,code:app/src/main/java/com/kilon/agentvscreen/ui/QuerySheet.kt | A:- | S:派发后未到页不修复，只有已核实当前步骤页的按钮问题可单步修复
+ADR-012-live-control-providers.md[SV3T]: F:架构决策记录012：实时操控的厂商中立会话、厂商适配边界、画面登记、统一权限检查与ChatGPT登录 | R:code:app/src/main/java/com/kilon/agentvscreen/live/Live.kt,code:app/src/main/java/com/kilon/agentvscreen/live/LiveProvider.kt | A:- | S:Skydive为未公开接口，协议异常即结束会话并说明原因
+ADR-013-live-network-way-out.md[SN7T]: F:架构决策记录013：实时厂商随用户VPN经shell出网、Tailscale保持直连，以及中转边界和失败引导 | R:code:app/src/main/java/com/kilon/agentvscreen/core/Egress.kt,code:app/src/main/java/com/kilon/agentvscreen/live/LiveNet.kt | A:- | S:不得以让用户取消VPN排除来解决
+ADR-014-live-is-a-stream.md[SR9T]: F:架构决策记录014：实时会话按流处理：停稳帧、补帧、码率、回执时间、标注进画面与断线续接 | R:code:app/src/main/java/com/kilon/agentvscreen/live/LiveScreen.kt,code:app/src/main/java/com/kilon/agentvscreen/live/LiveHands.kt | A:- | S:-
 
 ===/<repository>/app/src/main/res/values-ja/===
 strings.xml[FL3T]: F:Android系统页显示的日语无障碍用途说明，解释副屏读取和输入范围 | R:code:app/src/main/res/xml/vscreen_accessibility_service.xml | A:a11y_desc | S:-

@@ -160,8 +160,7 @@ object ApiConfig {
     /** 1.1.7: [base] is another address (Tailscale) when the agent runs on another device; the script then keeps it. */
     fun installLine(base: String = baseUrl, token: String = this.token): String {
         val at = setupUrl(base)
-        return if (at == baseUrl) "curl -fsS $at/cli | sh -s -- install $token"
-        else "curl -fsS $at/cli | VSCREEN_URL=$at sh -s -- install $token"
+        return "curl -fsS $at/cli | VSCREEN_URL=$at sh -s -- install $token"
     }
 
     /** One-line CLI install using a 10-minute single-use onboarding code (keeps permanent tokens out of chats/argv). */
@@ -176,7 +175,7 @@ object ApiConfig {
   "mcpServers": {
     "agent-vscreen": {
       "type": "http",
-      "url": "$base/mcp",
+      "url": "${setupUrl(base)}/mcp",
       "headers": { "Authorization": "Bearer $token" }
     }
   }

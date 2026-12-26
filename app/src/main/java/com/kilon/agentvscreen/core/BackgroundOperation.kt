@@ -16,6 +16,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.kilon.agentvscreen.host.VScreenAccessibilityService
 import com.kilon.agentvscreen.host.AppLogger
 import com.kilon.agentvscreen.host.ShizukuManager
+import com.kilon.agentvscreen.live.Live
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -782,7 +783,8 @@ object BackgroundOperation {
         // above leaves the question the lesson answers alone).
         // A finger the agent left down (run … --keep without a release) never outlives the turn. 1.4.2-beta6: the
         // cancel takes only the agent's own pointers (InputFence.cancels), so it is safe under the user's finger too.
-        if (_state.value.ownerSessionId == sessionId) display?.let { d ->
+        // Live has already cancelled its own finger on its worker. A detached cancel could hit the next turn.
+        if (sessionId != Live.SESSION && _state.value.ownerSessionId == sessionId) display?.let { d ->
             Thread { runCatching { VScreenShell.finger(d.displayId, "cancel", 0, -1, -1) } }.apply { isDaemon = true }.start()
         }
         if (_state.value.ownerSessionId == sessionId && display != null) {
@@ -948,8 +950,23 @@ object BackgroundOperation {
         mainHandler.post { scheduleIdleRelease(); if (holds == 0) scheduleIdlePark() }
     }
 
+    /** End only this Live turn. A disconnected model needs no persistent Stop lock. */
+    internal fun endLive(manual: Boolean, aside: Boolean) {
+        if (!manual) {
+            if (aside) _state.update { if (it.ownerSessionId == Live.SESSION) it.copy(windowHidden = true) else it }
+            return
+        }
+        synchronized(lock) {
+            if (_state.value.ownerSessionId != Live.SESSION) return
+            controlChange(agentAllowedAfter = true) {
+                it.copy(windowHidden = true, takeoverSessionId = null, operating = false, userStopped = false, stoppedAt = 0L)
+            }
+        }
+    }
+
     /** 1.1: the user's Stop: refuse the agent (USER_STOPPED) until [userResume]; a finger the agent holds is lifted. */
     fun userStop() {
+        if (_state.value.ownerSessionId == Live.SESSION) return Live.end()
         com.kilon.agentvscreen.cmd.ActHold.unholdNow("user_stop")
         _state.value.ownerSessionId?.let { TaskLog.stoppedByUser(it) }
         val wasHeld = _state.value.takeoverSessionId != null
@@ -1327,7 +1344,7 @@ object BackgroundOperation {
         val sid = sessionId?.takeIf { it.isNotEmpty() } ?: throw ActionError("NO_SESSION", tr(S.vscreen_act_no_session_header_x_vscreen))
         // 1.4.2-beta6: a rebuild closes the app on the screen and releases it: never while the user holds the screen or
         // has stopped the AI. Before, `launch` rebuilt (for the app's orientation) before any of those checks.
-        Control.admitInput(checkPlan = false)
+        Control.admitInput(checkPlan = sid == Live.SESSION)
         synchronized(lock) {
             val s = _state.value
             if (display != null && s.ownerSessionId != null && s.ownerSessionId != sid && tasks.containsKey(s.ownerSessionId))
@@ -1389,7 +1406,8 @@ object BackgroundOperation {
         // 1.4.2-beta6: what this action was planned under ([Control]). A command that opens a new page (launch) needs no
         // earlier page, so it plans afresh here (after any takeover it waited out); everything else keeps the epoch its
         // command arrived in, and every input it sends is refused once the user has changed control since.
-        val plan = if (freshPage) Control.epoch else Control.planned()
+        // A Live launch, unlike a new agent turn, must never re-plan itself past a manual end.
+        val plan = if (freshPage && sid != Live.SESSION) Control.epoch else Control.planned()
         // 1.4.0-beta2: the app this session was working on is with the user on the main screen. Whatever is under it
         // on the background screen now is not what the agent planned for: refuse, never act on it.
         if (!isRead && !freshPage) Guard.require(Guard.Act.INPUT.takeIf { VScreenOwnership.blocking(sid) != null } ?: Guard.Act.READ, null, sid)
@@ -1449,9 +1467,13 @@ object BackgroundOperation {
     }
 
     /** v27: the agent was handed the current page with a REREAD/HOST_RESTARTED error: that counts as the re-read. */
-    fun acknowledgeReread(sessionId: String) = synchronized(lock) {
-        tasks[sessionId]?.let { it.rereadRequired = false; it.rereadReason = null }
-        rereadOwed.settle(sessionId)
+    fun acknowledgeReread(sessionId: String) {
+        // A look-only agent at another's screen has not looked for that one.
+        if (com.kilon.agentvscreen.cmd.Call.current().let { it != null && it.session != sessionId }) return
+        synchronized(lock) {
+            tasks[sessionId]?.let { it.rereadRequired = false; it.rereadReason = null }
+            rereadOwed.settle(sessionId)
+        }
     }
 
     /** Times the guard gave the system focus back to the main screen (status: ime_guard). */

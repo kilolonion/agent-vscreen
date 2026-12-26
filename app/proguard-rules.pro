@@ -12,3 +12,9 @@
 -keep class com.google.android.gms.internal.mlkit_** { *; }
 -keep class com.google.android.gms.common.internal.** { *; }
 -keep class com.google.firebase.components.** { *; }
+# WebRTC (live/rtc): its native side looks its Java classes up by name.
+# org.jni_zero is part of the same library: without it System.loadLibrary itself kills the process (2.1.1 test builds).
+-keep class org.webrtc.** { *; }
+-keep class org.jni_zero.** { *; }
+# Left out of the library by its authors; only JniZero.setJniClassLoader names it, which nobody calls.
+-dontwarn org.jni_zero.JniZeroJni

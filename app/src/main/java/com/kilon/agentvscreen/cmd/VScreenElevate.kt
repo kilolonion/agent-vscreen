@@ -17,7 +17,8 @@ import com.kilon.agentvscreen.tr
 internal fun VScreenOffloadHandler.elevateCmd(args: OffloadArgs): NativeOffloadResult {
     val call = Call.current() ?: throw ActionError("NO_SESSION", tr(S.vscreen_elevate_no_caller))
     val raw = args.positional.joinToString(" ").trim()
-    val why = args.get("why")?.trim().orEmpty()
+    // It stands on the confirmation page next to what the app itself says: one line, in reading order.
+    val why = ScreenText.clean(args.get("why").orEmpty(), maxLen = 0)
     if (raw.isEmpty()) throw ActionError("INVALID_ARGS", tr(S.vscreen_elevate_say_what_you_ask_for, rowNames(), levelNames()))
     if (why.isEmpty()) throw ActionError("INVALID_ARGS", tr(S.vscreen_elevate_give_the_reason_with_why))
     if (why.length > 120) throw ActionError("INVALID_ARGS", tr(S.vscreen_elevate_the_reason_has_at_most, why.length))

@@ -25,7 +25,7 @@ internal fun VScreenOffloadHandler.soundCmd(args: OffloadArgs): NativeOffloadRes
         when (c.why) {
             "no-shizuku" -> throw ActionError("NOT_CONNECTED", tr(S.vscreen_sound_cmd_must_be_connected, com.kilon.agentvscreen.host.Privileged.name()))
             "denied" -> throw ActionError("NOT_SUPPORTED", tr(S.vscreen_sound_cmd_the_system_does_not_let))
-            else -> throw ActionError("NOT_SUPPORTED", tr(S.vscreen_sound_cmd_it_did_not_change_the, c.modes?.pkg, c.modes?.uid))
+            else -> throw ActionError("NOT_SUPPORTED", tr(S.vscreen_sound_cmd_it_did_not_change_the, c.modes?.pkg ?: "-", c.modes?.uid ?: "-", c.said))
         }
     }
     return when (val op = p.getOrNull(0)?.lowercase() ?: "list") {

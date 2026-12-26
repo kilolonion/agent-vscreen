@@ -283,7 +283,8 @@ internal class GateTunnels(
         } catch (io: IOException) {
             // Strict SELinux on some Android 12-17 ROMs blocks shell from execve-ing apk_data_file directly.
             val msg = io.message.orEmpty()
-            if (msg.contains("Permission denied", true) || msg.contains("error=13", true)) {
+            // Root is not blocked, and must not run what lies in a folder the shell can write to.
+            if (uidProvider() != 0 && (msg.contains("Permission denied", true) || msg.contains("error=13", true))) {
                 val staged = stageBinary(File(binPath))
                 build(staged.absolutePath).start()
             } else {
@@ -373,7 +374,7 @@ internal class GateTunnels(
             Regex("location=([A-Za-z0-9]+)").find(clean)?.groupValues?.get(1)?.let { st.cfLocation = st.cfLocation ?: it }
             Regex("protocol=([a-z0-9]+)").find(clean)?.groupValues?.get(1)?.let { st.cfProtocol = it }
         }
-        if (Regex("\\b(ERR|FTL)\\b").containsMatchIn(clean)) {
+        if (com.kilon.agentvscreen.host.isTunnelTrouble(clean)) {
             st.lastError = clean.take(260)
         }
         synchronized(st.logs) {

@@ -230,6 +230,7 @@ class VScreenDisplayService : Binder {
     private val sound = Sound()
     /** 2.0.0-beta2: byte-level TCP forwarder holding the public loopback port (survives app freeze/kill). */
     private val gate = Gate(this)
+    private val egress = Egress()
     private val gateTunnels by lazy {
         GateTunnels(
             ownPkg = com.kilon.agentvscreen.BuildConfig.APPLICATION_ID,
@@ -263,14 +264,8 @@ class VScreenDisplayService : Binder {
         private fun save() {
             runCatching {
                 val f = java.io.File(FILE)
-                if (isSymlink(f)) { f.delete(); return }
                 if (muted.isEmpty()) f.delete()
-                else {
-                    f.writeText(org.json.JSONObject().apply { muted.forEach { (k, v) -> put(k, v) } }.toString())
-                    // 1.4.2-beta3: written by a root service, it must stay the shell's, or a later Shizuku service
-                    // (the shell) could not update it.
-                    if (android.os.Process.myUid() == 0) runCatching { android.system.Os.chown(FILE, 2000, 2000) }
-                }
+                else ShellFile.write(f, org.json.JSONObject().apply { muted.forEach { (k, v) -> put(k, v) } }.toString())
             }
         }
 
@@ -285,24 +280,35 @@ class VScreenDisplayService : Binder {
         fun mute(pkg: String): Int = synchronized(muted) {
             if (!PackageNames.isValid(pkg)) return 0
             if (pkg in muted) return 2
-            val now = runCatching { PlayAudio.parse(sh("cmd", "appops", "get", pkg, "PLAY_AUDIO")) }.getOrNull() ?: return 0
-            if (PlayAudio.silent(now)) return 0
-            val uid = uidOf(pkg)?.takeIf { u -> u >= 10_000 && runCatching { sh("cmd", "package", "list", "packages", "--uid", "$u").lines().count { it.startsWith("package:") } == 1 }.getOrDefault(false) }
-            runCatching { PlayAudio.silenceArgvs(0, pkg, uid).forEach { argv -> sh(*argv.toTypedArray()) } }
-            val after = runCatching { PlayAudio.parse(sh(*PlayAudio.readArgv(0, pkg).toTypedArray())) }.getOrNull()
-            if (after == null || after.pkg != "ignore" || (uid != null && after.uid != null && after.uid != "ignore")) {
-                // Refused or not taken: put back what we may have set, keep nothing.
-                runCatching { PlayAudio.giveBackArgvs(0, pkg, uid).forEach { argv -> sh(*argv.toTypedArray()) } }
-                return 0
+            // #154: a cloned app is the same package under another user, with records and players of its own.
+            val done = users().filter { u -> uidOf(pkg, u)?.let { silence(u, pkg, it) } == true }
+            if (done.isEmpty()) return 0
+            muted[pkg] = done.joinToString(","); save(); watch()
+            runCatching {
+                Thread.sleep(300)
+                val dump = sh("dumpsys", "audio")
+                if (done.any { u -> PlayAudio.audible(dump, uidOf(pkg, u) ?: -1) == true }) return 3
             }
-            muted[pkg] = now.pkg ?: "default"; save(); watch()
-            runCatching { Thread.sleep(300); PlayAudio.audible(sh("dumpsys", "audio"), uid ?: uidOf(pkg) ?: -1) }.getOrNull()?.let { if (it) return 3 }
             1
         }
 
-        private fun uidOf(pkg: String): Int? = runCatching {
+        private fun users(): List<Int> = PlayAudio.parseUsers(runCatching { sh("pm", "list", "users") }.getOrDefault(""))
+
+        /** Silence one user's copy; false when it was silent already, or the system refused (then nothing of ours stays). */
+        private fun silence(user: Int, pkg: String, uid: Int): Boolean {
+            fun read() = runCatching { PlayAudio.parse(sh(*PlayAudio.readArgv(user, pkg).toTypedArray())) }.getOrNull()
+            if (PlayAudio.silent(read() ?: return false)) return false
+            val own = uid.takeIf { it % 100_000 >= 10_000 && runCatching { sh("cmd", "package", "list", "packages", "--user", "$user", "--uid", "$it").lines().count { l -> l.startsWith("package:") } == 1 }.getOrDefault(false) }
+            runCatching { PlayAudio.silenceArgvs(user, pkg, own).forEach { argv -> sh(*argv.toTypedArray()) } }
+            if (read()?.let(PlayAudio::took) == true) return true
+            runCatching { PlayAudio.giveBackArgvs(user, pkg, own).forEach { argv -> sh(*argv.toTypedArray()) } }
+            return false
+        }
+
+        /** The uid of [user]'s copy; null when that user has none. */
+        private fun uidOf(pkg: String, user: Int): Int? = runCatching {
             if (!PackageNames.isValid(pkg)) return null
-            sh("cmd", "package", "list", "packages", "-U", pkg).lines().firstOrNull { it.trim().startsWith("package:$pkg ") || it.trim() == "package:$pkg" }
+            sh("cmd", "package", "list", "packages", "--user", "$user", "-U", pkg).lines().firstOrNull { it.trim().startsWith("package:$pkg ") || it.trim() == "package:$pkg" }
                 ?.let { Regex("uid:(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull() }
         }.getOrNull()
 
@@ -313,12 +319,14 @@ class VScreenDisplayService : Binder {
          */
         fun give(pkg: String): Unit = synchronized(muted) {
             if (!PackageNames.isValid(pkg) || pkg !in muted) return
-            val ok = runCatching {
-                val uid = uidOf(pkg)
-                PlayAudio.giveBackArgvs(0, pkg, uid).forEach { argv -> sh(*argv.toTypedArray()) }
-                val after = PlayAudio.parse(sh(*PlayAudio.readArgv(0, pkg).toTypedArray()))
-                !PlayAudio.silent(after)
-            }.getOrDefault(false)
+            // The users whose copy we silenced; an older service wrote a mode here, and knew only the first user.
+            val users = muted[pkg].orEmpty().split(',').mapNotNull { it.toIntOrNull() }.ifEmpty { listOf(0) }
+            val ok = users.map { u ->
+                runCatching {
+                    PlayAudio.giveBackArgvs(u, pkg, uidOf(pkg, u)).forEach { argv -> sh(*argv.toTypedArray()) }
+                    !PlayAudio.silent(PlayAudio.parse(sh(*PlayAudio.readArgv(u, pkg).toTypedArray())))
+                }.getOrDefault(false)
+            }.all { it }
             if (ok || !installed(pkg)) muted.remove(pkg)
             save()
         }
@@ -399,6 +407,7 @@ class VScreenDisplayService : Binder {
         sound.stopWatch()
         runCatching { gateTunnels.stopAll() }
         runCatching { gate.stop() }
+        egress.closeAll()
         synchronized(displays) { displays.values.forEach { runCatching { it.release() } }; displays.clear() }
         sound.giveAll() // no app is left silent
         ownedUser.takeIf { it >= 0 }?.let { u -> runCatching { owner.drop(u) } }
@@ -416,6 +425,7 @@ class VScreenDisplayService : Binder {
     private fun sleepKeepingGate(): Int {
         val n = synchronized(displays) { displays.keys.toList().also { ids -> ids.forEach { runCatching { releaseLocked(it) } } }.size }
         runCatching { gate.unhold() }
+        egress.closeAll()
         sound.giveAll()
         return n
     }
@@ -906,6 +916,12 @@ class VScreenDisplayService : Binder {
                 WAKE_DISPLAY -> {
                     val woke = wakeDisplay(data.readInt())
                     out.writeInt(0); out.writeInt(if (woke) 1 else 0)
+                }
+                EGRESS -> when (val op = data.readInt()) {
+                    0 -> { val p = egress.proxy(data.createStringArray().orEmpty().toSet()); out.writeInt(0); out.writeInt(p) }
+                    1 -> { val p = egress.forward(data.readInt() != 0, data.readString().orEmpty(), data.readInt()); out.writeInt(0); out.writeInt(p) }
+                    2 -> { egress.closeAll(); out.writeInt(0) }
+                    else -> throw IllegalArgumentException("unknown egress op $op")
                 }
                 SLEEP -> { val n = sleepKeepingGate(); out.writeInt(0); out.writeInt(n) }
                 KEEP_DISPLAY_AWAKE -> {
@@ -1876,6 +1892,13 @@ class VScreenDisplayService : Binder {
          * back; the process and its Gate stay, so any local request still wakes the app ([sleepKeepingGate]).
          */
         const val SLEEP = FIRST_CALL_TRANSACTION + 31
+        /**
+         * Protocol 27: a way out as this service's user, for a realtime vendor the app itself cannot reach ([Egress]).
+         * op 0 PROXY in hosts[] out: status, loopback port of a CONNECT proxy to these hosts
+         * op 1 FORWARD in udp(0/1), literal public ip, port  out: status, loopback port that stands for it
+         * op 2 CLOSE
+         */
+        const val EGRESS = FIRST_CALL_TRANSACTION + 32
         private const val WAKE_REASON_APPLICATION = 2 // PowerManager.WAKE_REASON_APPLICATION (@hide).
         private const val USER_ACTIVITY_EVENT_OTHER = 0 // PowerManager.USER_ACTIVITY_EVENT_OTHER (@hide).
         /** The rule of [mayInject]: never the main screen; a display this service created, or one the app owns. */
@@ -1908,7 +1931,7 @@ class VScreenDisplayService : Binder {
             }.getOrDefault(false)
         }
         /** The newest call code; onTransact serves CREATE..LAST_CALL. A new code moves this. */
-        const val LAST_CALL = SLEEP
+        const val LAST_CALL = EGRESS
         /** Apps the service silenced, so a service that was killed gives them back on its next start. Shell-owned. */
         const val FILE = "/data/local/tmp/agent-vscreen-muted.json"
         /** How long a new helper waits for an old one to leave the port before its Gate moves on. */
@@ -1928,7 +1951,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 26
+        const val PROTOCOL = 28
         /** Shizuku's reserved "destroy user service" transaction. */
         const val DESTROY_CODE = 16777115
         private const val SHELL_PKG = "com.android.shell"

@@ -33,6 +33,12 @@ internal class Cell(val t: Long, val bmp: Bitmap, val tag: String, val marks: Li
 /** What `frames` with no range shows: the stretch the last four-block reply covered, per session. */
 internal val lastWindows: HashMap<String, LongArray> = VScreenOffloadHandler.recent()
 
+/**
+ * Whose elements (#N), last reply and stretch these are. A look-only agent looks at the screen of [sid] with a memory of
+ * its own: with the owner's, that one's next `tap #5` would mean what the other has seen.
+ */
+internal fun memoryOf(sid: String): String = Call.current()?.session ?: sid
+
 private class Pick(val frame: VScreenRecorder.Frame, val tag: StringBuilder = StringBuilder(), val marks: ArrayList<VScreenRecorder.Mark> = ArrayList(), val nums: ArrayList<Int> = ArrayList())
 
 /**
@@ -247,7 +253,7 @@ internal fun VScreenOffloadHandler.framesCmd(sid: String?, args: OffloadArgs): N
     val page = bounded("page", args.getInt("page") ?: 1, 1, 20)
     val count = bounded("count", args.getInt("count") ?: 12, 1, 96)
     val every = args.get("every")?.let { parseDuration(it, 0L).coerceAtLeast(100L) }
-    val win = synchronized(lastWindows) { lastWindows[s] }
+    val win = synchronized(lastWindows) { lastWindows[memoryOf(s)] }
     val lastArg = args.get("last")
     val (from, to, said) = when {
         lastArg != null && lastArg != "window" -> parseDuration(lastArg, 30_000L).let { ms -> Triple(now - ms, now, tr(S.vscreen_frames_the_last, spoken(ms), spokenEn(ms))) }

@@ -177,6 +177,9 @@ jobs:
       - name: Release APK contains no debug test hooks
         run: tools/android-smoke/check_release_hooks.sh "$AVS_BUILD_DIR/app/outputs/apk/debug/app-debug.apk" "$AVS_BUILD_DIR/app/outputs/apk/release/app-release-unsigned.apk"
 
+      - name: Release APK keeps the classes native code looks up
+        run: tools/android-smoke/check_native_classes.sh "$AVS_BUILD_DIR/app/outputs/apk/debug/app-debug.apk" "$AVS_BUILD_DIR/app/outputs/apk/release/app-release-unsigned.apk"
+
       - name: Test reports
         if: failure()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5

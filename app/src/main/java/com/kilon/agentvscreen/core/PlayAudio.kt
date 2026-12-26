@@ -41,6 +41,13 @@ object PlayAudio {
      * at all is the op's default, which for PLAY_AUDIO is allow.
      */
     fun silent(m: Modes): Boolean = muting(m.pkg) || muting(m.uid)
+
+    /**
+     * After writing `ignore`: did it take? Where the uid has a record the system goes by that one, else by the package's.
+     * Some systems (vivo) keep only one of the two, which is enough (#154: such a mute was taken for refused and undone).
+     */
+    fun took(m: Modes): Boolean = (m.uid ?: m.pkg) == "ignore"
+
     private fun muting(mode: String?): Boolean = mode != null && mode != "allow" && mode != "foreground"
 
     /** Read output that says the shell may not change app-ops (Xiaomi without "USB debugging (security settings)", others). */

@@ -765,6 +765,15 @@ internal object VScreenRemoteDisplay {
         call(VScreenDisplayService.TOUCH, { it.writeInt(displayId) }) { }
     }
 
+    /** A CONNECT proxy to [hosts] that goes out as the service's user ([Egress]); its loopback port. */
+    fun egressProxy(hosts: List<String>): Result<Int> = call(VScreenDisplayService.EGRESS, { it.writeInt(0); it.writeStringArray(hosts.toTypedArray()) }) { it.readInt() }
+
+    /** A loopback port that stands for a public [ip] and [port], reached as the service's user. */
+    fun egressForward(udp: Boolean, ip: String, port: Int): Result<Int> =
+        call(VScreenDisplayService.EGRESS, { it.writeInt(1); it.writeInt(if (udp) 1 else 0); it.writeString(ip); it.writeInt(port) }) { it.readInt() }
+
+    fun egressClose() { if (binder?.isBinderAlive == true) call(VScreenDisplayService.EGRESS, { it.writeInt(2) }) { } }
+
     /** 2.0.0-beta2 [Gate]: TCP forwarder in the privileged service process. */
     fun gateStart(bound: IBinder, wantPort: Int, internalPort: Int, pkg: String, processName: String, sdk: Int): Result<Int> =
         call(VScreenDisplayService.GATE, bound = bound, write = {

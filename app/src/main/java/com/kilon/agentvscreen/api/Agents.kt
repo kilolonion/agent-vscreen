@@ -30,7 +30,8 @@ object Agents {
         }
     }
 
-    fun nameOfSession(session: String?): String = name(ofSession(session))
+    fun nameOfSession(session: String?): String =
+        if (com.kilon.agentvscreen.live.Live.isLive(session)) com.kilon.agentvscreen.live.Live.providerTitle else name(ofSession(session))
 
     /**
      * 1.4.1-beta1: the user forgets agent [id] (connect page) or revokes its token (settings): one place for both. Its

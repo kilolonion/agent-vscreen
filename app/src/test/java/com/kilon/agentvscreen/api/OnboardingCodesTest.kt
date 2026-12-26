@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import com.kilon.agentvscreen.I18n
 import com.kilon.agentvscreen.host.Audit
+import com.kilon.agentvscreen.host.HostService
 import com.kilon.agentvscreen.host.PublicAccess
 import com.kilon.agentvscreen.host.StrongConfirm
 import com.kilon.agentvscreen.host.ThermalGuard
@@ -262,6 +263,11 @@ class OnboardingCodesTest {
         assertEquals("curl -fsS $tail/cli | VSCREEN_URL=$tail VSCREEN_CODE=$code sh -s -- install", ApiConfig.installLineForCode(tail, code))
     }
 
+    @Test fun permanentTokenInstallNeverInheritsAnOldAddress() {
+        val at = ApiConfig.setupUrl(ApiConfig.baseUrl)
+        assertEquals("curl -fsS $at/cli | VSCREEN_URL=$at sh -s -- install fixture", ApiConfig.installLine(token = "fixture"))
+    }
+
     /** Another program holds the set port: the message names the port the service moved to. */
     @Test
     fun codeMessagesFollowTheServiceToAnotherPort() {
@@ -272,6 +278,16 @@ class OnboardingCodesTest {
             assertTrue("moved on from the taken port", srv.boundPort > taken.localPort)
             assertEquals("http://127.0.0.1:${srv.boundPort}", ApiConfig.liveUrl(srv))
             assertEquals(ApiConfig.baseUrl, ApiConfig.liveUrl(null))
+            val field = HostService::class.java.getDeclaredField("server").apply { isAccessible = true }
+            val previous = field.get(null)
+            try {
+                field.set(null, srv)
+                val at = ApiConfig.liveUrl(srv)
+                assertTrue(ApiConfig.installLine(token = "fixture").contains("VSCREEN_URL=$at "))
+                assertTrue(AgentGuide.onboardHttp(token = "fixture").contains("POST $at/v2/run"))
+                assertTrue(ApiConfig.mcpJson(token = "fixture").contains("$at/mcp"))
+                assertTrue(ApiConfig.mcpJson("http://100.64.0.1:1234", "fixture").contains("http://100.64.0.1:1234/mcp"))
+            } finally { field.set(null, previous) }
         } finally {
             srv.stop(); taken.close()
         }

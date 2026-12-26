@@ -180,6 +180,9 @@ internal object RunBook {
         }
     }
 
+    /** The user took [token] back: what it has running stops before its next step. */
+    fun cancel(token: String) = synchronized(lock) { entries.values.filter { it.run.token == token }.forEach { it.retention.cancel() } }
+
     fun list(token: String?, owner: String?, session: String?, limit: Int = 40): List<Run> {
         val now = Clock.monoMs()
         return synchronized(lock) { prune(); entries.values.map { it.run } }.distinctBy { it.id }

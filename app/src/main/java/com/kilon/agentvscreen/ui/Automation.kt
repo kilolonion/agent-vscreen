@@ -283,7 +283,7 @@ private fun EditGroup(title: String, icon: ImageVector, content: @Composable () 
 }
 
 @Composable
-private fun Segmented(items: List<String>, selected: Int, onPick: (Int) -> Unit) {
+internal fun Segmented(items: List<String>, selected: Int, onPick: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(MiuixTheme.colorScheme.secondaryContainer).padding(4.dp)) {
         items.forEachIndexed { i, s ->
             Box(

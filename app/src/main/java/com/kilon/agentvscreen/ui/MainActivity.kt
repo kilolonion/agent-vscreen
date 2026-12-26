@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 
 /**
- * 1.4: the activity only hosts the app (AppRoot: four tabs and a page stack) and does what needs an activity:
+ * 1.4: the activity only hosts the app (AppRoot: the tabs and a page stack) and does what needs an activity:
  * the clipboard, the Shizuku permission request, recreating for a new language. Short results go to the snackbar.
  */
 class MainActivity : ComponentActivity(), AppHost {
@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity(), AppHost {
         const val EXTRA_PAGE = "page"
 
         /** 1.4.0-beta11: the tab a page name opens (notifications open HOME, RECORDS, CONNECT …). */
-        fun tabOf(name: String?): Int = when (name?.uppercase()) { "RECORDS" -> TAB_RECORDS; "CONNECT" -> TAB_CONNECT; "SETTINGS" -> 3; else -> 0 }
+        fun tabOf(name: String?): Int = when (name?.uppercase()) { "RECORDS" -> TAB_RECORDS; "CONNECT" -> TAB_CONNECT; "LIVE" -> TAB_LIVE; "SETTINGS" -> TAB_SETTINGS; else -> 0 }
 
         /**
          * A page asked for while the app is already open (it is singleTask: a notification tap reaches onNewIntent,

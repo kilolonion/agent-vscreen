@@ -1833,7 +1833,7 @@ internal fun VScreenOffloadHandler.wordsAtWithContext(
     acted: Boolean = false,
 ): Pair<String?, List<El>?> {
     if (!acted) {
-        val set = synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[sid] }
+        val set = synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[memoryOf(sid)] }
         val current = set?.takeIf {
             it.generation == d.generation &&
                 !pageChangedSince(d, it, runCatching { com.kilon.agentvscreen.core.VScreenShell.topActivity(d.displayId) }.getOrNull())
@@ -1855,7 +1855,7 @@ internal fun VScreenOffloadHandler.wordsAt(sid: String, d: VScreenDisplay, x: In
 /** Read a fresh same-page element list when a target did not already carry one. */
 internal fun VScreenOffloadHandler.liveContextElements(sid: String, d: VScreenDisplay, acted: Boolean): List<El> {
     if (!acted) {
-        val set = synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[sid] }
+        val set = synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[memoryOf(sid)] }
         val current = set?.takeIf {
             it.generation == d.generation &&
                 !pageChangedSince(d, it, runCatching { com.kilon.agentvscreen.core.VScreenShell.topActivity(d.displayId) }.getOrNull())
@@ -1925,7 +1925,7 @@ internal fun VScreenOffloadHandler.target(sid: String, d: VScreenDisplay, t: Ste
         Target(t.x, t.y, lbl, contextEls = ctxEls)
     }
     is StepTarget.Ref -> {
-        val set = synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[sid] }
+        val set = synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[memoryOf(sid)] }
             ?: throw StepRefused("NOT_FOUND", tr(S.vscreen_act_no_element_list_yet_look))
         if (set.generation != d.generation) throw StepRefused("STALE_ELEMENT", tr(S.vscreen_act_is_from_the_previous_screen, t.n))
         val e = set.list.firstOrNull { it.n == t.n } ?: run {
@@ -2164,6 +2164,70 @@ internal fun VScreenOffloadHandler.payGuard(
     payGuardCheck(sid, d.displayId, label, x, y, fromRule, contextEls = els)
 }
 
+private val SLIDER = Regex("滑动|滑块|右滑|左滑|拖动|slide|swipe", RegexOption.IGNORE_CASE)
+
+/**
+ * The words of what a finger moved along [points] presses, none when it only moves the page. A finger that does not leave
+ * the button it came down on presses it, however it moved; a slider ("slide to pay") is pressed by moving along it.
+ */
+internal fun pressedAlong(els: List<El>, points: List<Pair<Int, Int>>, slop: Int): List<String> {
+    val (x, y) = points.first()
+    if (points.all { (px, py) -> Math.abs(px - x) <= slop && Math.abs(py - y) <= slop }) return listOfNotNull(labelAt(els, x, y))
+    val button = els.filter { it.clickable && it.label.isNotBlank() && it.box.contains(x, y) }.minByOrNull { it.box.width().toLong() * it.box.height() }
+    if (button != null && points.all { (px, py) -> button.box.contains(px, py) }) return listOf(button.label)
+    return els.filter { e -> SLIDER.containsMatchIn(e.label) && points.zipWithNext().any { (a, b) ->
+        Rect(minOf(a.first, b.first), minOf(a.second, b.second) - slop, maxOf(a.first, b.first) + 1, maxOf(a.second, b.second) + slop).intersect(e.box)
+    } }.map { it.label }
+}
+
+/** A swipe or drag that presses something ([pressedAlong]) is asked about like a tap on it. */
+internal fun VScreenOffloadHandler.payGuardPath(sid: String, d: VScreenDisplay, points: List<Pair<Int, Int>>) {
+    val (x, y) = points.first()
+    val wide = points.maxOf { Math.abs(it.first - x) }; val high = points.maxOf { Math.abs(it.second - y) }
+    if (high > d.height / 8 && high > wide) return // The page, up or down: nothing is read for it.
+    val slop = d.dpi / 20
+    // A finger that stays is a tap, and the picture is read for it as for one. A drag in a game must not wait for that.
+    val els = if (wide <= slop && high <= slop) liveContextElements(sid, d, acted = true)
+        else runCatching { mergeElements(d, a11yRaw(d), null).filter { !it.placeholder } }.getOrDefault(emptyList())
+            .ifEmpty { synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[memoryOf(sid)] }?.takeIf { it.generation == d.generation }?.list.orEmpty() }
+    for (label in pressedAlong(els, points, slop)) payGuardCheck(sid, d.displayId, label, x, y, contextEls = els)
+}
+
+/** The keys that press what has the focus: D-pad centre, Space, Enter, the number pad's Enter, and any gamepad button (unhandled, the system turns it into one of these). */
+private val PRESS_KEYS = setOf(23, 62, 66, 160) + (96..110) + (188..203)
+
+/** What [key] presses: what has the focus, not a container that says it has it too. A space in a text box is only a space. */
+internal fun pressedBy(key: String, nodes: () -> List<com.kilon.agentvscreen.core.A11yTree.Node>): List<com.kilon.agentvscreen.core.A11yTree.Node> {
+    val code = runCatching { VScreenShell.combo(key)?.first ?: VScreenShell.keyCode(key) }.getOrNull()
+    if (code !in PRESS_KEYS) return emptyList()
+    return nodes().filter { n -> n.focused && n.visible && n.all().drop(1).none { it.focused } && !(n.editable && code == 62) }
+}
+
+private val SEARCH = Regex("search|搜索|查找|検索|buscar", RegexOption.IGNORE_CASE)
+
+/** Whether Enter in the text box [n] (at [box]) only searches: it says so itself, or the button in its row does. */
+internal fun searches(n: com.kilon.agentvscreen.core.A11yTree.Node, box: Rect, els: () -> List<El>): Boolean =
+    SEARCH.containsMatchIn("${n.viewId?.substringAfterLast('/')} ${n.className} ${n.info.hintText}") ||
+        els().any { it.box.centerY() in box.top..box.bottom && SEARCH.matches(it.text.trim()) }
+
+/**
+ * A key that presses what has the focus is a tap on it, and is asked about like one: Tab to "Pay now" and Enter pays as
+ * surely as a finger does. Enter in a text box sends the form the box belongs to: on a checkout page that is its "OK".
+ * A search box is no such form, though the results around it may name prices and ways to pay.
+ */
+internal fun VScreenOffloadHandler.payGuardKey(sid: String, d: VScreenDisplay, key: String, fromRule: Boolean = false) {
+    val pressed = pressedBy(key) { runCatching { com.kilon.agentvscreen.core.A11yTree.snapshot(d.displayId).nodes }.getOrDefault(emptyList()) }
+    if (pressed.isEmpty()) return
+    val els by lazy { liveContextElements(sid, d, acted = true) }
+    for (n in pressed) {
+        val box = d.toFrame(n.box)
+        if (n.editable && searches(n, box) { els }) continue
+        val label = if (n.editable) "OK" else n.words ?: labelAt(els, box.centerX(), box.centerY())
+        payGuardCheck(sid, d.displayId, label, box.centerX(), box.centerY(), fromRule, contextEls = els, shown = "Enter".takeIf { n.editable })
+    }
+}
+
+/** [shown]: the words the user is asked about, when they are not the button's. */
 internal fun VScreenOffloadHandler.payGuardCheck(
     sid: String,
     displayId: Int,
@@ -2173,10 +2237,11 @@ internal fun VScreenOffloadHandler.payGuardCheck(
     fromRule: Boolean = false,
     contextEls: List<El>? = null,
     pkgOverride: String? = null,
+    shown: String? = null,
 ) {
     val l = label ?: return
-    val safeL = ScreenText.clean(l, maxLen = 30)
-    val els = contextEls ?: synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[sid]?.list }.orEmpty()
+    val safeL = ScreenText.clean(shown ?: l, maxLen = 30)
+    val els = contextEls ?: synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[memoryOf(sid)]?.list }.orEmpty()
     val pkg = pkgOverride ?: (runCatching { VScreenShell.topPackage(displayId) }.getOrNull() ?: "?")
     val kind = evaluatePayGuardContext(context, pkg, l, y, els) ?: return
     val app = ScreenText.clean(VScreenKnowledge.label(pkg) ?: pkg, maxLen = 40)
@@ -2247,6 +2312,10 @@ internal class SystemDialogs(val uninstallers: Set<String>, val settings: Set<St
     }
 }
 
+private val BACK_KEYS = setOf("back", "esc", "escape")
+/** Keys that only move the focus or the page: arrows, Tab, page up and down, start and end. Any other key does something in the app. */
+private val MOVE_KEYS = (19..22) + 61 + 92 + 93 + 122 + 123
+
 /** The user's per-app rule for the app on the screen. */
 internal fun VScreenOffloadHandler.appRule(d: VScreenDisplay, step: Step, fromRule: Boolean = false) {
     val pkg = runCatching { VScreenShell.topPackage(d.displayId) }.getOrNull() ?: return
@@ -2254,9 +2323,10 @@ internal fun VScreenOffloadHandler.appRule(d: VScreenDisplay, step: Step, fromRu
 }
 
 internal fun VScreenOffloadHandler.appRuleForPkg(pkg: String, step: Step, fromRule: Boolean = false) {
+    val key = if (step.kind == StepKind.KEY) step.text.orEmpty().lowercase() else null
     val act = when {
-        step.kind == StepKind.KEY && step.text == "back" -> com.kilon.agentvscreen.core.Guard.Act.BACK
-        step.kind == StepKind.SCROLL || step.kind == StepKind.KEY -> com.kilon.agentvscreen.core.Guard.Act.SCROLL
+        key in BACK_KEYS -> com.kilon.agentvscreen.core.Guard.Act.BACK
+        step.kind == StepKind.SCROLL || key != null && VScreenShell.keyCode(key) in MOVE_KEYS -> com.kilon.agentvscreen.core.Guard.Act.SCROLL
         else -> com.kilon.agentvscreen.core.Guard.Act.INPUT
     }
     when (val v = com.kilon.agentvscreen.core.Guard.check(act, pkg)) {
@@ -2627,6 +2697,7 @@ private fun VScreenOffloadHandler.doAction(
             }
             StepKind.SWIPE -> {
                 bounds(dd, step.points)
+                payGuardPath(sid, dd, step.points)
                 val route = InputRoute.choose(reach, InputRoute.Kind.POINT_OR_GESTURE, hasNode = false, wakeEnabled = wakeEnabled)
                 actionVia = executeWakeOrRefuse(dd, route)
                 val px = (minOf(dd.width, dd.height) * 0.015).toInt().coerceAtLeast(2)
@@ -2639,6 +2710,7 @@ private fun VScreenOffloadHandler.doAction(
             }
             StepKind.DRAG -> {
                 bounds(dd, step.points)
+                payGuardPath(sid, dd, step.points)
                 val route = InputRoute.choose(reach, InputRoute.Kind.POINT_OR_GESTURE, hasNode = false, wakeEnabled = wakeEnabled)
                 actionVia = executeWakeOrRefuse(dd, route)
                 // Human pacing: the hand is a little off at each turn (3 px: a drag usually has to land somewhere).
@@ -2701,6 +2773,7 @@ private fun VScreenOffloadHandler.doAction(
                         "right" -> listOf((c.first + span).coerceAtMost(dd.width - 2), c.second, (c.first - span).coerceAtLeast(1), c.second)
                         else -> listOf((c.first - span).coerceAtLeast(1), c.second, (c.first + span).coerceAtMost(dd.width - 2), c.second)
                     }
+                    payGuardPath(sid, dd, listOf(x1 to y1, x2 to y2))
                     // A drag (eased, still at the end), not a fling: the list moves by what was dragged, every time.
                     val px = (minOf(dd.width, dd.height) * 0.02).toInt().coerceAtLeast(2)
                     val (sx, sy) = if (hu != null) hu.drift(x1 to y1, px, dd.width, dd.height) else (x1 to y1)
@@ -2819,6 +2892,7 @@ private fun VScreenOffloadHandler.doAction(
                 val route = InputRoute.choose(reach, InputRoute.Kind.POINT_OR_GESTURE, hasNode = false, wakeEnabled = wakeEnabled)
                 actionVia = executeWakeOrRefuse(dd, route)
                 val k = step.text!!.lowercase()
+                payGuardKey(sid, dd, k, fromRule)
                 // 2.0.0-beta15 (test B1 on HONOR: `key esc` on a settings sub-page was sent and nothing happened, while
                 // `key back` went back): many apps ignore Esc, and Android only turns an unhandled Esc into Back on some
                 // builds. Where no text box has focus (Esc there may clear or close the box), an Esc that leaves the
@@ -2961,14 +3035,15 @@ internal fun VScreenOffloadHandler.act(sid: String?, args: OffloadArgs): NativeO
     }
     val watch = args.getLong("watch")?.let { bounded("watch", it, 0L, 120_000L) }
     val agentId = Call.current()?.tokenId ?: com.kilon.agentvscreen.api.Agents.ofSession(s)
-    val wantHold = args.hasFlag("hold") || com.kilon.agentvscreen.api.AgentLedger.holdDefault(agentId)
+    val onlyLooks = onlyLooks(args)
+    val wantHold = args.hasFlag("hold") || !onlyLooks && com.kilon.agentvscreen.api.AgentLedger.holdDefault(agentId)
     // handoff park: the app the session works on is on the parking display, so this stretch would act on the wrong
     // page (or on nothing). Refused here, before the screen is read, with the way out (handoff unpark).
     BackgroundOperation.requireNotParked(s)
     val d = BackgroundOperation.acquire(s, create = false)
     VScreenPerception.ensure(d)
     // 3.12: read lastReturn[sid] BEFORE fourBlocks overwrites it.
-    val prevReturnAt = synchronized(VScreenOffloadHandler.lastReturn) { VScreenOffloadHandler.lastReturn[s] }
+    val prevReturnAt = synchronized(VScreenOffloadHandler.lastReturn) { VScreenOffloadHandler.lastReturn[memoryOf(s)] }
     // 3.11: `act --full` with no steps replays the last act window without re-running steps.
     val replayWindow = if (fullFlag && steps.isEmpty() && watch == null && rules.isEmpty()) Loud.lastActWindow(s) else null
     val out = runSegment(
@@ -2976,7 +3051,7 @@ internal fun VScreenOffloadHandler.act(sid: String?, args: OffloadArgs): NativeO
         SegmentOpts(
             stop = stop,
             watchMs = watch,
-            bare = args.hasFlag("bare", "paused"),
+            bare = args.hasFlag("bare", "paused") || onlyLooks,
             fast = args.hasFlag("fast"),
             human = args.hasFlag("human"),
             skipLookSettle = replayWindow != null,
@@ -2996,9 +3071,6 @@ internal fun VScreenOffloadHandler.act(sid: String?, args: OffloadArgs): NativeO
     } else if (args.get("save") != null && steps.isNotEmpty()) out.notes += tr(S.vscreen_act_the_stretch_did_not_go)
     val keepName = keep?.let { k -> startKeep(s, d, args.get("stop")!!, k, args.getLong("for") ?: 3_600_000L, out.notes) }
     takeAdjusted().forEach { out.notes += tr(S.vscreen_act_options_adjusted, it) }
-    // The user's "blocked" apps are never read or shown, whichever way the stretch got there.
-    val pkgNow = runCatching { VScreenShell.topPackage(d.displayId) }.getOrNull()
-    if (pkgNow != null && com.kilon.agentvscreen.core.Guard.check(com.kilon.agentvscreen.core.Guard.Act.READ, pkgNow) is com.kilon.agentvscreen.core.Guard.Verdict.Deny) return blockedBlocks(lines, out.notes, pkgNow)
 
     val workAppNow = workApp(s, d)
     val resolveUse: (Step) -> List<Step>? = { st ->

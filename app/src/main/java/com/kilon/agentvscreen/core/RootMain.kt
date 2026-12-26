@@ -115,10 +115,8 @@ class RootMain {
             // A published PID promises that an immediate redelivery request will be seen.
             watcher.startWatching()
             keep = watcher
-            if (shell != null) shell.publish() else runCatching {
-                File(PID).writeText("${Process.myPid()} $version ${Process.myUid()}\n")
-                File(PID).setReadable(true, false)
-            }.onFailure { log("pid file: ${it.message}") }
+            if (shell != null) shell.publish() else runCatching { ShellFile.write(File(PID), "${Process.myPid()} $version ${Process.myUid()}\n") }
+                .onFailure { log("pid file: ${it.message}") }
             send(request)
             LoopWatchdog.process.startLoop("vscreen-root-watch", critical = true) { watch ->
                 // Allow the app's 10s delivery wait plus launcher and provider reply time.

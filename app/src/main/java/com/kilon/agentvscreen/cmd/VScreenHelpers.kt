@@ -125,7 +125,7 @@ internal fun VScreenOffloadHandler.zoomCmd(sid: String?, args: OffloadArgs): Nat
         v = (r.top / step + 1) * step
         while (v < r.bottom) { val y = m + ((v - r.top) * k).toFloat(); c.drawLine((m - 6).toFloat(), y, m.toFloat(), y, tick); c.drawText("$v", 1f, y - 2, tick); v += step }
         val path = savePic(s, out, "zoom", if (asked != null && w + m > detail.use.side) Detail.HIGH.use else detail.use); out.recycle()
-        val inside = synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[s] }
+        val inside = synchronized(VScreenOffloadHandler.lastElements) { VScreenOffloadHandler.lastElements[memoryOf(s)] }
             ?.takeIf { it.generation == d.generation }?.list?.filter { Rect.intersects(it.box, r) }.orEmpty()
         val sb = StringBuilder(run { val x = "%.1f".format(k); tr(S.vscreen_helpers_region_zoomed, Report.box(r), x) } + (path?.let { tr(S.vscreen_helpers_text_2, it) } ?: tr(S.vscreen_helpers_picture_not_saved)) + tr(S.vscreen_helpers_screen_coordinates_on_the_edges))
         sb.appendZoomElements(inside)
@@ -341,6 +341,7 @@ internal fun VScreenOffloadHandler.collectCmd(sid: String?, args: OffloadArgs): 
         try {
             for (p in 0 until pages) {
                 if (Call.current()?.cancelled == true) throw ActionError("CANCELLED", tr(S.vscreen_helpers_the_caller_cancelled))
+                com.kilon.agentvscreen.core.Guard.require(com.kilon.agentvscreen.core.Guard.Act.READ, VScreenShell.topPackage(d.displayId))
                 val els = snapshot(d).els
                 scanned++
                 // Bars that did not move with the scroll (top tabs, a bottom bar, a sticky search box) are not entries.
