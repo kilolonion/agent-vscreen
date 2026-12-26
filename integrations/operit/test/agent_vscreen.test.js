@@ -103,10 +103,97 @@ test("a code without an address is not sent anywhere", async () => {
     assert.strictEqual(calls, 0);
 });
 
-test("an address the user has set in Operit counts as given", async t => {
+test("neither a saved address nor a discovered port authorizes sending a code", async t => {
     const [a] = await neighbours(t, true, false);
-    const env = { VSCREEN_URL: a.url };
-    assert.match(await load(env).vscreen_configure({ code: CODE }), /Saved and connected/);
+    const env = { VSCREEN_URL: a.url, VSCREEN_TOKEN: TOKEN };
+    const pkg = load(env);
+    await pkg.vscreen({ command: "status" });
+    let calls = 0, writes = 0;
+    global.Tools.Net.http = async () => { calls++; throw new Error("unexpected"); };
+    global.Tools.SoftwareSettings.writeEnvironmentVariable = async () => { writes++; };
+    for (const p of [{ code: CODE }, { token: CODE }]) {
+        for (const base_url of [undefined, "", "localhost:1", "http://localhost", "https://:12", "https://user@host:1",
+            "http://host:0", "http://host:65536", "https://host:2/path", "http://host:3?x", "http://host:3#frag",
+            "http://host:1//", "http://ho st:1", "http://host\\other:2", "http://.:1"]) {
+            const reply = await pkg.vscreen_configure({ ...p, base_url });
+            assert.match(reply, /The code was not sent/);
+        }
+    }
+    for (const code of [TOKEN, "avc_", "avc_a", CODE + "!", "avc_" + "x".repeat(65)]) {
+        assert.match(await pkg.vscreen_configure({ code, base_url: a.url }), /code was not sent/i);
+    }
+    assert.strictEqual(calls, 0);
+    assert.strictEqual(writes, 0);
+});
+
+test("explicit endpoints only, no redirects on exchange, status or images, save after status", async () => {
+    for (const url of ["https://phone.ts.net:65535", "http://[2001:db8::1]:1"]) {
+        const env = {}, pkg = load(env), requests = [];
+        global.getEnv = () => assert.fail("exchange must not read saved settings");
+        global.Tools.Net.http = async o => {
+            assert.deepStrictEqual(env, {});
+            requests.push(o);
+            const data = o.url.endsWith("exchange") ? { ok: true, token: TOKEN } : { ok: true, images: [{url: url + "/v2/shot/test"}] };
+            return { statusCode: 200, content: JSON.stringify(data) };
+        };
+        assert.match(await pkg.vscreen_configure({ token: CODE, base_url: url + "/" }), /Saved and connected/);
+        assert.deepStrictEqual(requests.map(r => r.url), [url + "/v2/pair/exchange", url + "/v2/run", url + "/v2/shot/test"]);
+        assert.ok(requests.every(r => r.follow_redirects === false));
+        assert.deepStrictEqual(env, { VSCREEN_URL: url, VSCREEN_TOKEN: TOKEN });
+    }
+});
+
+test("failed validation preserves old settings; a redeemed token can be validated again without another exchange", async t => {
+    const [a, b] = await neighbours(t, true, false);
+    const old = { VSCREEN_URL: b.url, VSCREEN_TOKEN: "old" }, env = { ...old }, pkg = load(env);
+    a.refuse = { status: 403, code: "PEER_DENIED" };
+    assert.match(await pkg.vscreen_configure({ token: TOKEN, base_url: a.url }), /PEER_DENIED/);
+    assert.deepStrictEqual(env, old);
+    const out = await pkg.vscreen_configure({ code: CODE, base_url: a.url });
+    assert.match(out, /same code/);
+    assert.ok(!out.includes(TOKEN));
+    assert.deepStrictEqual(env, old);
+    a.refuse = null;
+    assert.match(await pkg.vscreen_configure({ token: CODE, base_url: a.url }), /Saved and connected/);
+    assert.strictEqual(a.seen.filter(r => r.path.endsWith("exchange")).length, 1);
+    assert.strictEqual(env.VSCREEN_TOKEN, TOKEN);
+});
+
+test("parameters an agent left empty were not given; blanks around the others do not matter", async t => {
+    const [a] = await neighbours(t, true, true);
+    for (const empty of ["", "  ", null]) {
+        const env = {}, pkg = load(env);
+        assert.match(await pkg.vscreen_configure({ code: empty, token: TOKEN, base_url: a.url }), /Saved and connected/);
+        assert.strictEqual(env.VSCREEN_TOKEN, TOKEN);
+    }
+    assert.strictEqual(a.seen.filter(r => r.path.endsWith("exchange")).length, 0);
+    const env = {}, pkg = load(env);
+    assert.match(await pkg.vscreen_configure({ code: " " + CODE + "\n", token: "", base_url: " " + a.url + "/ " }), /Saved and connected/);
+    assert.strictEqual(env.VSCREEN_URL, a.url);
+});
+
+test("a redirect cannot finish pairing or write settings", async () => {
+    const env = {}, pkg = load(env), calls = [];
+    global.Tools.Net.http = async o => {
+        calls.push(o);
+        return { statusCode: 307, content: JSON.stringify({ ok: true, token: TOKEN }) };
+    };
+    const out = await pkg.vscreen_configure({ token: CODE, base_url: "https://phone.test:443" });
+    assert.match(out, /HTTP 307/);
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(calls[0].follow_redirects, false);
+    assert.deepStrictEqual(env, {});
+});
+
+test("a new token never inherits a cached port for the old one", async t => {
+    const [a, b] = await neighbours(t, false, true);
+    const env = { VSCREEN_URL: a.url, VSCREEN_TOKEN: TOKEN }, pkg = load(env);
+    await pkg.vscreen({command: "status"});
+    const calls = [];
+    global.Tools.Net.http = async o => { calls.push(o.url); return { statusCode: 200, content: '{"ok":true}' }; };
+    await pkg.vscreen_configure({token: TOKEN + "x"});
+    assert.ok(calls[0].startsWith(a.url + "/v2/ping"));
+    assert.ok(!calls.includes(b.url + "/v2/run"));
 });
 
 test("the token is never sent, and the service is found on either side of the saved port", async t => {

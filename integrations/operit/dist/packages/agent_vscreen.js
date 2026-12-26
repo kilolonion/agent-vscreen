@@ -19,7 +19,7 @@
         },
         {
             "name": "VSCREEN_URL",
-            "description": { "zh": "Agent-VScreen 地址，默认 http://127.0.0.1:18765；Agent-VScreen 在别的手机上时填它的 Tailscale 地址", "en": "Agent-VScreen address, default http://127.0.0.1:18765; use its Tailscale address when it runs on another phone" },
+            "description": { "zh": "普通命令的地址，默认 http://127.0.0.1:18765；兑换接入码时不使用此设置", "en": "Address for ordinary commands, default http://127.0.0.1:18765. Never used for code exchange" },
             "required": false
         }
     ],
@@ -57,25 +57,25 @@
         {
             "name": "vscreen_configure",
             "description": {
-                "zh": "保存 Agent-VScreen 的令牌或兑换 10 分钟一次性接入码（存进 Operit 的环境变量），并检测能否连上。",
-                "en": "Save the Agent-VScreen token or exchange a 10-minute one-time onboarding code (as Operit environment variables) and test the connection."
+                "zh": "用令牌或本次提供的接入码和地址连接 Agent-VScreen。先检测连接，成功后再保存到 Operit 环境变量。",
+                "en": "Connect with a token or a code and its address supplied together. Verify the connection before saving to Operit environment variables."
             },
             "parameters": [
                 {
                     "name": "code",
-                    "description": { "zh": "10 分钟一次性接入码（avc_ 开头，由插件直接兑换为长期令牌并保存）；要和 base_url 一起传", "en": "10-minute one-time onboarding code (starts with avc_; exchanged directly for a permanent token and saved); pass base_url with it" },
+                    "description": { "zh": "10 分钟一次性接入码（avc_ 开头）；必须同时传入同一条消息里的 base_url", "en": "10-minute one-time code (avc_); always pass base_url from the same setup message" },
                     "type": "string",
                     "required": false
                 },
                 {
                     "name": "token",
-                    "description": { "zh": "Agent-VScreen 的令牌（或一次性接入码）", "en": "Agent-VScreen token (or one-time onboarding code)" },
+                    "description": { "zh": "Agent-VScreen 令牌；如果传 avc_ 接入码，仍须同时传 base_url", "en": "Agent-VScreen token; an avc_ code here still requires base_url in this call" },
                     "type": "string",
                     "required": false
                 },
                 {
                     "name": "base_url",
-                    "description": { "zh": "用户给的 Agent-VScreen 地址，如 http://127.0.0.1:18765。传接入码时必填：填同一条消息里的地址，接入码只发到这里，不要猜。传令牌时可不填", "en": "The Agent-VScreen address the user gave, like http://127.0.0.1:18765. Required with a code: use the address from the same message, the code is sent only there, don't guess it. Optional with a token" },
+                    "description": { "zh": "http(s)://主机:端口。传接入码时必填，只用同一条消息里的地址，不猜测、不沿用旧地址。长期令牌可省略", "en": "http(s)://host:port. Required with a code: only use the address in the same message, never guess or reuse a saved address. Optional with a permanent token" },
                     "type": "string",
                     "required": false
                 }
@@ -85,7 +85,7 @@
 }
 */
 "use strict";
-// Talks to Agent-VScreen's /v2 API (1.2 or newer). Every request is signed (X-VScreen-Key/Time/Nonce/Sign), on this phone too:
+// Commands and image requests are signed (X-VScreen-Key/Time/Nonce/Sign), on this phone too:
 // the token itself is never sent, so another app that holds the port cannot take it.
 const agentVScreen = (function () {
     const DEFAULT_URL = "http://127.0.0.1:18765";
@@ -114,7 +114,7 @@ const agentVScreen = (function () {
     }
     function config(over) {
         return {
-            url: baseUrl(over && over.url != null ? over.url : env("VSCREEN_URL")),
+            url: over && over.url || baseUrl(env("VSCREEN_URL")),
             token: String(over && over.token != null ? over.token : env("VSCREEN_TOKEN")).trim()
         };
     }
@@ -217,6 +217,7 @@ const agentVScreen = (function () {
         return await Tools.Net.http({
             url: cfg.url + path,
             method: "POST",
+            follow_redirects: false,
             headers: headers,
             body: body,
             connect_timeout: 10,
@@ -231,6 +232,7 @@ const agentVScreen = (function () {
         const r = await Tools.Net.http({
             url: cfg.url + path,
             method: "GET",
+            follow_redirects: false,
             headers: authHeaders(cfg, "GET", path, ""),
             connect_timeout: 10,
             read_timeout: 30,
@@ -258,7 +260,7 @@ const agentVScreen = (function () {
         for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, -2, -3, -4, -5, -6, -7, -8, -9]) {
             const url = m[1] + ":" + (Number(m[2]) + i);
             try {
-                const r = await Tools.Net.http({ url: url + "/v2/ping?me=" + encodeURIComponent(tk.id) + "&n=" + nonce, method: "GET", connect_timeout: 2, read_timeout: 2, validateStatus: false });
+                const r = await Tools.Net.http({ url: url + "/v2/ping?me=" + encodeURIComponent(tk.id) + "&n=" + nonce, method: "GET", follow_redirects: false, connect_timeout: 2, read_timeout: 2, validateStatus: false });
                 const d = JSON.parse(String((r && r.content) || "{}"));
                 if (d && d.you === want) { foundUrl = { from: cfg.url, url: url }; return { url: url, token: cfg.token }; }
             } catch (e) { if (i === 0 && /timeout/i.test(String(e && e.message))) return cfg; }
@@ -266,7 +268,7 @@ const agentVScreen = (function () {
         return cfg;
     }
 
-    async function run(cfg0, command, session) {
+    async function run(cfg0, command, session, exact) {
         const reqId = "operit-" + randomId(12);
         async function attempt(cfg) {
             let res = null;
@@ -278,8 +280,8 @@ const agentVScreen = (function () {
                 return { why: res ? "HTTP " + res.statusCode : (e && e.message ? e.message : String(e)) };
             }
         }
-        const usedCached = Boolean(foundUrl && foundUrl.from === cfg0.url);
-        let cfg = await locate(cfg0);
+        const usedCached = !exact && foundUrl && foundUrl.from === cfg0.url;
+        let cfg = exact ? cfg0 : await locate(cfg0);
         let got = await attempt(cfg);
         // The port found earlier may have changed hands since: no answer, or a refusal by whoever is there now, means
         // looking again. A refusal by the service itself (same address after the proof) stands.
@@ -329,15 +331,21 @@ const agentVScreen = (function () {
         return r.text;
     }
 
-    // The code goes to this one address and nowhere else. It is the address the user passed on with the code (Agent-VScreen
-    // writes both into its setup message) or has set as VSCREEN_URL. No other port is asked: whoever answers there could
-    // claim to be Agent-VScreen and redeem the code first.
+    // Operit's JS runtime need not have the browser URL API. Match the entire input before any normalization.
+    function exchangeAddress(raw) {
+        const m = /^https?:\/\/([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?|\[[a-f0-9:.]+\]):([0-9]{1,5})\/?$/i.exec(raw);
+        if (!m || Number(m[2]) < 1 || Number(m[2]) > 65535) return null;
+        return raw.replace(/\/$/, "");
+    }
+
+    // Only the explicit address in this call. A saved address, even one proved earlier, is not permission.
     async function exchangeCode(url, code) {
         let r;
         try {
             r = await Tools.Net.http({
                 url: url + "/v2/pair/exchange",
                 method: "POST",
+                follow_redirects: false,
                 headers: {
                     "Content-Type": "application/json; charset=utf-8",
                     "Accept": "application/json",
@@ -372,24 +380,38 @@ const agentVScreen = (function () {
             "Check the address: it is in the same setup message as the code, like http://127.0.0.1:18765. Pass it as base_url; if you don't have it, ask the user to copy the whole message again under Connect in Agent-VScreen. Don't try other ports yourself.");
     }
 
+    // A code is single-use. Keep one unfinished exchange in memory, never in chat or the active settings.
+    let pending = null;
     async function vscreen_configure(params) {
+        params = params || {};
         const over = {};
-        if (params && params.base_url != null && String(params.base_url).trim()) over.url = baseUrl(params.base_url);
-        let rawCode = (params && params.code != null) ? String(params.code).trim() : "";
-        const rawToken = (params && params.token != null) ? String(params.token).trim() : "";
-        if (!rawCode && rawToken.startsWith("avc_")) {
-            rawCode = rawToken;
-        } else if (rawToken) {
-            over.token = rawToken;
+        // Agents fill in unused parameters with "" or null: those were not given.
+        const given = v => String(v == null ? "" : v).trim();
+        const token = given(params.token), code = given(params.code) || (token.startsWith("avc_") ? token : "");
+        const pairing = Boolean(code);
+        if (pairing) {
+            over.url = exchangeAddress(given(params.base_url));
+            if (!over.url || !/^avc_[A-Za-z0-9]{16,64}$/.test(code)) {
+                return t("接入码未发送。请核对接入码和地址。", "The code was not sent. Check the code and address. ") + askAddress();
+            }
+            const id = sha256(over.url + "\n" + code);
+            if (!pending || pending.id !== id) {
+                const ex = await exchangeCode(over.url, code);
+                if (!ex.ok) return ex.text;
+                pending = { id: id, token: ex.token };
+            }
+            over.token = pending.token;
+        } else {
+            if (token) over.token = token;
+            if (given(params.base_url)) over.url = baseUrl(params.base_url);
         }
-        if (rawCode) {
-            const given = over.url || env("VSCREEN_URL");
-            if (!given) return t("接入码还没有提交：缺少地址。", "The code was not sent: the address is missing.") + askAddress();
-            const ex = await exchangeCode(baseUrl(given), rawCode);
-            if (!ex.ok) return ex.text;
-            over.token = ex.token;
-            foundUrl = null;
-        }
+        const cfg = config(over);
+        if (!cfg.token) return noToken();
+        if (over.url || over.token) foundUrl = null;
+        const r = await run(cfg, "status", "operit", pairing);
+        const recovery = pairing ? t("\n接入码已兑换，令牌暂存在本次工具内存里。解决连接或保存问题后，用同一接入码和地址再次调用 vscreen_configure。若工具已重载，请在手机上作废这次接入，再复制新的接入消息。",
+            "\nCode redeemed. The token is in memory only. Fix the connection or settings and call vscreen_configure with the same code and address. If the tool reloaded, revoke this pairing on the phone and copy a fresh setup message.") : "";
+        if (!r.ok) { foundUrl = null; return r.text + recovery; }
         // Operit < 1.10 has no Tools.SoftwareSettings: the values cannot be saved from here. Check the connection with
         // them anyway, then tell the user where to put them by hand instead of failing with a script error.
         const settings = (typeof Tools !== "undefined" && Tools.SoftwareSettings && typeof Tools.SoftwareSettings.writeEnvironmentVariable === "function") ? Tools.SoftwareSettings : null;
@@ -399,13 +421,13 @@ const agentVScreen = (function () {
             if (settings && over.url) await settings.writeEnvironmentVariable("VSCREEN_URL", over.url);
         } catch (e) { saved = false; }
         if (!settings) saved = false;
-        const cfg = config(over);
-        if (!cfg.token) return noToken();
-        const r = await run(cfg, "status", "operit");
         const manual = t("这个 Operit 版本不能由工具保存设置（需要 Operit 1.10 或更新）。请在 Operit 的工具包设置里手动填写环境变量 VSCREEN_TOKEN" + (over.url ? " 和 VSCREEN_URL（" + cfg.url + "）" : "") + "，或者升级 Operit。",
             "This Operit version cannot save settings from a tool (needs Operit 1.10 or newer). Set the environment variable VSCREEN_TOKEN" + (over.url ? " and VSCREEN_URL (" + cfg.url + ")" : "") + " by hand in Operit's toolkit settings, or update Operit.");
-        if (!r.ok) return saved ? r.text : r.text + "\n" + manual;
-        if (!saved) return t("连接正常（" + cfg.url + "），但没有保存：", "Connected (" + cfg.url + "), but nothing was saved: ") + manual;
+        if (!saved) {
+            foundUrl = null;
+            return t("连接正常，但未能保存配置。", "Connected, but settings could not be saved. ") + (pairing ? recovery : manual);
+        }
+        if (pairing) pending = null;
         return t("已保存，连接正常（" + cfg.url + "）。现在可以用 vscreen 了：先 guide 看用法，再 launch <应用名>。", "Saved and connected (" + cfg.url + "). vscreen is ready: guide first for the usage, then launch <app>.");
     }
 
