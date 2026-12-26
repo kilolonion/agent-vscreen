@@ -8,7 +8,7 @@
 # Requests are signed (the token itself is never sent; replies are checked) when sha256sum, shasum or openssl exists.
 # Pictures and last.txt are kept per connection and session. Run vscreen --shot-dir for the exact directory.
 # Config: ~/.config/agent-vscreen/env (written by `install`, same names), overridden by environment variables:
-#   VSCREEN_URL      default http://127.0.0.1:@@PORT@@
+#   VSCREEN_URL      required with a code; otherwise defaults to http://127.0.0.1:@@PORT@@
 #   VSCREEN_TOKEN    the access token shown in the app
 #   VSCREEN_SESSION  who owns the screen (default "default"; one session at a time)
 #   VSCREEN_SHOT_DIR root for per-session folders (default $TMPDIR/vscreen-shots or /tmp/vscreen-shots)
@@ -22,21 +22,37 @@ CLI_VERSION="@@VERSION@@"
 CLI_PORT="@@PORT@@"
 strict=
 if [ "$1" = "install" ] && [ "$2" = "--strict" ]; then strict=1; shift 2; set -- install "$@"; fi
+# Check before loading any saved settings. A code belongs only to the address supplied with it.
+if [ "$1" = install ] && { [ -n "$VSCREEN_CODE" ] || [ "${2#avc_}" != "$2" ]; } && [ -z "$VSCREEN_URL" ]; then
+  echo '«接入码未发送。请从接入页复制包含 VSCREEN_URL 的完整接入消息。|Code not sent. Copy the whole setup message including VSCREEN_URL from Connect.»' >&2
+  exit 2
+fi
 umask 077
 CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agent-vscreen"
 # The file holds the same names as the environment (VSCREEN_URL / VSCREEN_TOKEN); a variable already set wins.
 # It is read line by line, not sourced, so it can never override what the caller set. Old *_SAVED names still work.
-conf() { [ -f "$CONF_DIR/env" ] && sed -n -e "s/^$1=//p" -e "s/^$1_SAVED=//p" "$CONF_DIR/env" | head -n1; }
-URL="${VSCREEN_URL:-$(conf VSCREEN_URL)}"; URL="${URL:-http://127.0.0.1:$CLI_PORT}"
+# Starting a program costs 5 to 10 ms on a phone, and every command runs this script: what the shell can do by itself is
+# done by itself (2.1.1: 65 programs a command, 0.3 s, down to about 15).
+C_URL=; C_TOKEN=; C_PROXY=
+if [ -f "$CONF_DIR/env" ]; then
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    case "$_l" in
+      VSCREEN_URL=*|VSCREEN_URL_SAVED=*) [ -n "$C_URL" ] || C_URL=${_l#*=} ;;
+      VSCREEN_TOKEN=*|VSCREEN_TOKEN_SAVED=*) [ -n "$C_TOKEN" ] || C_TOKEN=${_l#*=} ;;
+      VSCREEN_PROXY=*|VSCREEN_PROXY_SAVED=*) [ -n "$C_PROXY" ] || C_PROXY=${_l#*=} ;;
+    esac
+  done < "$CONF_DIR/env"
+fi
+URL="${VSCREEN_URL:-$C_URL}"; URL="${URL:-http://127.0.0.1:$CLI_PORT}"
 BASE_URL="$URL"
-TOKEN="${VSCREEN_TOKEN:-$(conf VSCREEN_TOKEN)}"
+TOKEN="${VSCREEN_TOKEN:-$C_TOKEN}"
 SESSION="${VSCREEN_SESSION:-default}"
 SHOT_ROOT="${VSCREEN_SHOT_DIR:-${TMPDIR:-/tmp}/vscreen-shots}"
 
 # 1.3: only the phone itself (127.0.0.1 / localhost) skips proxies. A remote phone is reached the way this machine
 # reaches anything (http_proxy / no_proxy), or through VSCREEN_PROXY; before, every proxy was ignored and callers that
 # can only get out through one (a cloud container, a company network) could not connect.
-PROXY="${VSCREEN_PROXY:-$(conf VSCREEN_PROXY)}"
+PROXY="${VSCREEN_PROXY:-$C_PROXY}"
 case "$URL" in
   http://127.0.0.1:*|http://localhost:*|http://\[::1\]:*) c() { curl --noproxy '*' "$@"; } ;;
   # 1.3 beta8: VSCREEN_PROXY wins over no_proxy (a container's no_proxy often lists 100.64.0.0/10, which made curl
@@ -48,13 +64,13 @@ esac
 # K = sha256hex(token secret). A request carries the token's id, the time, a random nonce and
 # sha256hex(K \n time \n nonce \n METHOD \n target \n sha256hex(body) \n K): the app can check who sent it and that
 # nothing was changed, and the token never travels. The reply carries X-VScreen-Proof, checked the same way.
-if command -v sha256sum >/dev/null 2>&1; then sha() { sha256sum | cut -d' ' -f1; }
-elif command -v shasum >/dev/null 2>&1; then sha() { shasum -a 256 | cut -d' ' -f1; }
-elif command -v openssl >/dev/null 2>&1; then sha() { openssl dgst -sha256 | sed 's/^.*= *//'; }
+if command -v sha256sum >/dev/null 2>&1; then sha() { _s=$(sha256sum) && printf '%s' "${_s%% *}"; }
+elif command -v shasum >/dev/null 2>&1; then sha() { _s=$(shasum -a 256) && printf '%s' "${_s%% *}"; }
+elif command -v openssl >/dev/null 2>&1; then sha() { _s=$(openssl dgst -sha256) && printf '%s' "${_s##*[= ]}"; }
 else sha() { return 1; }; NOSIGN=1; fi
 key_for_token() {
 case "$TOKEN" in
-  avs_*_*) KID=$(printf '%s' "$TOKEN" | cut -d_ -f2); SECRET=$(printf '%s' "$TOKEN" | cut -d_ -f3-) ;;
+  avs_*_*) SECRET=${TOKEN#avs_}; KID=${SECRET%%_*}; SECRET=${SECRET#*_} ;;
   *) KID=main; SECRET="$TOKEN" ;;
 esac
 K=
@@ -62,11 +78,23 @@ K=
 }
 key_for_token
 hex() { od -An -v -tx1 | tr -d ' \n'; }
+# take N: N fresh random bytes as hex, in $R. One read of /dev/urandom serves the whole command.
+POOL=
+take() {
+  if [ "${#POOL}" -lt $(($1 * 2)) ]; then
+    POOL=; for _x in $(od -An -v -N64 -tx1 /dev/urandom); do POOL=$POOL$_x; done
+  fi
+  R=; _i2=0
+  while [ $_i2 -lt "$1" ]; do _r=${POOL#??}; R=$R${POOL%"$_r"}; POOL=$_r; _i2=$((_i2 + 1)); done
+}
 
 # Use the configured endpoint (not the discovered fallback port) so the directory is stable across reconnects.
 # Never put the credential or a caller-controlled path component in filenames. Unsigned clients fall back to
 # an exact encoding of the non-secret endpoint/key id/session tuple, split below the filename length limit.
-SESSION=$(printf '%s' "$SESSION" | LC_ALL=C tr -c 'A-Za-z0-9_.:-' '_' | cut -c1-64)
+case "$SESSION" in
+  default) ;;
+  *) SESSION=$(printf '%s' "$SESSION" | LC_ALL=C tr -c 'A-Za-z0-9_.:-' '_' | cut -c1-64) ;;
+esac
 shot_key=
 if [ -z "$NOSIGN" ] && [ -n "$K" ]; then
   shot_key=$(printf '%s\000%s\000%s\000%s' "$BASE_URL" "$KID" "$SESSION" "$K" | sha)
@@ -88,14 +116,15 @@ fi
 # copy of the app in a parallel space, may hold the set port). Find it: the instance that holds THIS token answers
 # /v2/ping?me=<id>&n=<nonce> with sha256hex(K \n nonce \n ping \n K); nobody else can. A port that times out (a frozen
 # holder) ends the search during normal calls (the wake-up below handles a frozen app), while install / post-wake scans all.
-pidof_app() { sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$@" | head -n1; }
+# The number after "pid": in $1, in $P.
+pid_in() { P=; case "$1" in *'"pid":'[0-9]*) P=${1#*\"pid\":}; P=${P%%[!0-9]*} ;; esac; }
 find_port() {
   port_proven=; port_seen=; app_pid=; primary_error=
   [ -n "$NOSIGN" ] || [ -z "$TOKEN" ] && return 0
   case "$URL" in http://127.0.0.1:*|http://localhost:*) ;; *) return 0 ;; esac
   _b=${URL%:*}; _p0=${URL##*:}; _p0=${_p0%%/*}
   case "$_p0" in ''|*[!0-9]*) return 0 ;; esac
-  _n=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+  take 8; _n=$R
   _w=$(printf '%s\n%s\nping\n%s' "$K" "$_n" "$K" | sha)
   _i=0
   while [ $_i -lt 10 ]; do
@@ -106,7 +135,7 @@ find_port() {
     if [ "$_rc" -eq 0 ]; then
       case "$_r" in *'"app":"agent-vscreen"'*) port_seen=1 ;; esac
       case "$_r" in *"\"you\":\"$_w\""*)
-        URL="$_b:$_p"; port_proven=1; app_pid=$(printf '%s' "$_r" | pidof_app); return 0 ;;
+        URL="$_b:$_p"; port_proven=1; pid_in "$_r"; app_pid=$P; return 0 ;;
       esac
     fi
     [ "$1" != "all" ] && [ $_rc -eq 28 ] && [ $_i -eq 1 ] && return 0
@@ -114,8 +143,29 @@ find_port() {
   return 0
 }
 
-# curl may receive an interim response or a proxy CONNECT response before the app's.
-http_status() { awk '/^HTTP\/[0-9.]+ / { code=$2 } END { sub(/\r$/, "", code); print code }' "$1"; }
+# The reply headers in file $1: $H_STATUS, $H_PROOF, $H_VERSION, $H_EXIT, $H_IMAGES. curl may receive an interim response
+# or a proxy CONNECT response before the app's: the last one counts for the status, the first for the others.
+CR=$(printf '\r')
+read_head() {
+  H_STATUS=; H_PROOF=; H_VERSION=; H_EXIT=; H_IMAGES=
+  [ -f "$1" ] || return 0
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    _l=${_l%"$CR"}
+    case "$_l" in
+      HTTP/[0-9]*' '*) H_STATUS=${_l#* }; H_STATUS=${H_STATUS%% *} ;;
+      [Xx]-[Vv][Ss]creen-*:*)
+        _v=${_l#*:}; while :; do case "$_v" in ' '*) _v=${_v# } ;; *) break ;; esac; done
+        case "$_l" in
+          [Xx]-[Vv][Ss]creen-[Pp]roof:*) [ -n "$H_PROOF" ] || H_PROOF=$_v ;;
+          [Xx]-[Vv][Ss]creen-[Vv]ersion:*) [ -n "$H_VERSION" ] || H_VERSION=$_v ;;
+          [Xx]-[Vv][Ss]creen-[Ee]xit:*) [ -n "$H_EXIT" ] || H_EXIT=$_v ;;
+          [Xx]-[Vv][Ss]creen-[Ii]mages:*) [ -n "$H_IMAGES" ] || H_IMAGES=$_v ;;
+        esac ;;
+    esac
+  done < "$1"
+}
+http_status() { read_head "$1"; printf '%s' "$H_STATUS"; }
+NOTHING=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 # sha256 of an empty body
 
 # req METHOD TARGET BODYFILE HEADERFILE OUTFILE [curl args…]: one request, signed when possible. Returns curl's status;
 # 90 when the reply's proof is wrong.
@@ -126,8 +176,8 @@ req() {
     else c -sS -H "X-VScreen-Client: cli" -X "$m" -D "$hf" -o "$of" -H "Authorization: Bearer $TOKEN" --data-binary "@$bf" "$@" "$URL$t"; fi
     return $?
   fi
-  ts=$(date +%s); nonce=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
-  bh=$(sha < "$bf")
+  ts=$(date +%s); take 12; nonce=$R
+  if [ -s "$bf" ]; then bh=$(sha < "$bf"); else bh=$NOTHING; fi
   sig=$(printf '%s\n%s\n%s\n%s\n%s\n%s\n%s' "$K" "$ts" "$nonce" "$m" "$t" "$bh" "$K" | sha)
   if [ "$m" = "GET" ]; then
     c -sS -H "X-VScreen-Client: cli" -D "$hf" -o "$of" -H "X-VScreen-Key: $KID" -H "X-VScreen-Time: $ts" -H "X-VScreen-Nonce: $nonce" -H "X-VScreen-Sign: $sig" "$@" "$URL$t"
@@ -135,8 +185,7 @@ req() {
     c -sS -H "X-VScreen-Client: cli" -X "$m" -D "$hf" -o "$of" -H "X-VScreen-Key: $KID" -H "X-VScreen-Time: $ts" -H "X-VScreen-Nonce: $nonce" -H "X-VScreen-Sign: $sig" --data-binary "@$bf" "$@" "$URL$t"
   fi
   rq=$?; [ $rq -ne 0 ] && return $rq
-  got=$(tr -d '\r' < "$hf" | sed -n 's/^[Xx]-[Vv][Ss]creen-[Pp]roof: *//p' | head -n1)
-  st=$(http_status "$hf")
+  read_head "$hf"; got=$H_PROOF; st=$H_STATUS
   # Refusals made before the token was checked (401/403/429…) carry no proof; a 200 to a signed request always does.
   if [ "$st" = "200" ]; then
     want=$(printf '%s\n%s\nresp\n%s\n%s' "$K" "$nonce" "$(sha < "$of")" "$K" | sha)
@@ -287,7 +336,7 @@ if [ "$1" = "install" ]; then
       *) tok="$2"; dest="$3" ;;
     esac
   fi
-  [ -n "$code$tok" ] || { echo "«用法: VSCREEN_CODE=<接入码> sh -s -- install [--strict] [安装目录] 或 vscreen install [--strict] <令牌> [安装目录]|usage: VSCREEN_CODE=<code> sh -s -- install [--strict] [dir] or vscreen install [--strict] <token> [dir]»" >&2; exit 2; }
+  [ -n "$code$tok" ] || { echo "«用法: VSCREEN_URL=<地址> VSCREEN_CODE=<接入码> sh -s -- install [--strict] [安装目录] 或 vscreen install [--strict] <令牌> [安装目录]|usage: VSCREEN_URL=<address> VSCREEN_CODE=<code> sh -s -- install [--strict] [dir] or vscreen install [--strict] <token> [dir]»" >&2; exit 2; }
   if [ -n "$strict" ] && [ -n "$NOSIGN" ]; then
     install_failed cli_connect_signing_needed
   fi
@@ -420,8 +469,15 @@ fi
 # The arguments, one per line, hex-encoded: any text (quotes, newlines, any language) arrives exactly as given.
 : > "$tmp/body"
 for a in "$@"; do
-  if [ -z "$a" ]; then echo 00 >> "$tmp/body"; else printf '%s' "$a" | hex >> "$tmp/body"; echo >> "$tmp/body"; fi
-done
+  case "$a" in
+    '') echo 00 ;;
+    # Plain short words: the shell alone. Everything else, and any other language, byte by byte with od.
+    *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\ .,:=#+_/@%*-]*) printf '%s' "$a" | hex; echo ;;
+    *) if [ "${#a}" -gt 120 ]; then printf '%s' "$a" | hex
+       else _a=$a; while [ -n "$_a" ]; do _r=${_a#?}; printf '%x' "'${_a%"$_r"}"; _a=$_r; done; fi
+       echo ;;
+  esac
+done >> "$tmp/body"
 # Reuse the authenticated discovery PID when present. Otherwise the specified remote URL is not a port scan.
 # Defer watchdog I/O until the command is still awaiting a reply: five seconds if a ping just proved the app,
 # one second otherwise. Keep the existing 20-second periodic / three-miss liveness policy thereafter.
@@ -436,7 +492,7 @@ watch_post() {
       # An HTTP refusal (e.g. busy) is still a response; only an app ping can supply a PID.
       miss=0
       if grep -q '"app":"agent-vscreen"' "$tmp/ping2"; then
-        wp=$(pidof_app < "$tmp/ping2")
+        pid_in "$(cat "$tmp/ping2")"; wp=$P
         if [ -n "$wp0" ] && [ -n "$wp" ] && [ "$wp" != "$wp0" ]; then echo restarted > "$tmp/lost"; break; fi
         [ -n "$wp0" ] || wp0=$wp
       fi
@@ -450,7 +506,7 @@ watch_post() {
 }
 # Never resend a POST after an ambiguous result, even with a request id: a new app process has no record of it.
 # The request id still appears in the server's receipt for manual reconciliation.
-rid="c$$-$(date +%s)-$(od -An -N4 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
+take 8; rid="c$$-$R"
 target="/v2/run?format=text&session=$SESSION&request_id=$rid"
 # 1.3 beta4: why a remote phone does not answer, as precisely as this machine can tell. With the tailscale command
 # here, a Tailscale ping separates "the phone's node is offline" (service off or paused, phone offline, login needed)
@@ -470,11 +526,13 @@ remote_why() {
     *) echo "The phone did not answer. Usually a setting or state rather than a fault: the service is Off, or it is On demand without the matching remote wake toggle enabled under Settings > General > Running & close behavior (or the privileged service is not ready, the phone is offline, Tailscale signed out, or the OS froze the app). Ask the user to check Agent-VScreen's home page and Running & close behavior." ;;
   esac
 }
-post() { req POST "$target" "$tmp/body" "$tmp/h" "$tmp/b" --connect-timeout 5 -H "Content-Type: application/x-vscreen-hex" -H "Accept: text/plain"; }
+# It runs in a shell of its own: its nonce is taken here, or the next request would take the same one.
+take 12; pn=$R
+post() { POOL=$pn; req POST "$target" "$tmp/body" "$tmp/h" "$tmp/b" --connect-timeout 5 -H "Content-Type: application/x-vscreen-hex" -H "Accept: text/plain"; }
 post & ppid=$!
 watch_post "$ppid" </dev/null >/dev/null 2>&1 & wpid=$!
 wait "$ppid"; rc=$?
-command -v pkill >/dev/null 2>&1 && pkill -P "$wpid" 2>/dev/null
+# Its sleep ends by itself within a second and holds nothing open.
 kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
 # The POST sets a connect timeout and no overall one, so curl 28 means the connection was never made: the command was
 # not sent (2.0.4-beta7; it was reported as "may have executed" since beta2). Check this before $tmp/lost so a
@@ -512,7 +570,7 @@ if [ $rc -ne 0 ]; then
   esac
   exit 3
 fi
-code=$(http_status "$tmp/h")
+read_head "$tmp/h"; code=$H_STATUS; srv=$H_VERSION; exitc=$H_EXIT; imgs=$H_IMAGES
 if [ "$code" = "404" ]; then
   echo "vscreen: «这台手机上的 Agent-VScreen 太旧（没有 /v2）：请用户更新 App。|Agent-VScreen on this phone is too old (no /v2): ask the user to update the app.»" >&2; exit 3
 fi
@@ -527,7 +585,6 @@ if [ "$code" != "200" ]; then
 fi
 # Version parity: the app serves the matching client; when the app was updated, this script replaces itself once.
 # The new copy is fetched signed and its proof checked: an unsigned or altered copy is never installed.
-srv=$(tr -d '\r' < "$tmp/h" | sed -n 's/^[Xx]-[Vv][Ss]creen-[Vv]ersion: *//p' | head -n1)
 if [ -n "$srv" ] && [ "$srv" != "$CLI_VERSION" ] && [ -z "$VSCREEN_NO_UPDATE" ]; then
   self=$(command -v "$0" 2>/dev/null || echo "$0")
   if [ -n "$NOSIGN" ]; then
@@ -539,41 +596,44 @@ if [ -n "$srv" ] && [ "$srv" != "$CLI_VERSION" ] && [ -z "$VSCREEN_NO_UPDATE" ];
     skill_sync
   fi
 fi
-exitc=$(tr -d '\r' < "$tmp/h" | sed -n 's/^[Xx]-[Vv][Ss]creen-[Ee]xit: *//p' | head -n1)
-imgs=$(tr -d '\r' < "$tmp/h" | sed -n 's/^[Xx]-[Vv][Ss]creen-[Ii]mages: *//p' | head -n1)
-if mkdir -p "$SHOT_DIR" 2>/dev/null; then
+shown=
+if [ -d "$SHOT_DIR" ] || mkdir -p "$SHOT_DIR" 2>/dev/null; then
   if [ -n "$imgs" ] && [ "$VSCREEN_SHOTS" != "none" ]; then
     shot_path=$(printf '%s' "$SHOT_DIR" | sed 's/[\\&|]/\\&/g')
+    : > "$tmp/paths"
     while [ -n "$imgs" ]; do
       n=${imgs%%,*}
       case "$imgs" in *,*) imgs=${imgs#*,} ;; *) imgs= ;; esac
       case "$n" in vscreen_?*.jpg) ;; *) continue ;; esac
       case "${n%.jpg}" in *[!A-Za-z0-9_-]*) continue ;; esac
-      if req GET "/v2/shot/$n" "$tmp/empty" "$tmp/h3" "$tmp/shot" && [ "$(http_status "$tmp/h3")" = 200 ] && [ -s "$tmp/shot" ]; then
-        mv -f "$tmp/shot" "$SHOT_DIR/$n" &&
-          sed "s|http[s]*://[^ ]*/v2/shot/${n%.jpg}\\.jpg|$shot_path/$n|g" "$tmp/b" > "$tmp/b2" && mv "$tmp/b2" "$tmp/b"
+      if req GET "/v2/shot/$n" "$tmp/empty" "$tmp/h3" "$tmp/shot" && read_head "$tmp/h3" && [ "$H_STATUS" = 200 ] && [ -s "$tmp/shot" ]; then
+        mv -f "$tmp/shot" "$SHOT_DIR/$n" && printf '%s\n' "s|http[s]*://[^ ]*/v2/shot/${n%.jpg}\\.jpg|$shot_path/$n|g" >> "$tmp/paths"
       fi
     done
+    if [ -s "$tmp/paths" ]; then sed -f "$tmp/paths" "$tmp/b" > "$tmp/b2" && mv "$tmp/b2" "$tmp/b"; fi
   fi
   # Never overwrite another session's last output, nor expose a partially-written file.
-  if last=$(mktemp "$SHOT_DIR/.last.XXXXXX"); then
-    if ! cp "$tmp/b" "$last" || ! mv -f "$last" "$SHOT_DIR/last.txt"; then rm -f "$last"; fi
-  fi
+  take 8; last="$SHOT_DIR/.last.$R"
+  if tee "$last" < "$tmp/b"; then mv -f "$last" "$SHOT_DIR/last.txt" || rm -f "$last"; else rm -f "$last"; fi
+  shown=1
   case "$1" in
     # An HTTP 200 can carry a business failure. Only explicit success may remove this session's ephemeral pictures;
     # keep taught lesson storyboards (vscreen_lesson_*.jpg) so agents can still inspect or forward them after done.
     done|release) if [ "$exitc" = "0" ]; then
         for f in "$SHOT_DIR"/vscreen_*.jpg; do
-          case "$f" in "$SHOT_DIR"/vscreen_lesson_*.jpg) ;; *) rm -f "$f" 2>/dev/null ;; esac
+          case "$f" in "$SHOT_DIR"/vscreen_lesson_*.jpg) ;; *) [ ! -f "$f" ] || rm -f "$f" 2>/dev/null ;; esac
         done
       fi ;;
-    *) keep=${VSCREEN_SHOT_KEEP:-40}
+    # Only a reply that brought pictures can have made them too many.
+    *) if [ -s "$tmp/paths" ]; then
+       keep=${VSCREEN_SHOT_KEEP:-40}
        case "$keep" in *[!0-9]*|??????????*) keep=40 ;; esac
        # Strip leading zeroes: some POSIX shells interpret them as octal in arithmetic.
-       keep=$(printf '%s' "$keep" | sed 's/^0*//')
+       while :; do case "$keep" in 0?*) keep=${keep#0} ;; *) break ;; esac; done
        # shellcheck disable=SC2012
-       ls -1t "$SHOT_DIR"/vscreen_*.jpg 2>/dev/null | tail -n +"$((${keep:-0} + 1))" | while IFS= read -r f; do rm -f "$f"; done ;;
+       ls -1t "$SHOT_DIR"/vscreen_*.jpg 2>/dev/null | tail -n +"$((${keep:-0} + 1))" | while IFS= read -r f; do rm -f "$f"; done
+       fi ;;
   esac
 fi
-cat "$tmp/b"
+[ -n "$shown" ] || cat "$tmp/b"
 exit "${exitc:-0}"

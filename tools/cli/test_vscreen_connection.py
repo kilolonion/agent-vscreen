@@ -268,6 +268,20 @@ class ConnectionTest(unittest.TestCase):
         self.assertEqual(1, self.srv.trace.count("/v2/pair/exchange"))
         self.assertFalse(self.cfg.exists())
 
+    def test_code_install_never_uses_a_saved_or_default_address(self):
+        self.env.pop("VSCREEN_URL")
+        self.cfg.parent.mkdir(parents=True)
+        for saved in (False, True):
+            if saved:
+                self.cfg.write_text(f"VSCREEN_URL={self.srv.url}\nVSCREEN_TOKEN=old\n")
+            for p in (self.install(CODE, str(self.bin)), self.install(str(self.bin), VSCREEN_CODE=CODE)):
+                self.assertEqual([], self.srv.trace)
+                self.assertEqual(2, p.returncode)
+                self.assertIn("whole setup message", p.stderr)
+                self.assertFalse((self.bin / "vscreen").exists())
+            if saved:
+                self.assertIn("VSCREEN_TOKEN=old", self.cfg.read_text())
+
     def test_code_goes_only_to_the_given_address(self):
         """Another app that says it is Agent-VScreen on a nearby port must not get the code, whether or not the phone answers."""
         for _ in range(30):

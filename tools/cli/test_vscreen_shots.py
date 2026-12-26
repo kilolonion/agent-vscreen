@@ -38,7 +38,18 @@ class Fixture(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def replayed(self):
+        """As the app does: a nonce counts once."""
+        nonce = self.headers["X-VScreen-Nonce"]
+        if nonce is None or (nonce not in self.server.nonces and re.fullmatch("[0-9a-f]{24}", nonce)):
+            self.server.nonces.add(nonce)
+            return False
+        self.send_error(403, "REPLAYED")
+        return True
+
     def do_GET(self):
+        if self.replayed():
+            return
         target = urlsplit(self.path)
         if target.path == "/v2/ping":
             nonce = parse_qs(target.query).get("n", [None])[0]
@@ -54,12 +65,15 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if self.replayed():
+            return
         target = urlsplit(self.path)
         if target.path != "/v2/run":
             self.send_error(404)
             return
         args = [bytes.fromhex(x).decode() for x in self.rfile.read(int(self.headers["Content-Length"])).decode().splitlines()]
         action = args[0]
+        self.server.args = args
         if action == "look":
             name = "vscreen_%s.jpg" % args[1]
             self.reply(("%s/v2/shot/%s\n" % (self.server.url, name)).encode(),
@@ -73,6 +87,7 @@ class CliShotsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
+        cls.server.nonces, cls.server.args = set(), []
         cls.server.url = "http://127.0.0.1:%d" % cls.server.server_port
         template = re.sub(r"«([^«»|]*)\|([^«»]*)»", r"\2", SOURCE.read_text())
         cls.server.script = template.replace("@@PORT@@", str(cls.server.server_port)).replace("@@VERSION@@", VERSION).encode()
@@ -112,6 +127,28 @@ class CliShotsTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, exit_code, result.stdout + result.stderr)
         return result.stdout.strip()
+
+    def test_every_argument_arrives_as_given(self):
+        for args in (["act", "tap 1"], ["act", ""], ["act", "tap \"a'b\" \\ $HOME `x` *; [1] {2} ~ ! ? & | < > ( ) ^"],
+                     ["act", "输入 你好，世界", "é ñ 🙂"], ["act", "line 1\nline 2\n", "\ttab"], ["act", "x" * 500], ["act", "-n", "%s\\n"]):
+            self.cli("args", *args)
+            self.assertEqual([a.replace("\x00", "") for a in self.server.args], args)  # 00 stands for an empty one
+
+    def test_a_command_starts_few_programs(self):
+        """On a phone each costs 5 to 10 ms, and every command pays."""
+        shims, log = self.root / "shims", self.root / "programs"
+        shims.mkdir()
+        for name in ("sed cut sha256sum od tr head awk date mktemp curl mkdir cp mv rm ls tail tee kill pkill sleep cat grep".split()):
+            real = shutil.which(name)
+            if real:
+                (shims / name).write_text('#!/bin/sh\necho %s >> "%s"\nexec %s "$@"\n' % (name, log, real))
+                (shims / name).chmod(0o755)
+        path = "%s:%s" % (shims, os.environ["PATH"])
+        self.cli("default", "act", "tap 1", PATH=path)
+        log.write_text("")
+        self.cli("default", "act", "tap 1", PATH=path)
+        used = [x for x in log.read_text().split() if x != "sleep"]
+        self.assertLessEqual(len(used), 16, used)
 
     def test_fail_and_success_only_affect_own_session(self):
         a = Path(self.cli("A", "look", "a"))
