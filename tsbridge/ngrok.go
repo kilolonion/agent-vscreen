@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"strings"
@@ -49,9 +48,13 @@ func ngrokURL(v string) string {
 }
 
 // ngrokSource: the caller's address as ngrok reports it (the last X-Forwarded-For entry is the one ngrok added).
-func ngrokSource(xff string) string {
-	parts := strings.Split(xff, ",")
-	ip := strings.TrimSpace(parts[len(parts)-1])
+func ngrokSource(r *http.Request) string {
+	all := r.Header.Values("X-Forwarded-For")
+	if len(all) == 0 {
+		return ""
+	}
+	last := all[len(all)-1]
+	ip := strings.TrimSpace(last[strings.LastIndex(last, ",")+1:])
 	if net.ParseIP(ip) == nil {
 		return ""
 	}
@@ -59,18 +62,7 @@ func ngrokSource(xff string) string {
 }
 
 func ngrokProxy(pubTarget, pubSecret string) http.Handler {
-	ptu, _ := url.Parse("http://" + pubTarget)
-	prp := httputil.NewSingleHostReverseProxy(ptu)
-	prp.FlushInterval = -1
-	pbase := prp.Director
-	prp.Director = func(r *http.Request) {
-		src := ngrokSource(r.Header.Get("X-Forwarded-For"))
-		preparePublicProxyRequest(r, pbase, pubSecret)
-		r.Header.Del("X-Forwarded-For")
-		if src != "" {
-			r.Header.Set("X-AVS-Public-Src", src)
-		}
-	}
+	prp := publicProxy(pubTarget, pubSecret, ngrokSource)
 	prp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		fmt.Fprintln(os.Stderr, "ngrok proxy error:", err)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

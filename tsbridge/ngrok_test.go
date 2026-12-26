@@ -31,6 +31,13 @@ func TestNgrokProxyMarksPublicAndTakesNgrokSource(t *testing.T) {
 	if got.Get("X-AVS-Public") != "s3cret" || got.Get("X-VScreen-Tailnet") != "" || got.Get("X-AVS-Public-Src") != "203.0.113.7" {
 		t.Fatalf("headers: %v", got)
 	}
+	// A caller's own line before ngrok's: the last one counts.
+	req = httptest.NewRequest("GET", "/mcp", nil)
+	req.Header["X-Forwarded-For"] = []string{"10.9.9.9", "203.0.113.8"}
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if got.Get("X-AVS-Public-Src") != "203.0.113.8" {
+		t.Fatalf("source taken from the caller: %v", got)
+	}
 	req = httptest.NewRequest("GET", "/mcp", nil)
 	req.Header.Set("X-Forwarded-For", "evil.example")
 	h.ServeHTTP(httptest.NewRecorder(), req)

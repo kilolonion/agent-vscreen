@@ -28,8 +28,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -263,33 +261,6 @@ func setFunnelStatus(state, reason string) {
 	emitLocked(s)
 }
 
-// 2.0.0-beta7 (7.7): strip every caller-supplied X-VScreen-* and X-AVS-* header (case-insensitive)
-// before forwarding so a public or tailnet caller can never spoof internal bridge headers.
-func stripInternalHeaders(h http.Header) {
-	for k := range h {
-		lk := strings.ToLower(k)
-		if strings.HasPrefix(lk, "x-vscreen-") || strings.HasPrefix(lk, "x-avs-") {
-			delete(h, k)
-		}
-	}
-}
-
-// preparePublicProxyRequest rewrites an incoming Funnel :443 request for PublicServer on 127.0.0.1.
-// All X-VScreen-* and X-AVS-* headers are stripped first, X-AVS-Public is set, and when ConnContext
-// attached a verified source (FunnelConn.Src or "tailnet:<ip>"), X-AVS-Public-Src is set (Section I).
-func preparePublicProxyRequest(r *http.Request, base func(*http.Request), pubSecret string) {
-	host := r.Host
-	if base != nil {
-		base(r)
-	}
-	r.Host = host
-	stripInternalHeaders(r.Header)
-	r.Header.Set("X-AVS-Public", pubSecret)
-	if src, ok := r.Context().Value(publicSrcKey{}).(string); ok && src != "" {
-		r.Header.Set("X-AVS-Public-Src", src)
-	}
-}
-
 // 1.3: tsnet repeats some lines every few seconds (the login prompt, with its link) and they filled the app's
 // diagnostics. Each distinct line is written at most once per 10 minutes, and login links are cut.
 var (
@@ -500,22 +471,7 @@ func main() {
 		emit(status{State: "Error", Error: "listen: " + err.Error()})
 		os.Exit(1)
 	}
-	tu, _ := url.Parse("http://" + target)
-	rp := httputil.NewSingleHostReverseProxy(tu)
-	rp.FlushInterval = -1
-	base := rp.Director
-	rp.Director = func(r *http.Request) {
-		host := r.Host
-		base(r)
-		r.Host = host // the app checks that the caller named this node
-		r.Header.Del("X-VScreen-Tailnet")
-		r.Header.Del("X-VScreen-Peer")
-		for k := range r.Header {
-			if strings.HasPrefix(strings.ToLower(k), "x-avs-") {
-				delete(r.Header, k)
-			}
-		}
-		r.Header.Set("X-VScreen-Tailnet", secret)
+	rp := tailnetProxy(target, secret, func(r *http.Request) string {
 		who := r.RemoteAddr
 		if wi, err := lc.WhoIs(r.Context(), r.RemoteAddr); err == nil && wi != nil {
 			name := ""
@@ -529,11 +485,11 @@ func main() {
 				who = name
 			}
 		}
-		r.Header.Set("X-VScreen-Peer", who)
 		peerMu.Lock()
 		lastPeer = who
 		peerMu.Unlock()
-	}
+		return who
+	})
 	rp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusBadGateway)
@@ -638,13 +594,10 @@ func main() {
 					return
 				}
 
-				ptu, _ := url.Parse("http://" + pubTarget)
-				prp := httputil.NewSingleHostReverseProxy(ptu)
-				prp.FlushInterval = -1
-				pbase := prp.Director
-				prp.Director = func(r *http.Request) {
-					preparePublicProxyRequest(r, pbase, pubSecret)
-				}
+				prp := publicProxy(pubTarget, pubSecret, func(r *http.Request) string {
+					src, _ := r.Context().Value(publicSrcKey{}).(string)
+					return src
+				})
 				prp.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 					fmt.Fprintln(os.Stderr, "funnel proxy error:", err)
 					w.Header().Set("Content-Type", "application/json; charset=utf-8")

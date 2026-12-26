@@ -13,9 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
 	"net/netip"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -353,7 +351,7 @@ type wrappedTLSConn struct {
 
 func (w *wrappedTLSConn) NetConn() net.Conn { return w.inner }
 
-func TestExtractPublicSourceAndProxyHeaderOverwrite(t *testing.T) {
+func TestExtractPublicSource(t *testing.T) {
 	// 1) FunnelConn wrapped inside TLS conn: must use FunnelConn.Src (not relay RemoteAddr).
 	fc := &ipn.FunnelConn{
 		Conn: &dummyConn{remote: dummyAddr("100.64.99.99:443")},
@@ -377,31 +375,5 @@ func TestExtractPublicSourceAndProxyHeaderOverwrite(t *testing.T) {
 	direct := &dummyConn{remote: dummyAddr("100.75.1.2:41234")}
 	if got := extractPublicSource(&wrappedTLSConn{Conn: direct, inner: direct}); got != "tailnet:100.75.1.2" {
 		t.Fatalf("got %q, want tailnet:100.75.1.2", got)
-	}
-
-	// 4) preparePublicProxyRequest strips spoofed X-AVS-Public-Src and writes verified ConnContext source.
-	target, _ := url.Parse("http://127.0.0.1:18785")
-	rp := httputil.NewSingleHostReverseProxy(target)
-	ctx := context.WithValue(context.Background(), publicSrcKey{}, "203.0.113.42")
-	req, err := http.NewRequestWithContext(ctx, "POST", "https://phone.tailnet.ts.net/mcp", strings.NewReader(`{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Host = "phone.tailnet.ts.net"
-	req.Header.Set("X-AVS-Public-Src", "198.51.100.99")
-	req.Header.Add("x-avs-public-src", "192.0.2.1")
-	req.Header.Set("X-VScreen-Tailnet", "spoof")
-	req.Header.Set("X-Forwarded-For", "198.51.100.99")
-
-	preparePublicProxyRequest(req, rp.Director, "bridge-sec")
-
-	if got := req.Header.Values("X-AVS-Public-Src"); len(got) != 1 || got[0] != "203.0.113.42" {
-		t.Fatalf("X-AVS-Public-Src = %v, want [203.0.113.42]", got)
-	}
-	if got := req.Header.Get("X-AVS-Public"); got != "bridge-sec" {
-		t.Fatalf("X-AVS-Public = %q, want bridge-sec", got)
-	}
-	if got := req.Header.Get("X-VScreen-Tailnet"); got != "" {
-		t.Fatalf("X-VScreen-Tailnet must be stripped, got %q", got)
 	}
 }

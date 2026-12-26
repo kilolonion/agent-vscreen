@@ -3,57 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"strings"
 	"testing"
 )
-
-func TestPreparePublicProxyRequestStripsInternalHeaders(t *testing.T) {
-	target, _ := url.Parse("http://127.0.0.1:18785")
-	rp := httputil.NewSingleHostReverseProxy(target)
-	base := rp.Director
-
-	req, err := http.NewRequest("POST", "https://phone.tailnet.ts.net/mcp", strings.NewReader(`{}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Host = "phone.tailnet.ts.net"
-	req.Header.Set("X-VScreen-Tailnet", "spoofed-tailnet-secret")
-	req.Header.Set("X-VScreen-Peer", "alice@example.com")
-	req.Header.Set("X-VScreen-Key", "main")
-	req.Header.Set("X-VScreen-Token", "local-token")
-	req.Header.Set("X-AVS-Public", "spoofed-public-secret")
-	req.Header["x-avs-custom"] = []string{"evil"}
-	req.Header["X-VSCREEN-MIXED"] = []string{"evil2"}
-	req.Header.Set("Authorization", "Bearer real-oauth-token")
-	req.Header.Set("Content-Type", "application/json")
-
-	preparePublicProxyRequest(req, base, "real-bridge-secret")
-
-	if got := req.Header.Get("X-AVS-Public"); got != "real-bridge-secret" {
-		t.Fatalf("X-AVS-Public = %q, want real-bridge-secret", got)
-	}
-	for k := range req.Header {
-		lk := strings.ToLower(k)
-		if strings.HasPrefix(lk, "x-vscreen-") {
-			t.Fatalf("header %q must be stripped", k)
-		}
-		if strings.HasPrefix(lk, "x-avs-") && lk != "x-avs-public" {
-			t.Fatalf("unexpected x-avs header %q must be stripped", k)
-		}
-	}
-	if got := req.Header.Get("Authorization"); got != "Bearer real-oauth-token" {
-		t.Fatalf("Authorization = %q, want preserved", got)
-	}
-	if got := req.Host; got != "phone.tailnet.ts.net" {
-		t.Fatalf("Host = %q, want phone.tailnet.ts.net", got)
-	}
-	if req.URL.Host != "127.0.0.1:18785" {
-		t.Fatalf("URL.Host = %q, want 127.0.0.1:18785", req.URL.Host)
-	}
-}
 
 func TestEmitPreservesStickyFunnelStatus(t *testing.T) {
 	var buf bytes.Buffer
