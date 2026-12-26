@@ -22,7 +22,7 @@
 Agent-VScreen 在一块看不见的虚拟屏上打开和操作别的应用，你的主屏照常用，不会被打断；屏幕上只有一个悬浮小窗，让你看到 AI 在做什么，随时可以接管或叫停。不绑定任何模型或客户端，支持命令行 `vscreen`、MCP 与 HTTP。
 
 <!-- version:start -->
-- `main` 分支版本：2.1.1-beta2（versionCode 116） · [最新正式版 APK](https://github.com/kilolonion/agent-vscreen/releases/latest) · [全部版本 / 测试版](https://github.com/kilolonion/agent-vscreen/releases)
+- `main` 分支版本：2.1.1-beta3（versionCode 117） · [最新正式版 APK](https://github.com/kilolonion/agent-vscreen/releases/latest) · [全部版本 / 测试版](https://github.com/kilolonion/agent-vscreen/releases)
 <!-- version:end -->
 - 环境：Android 11+（arm64，推荐 Android 14+） · 包名 `com.kilon.agentvscreen` · 特权：[Shizuku](https://shizuku.rikka.app/) / 兼容分支或 Root
 
@@ -32,7 +32,8 @@ Agent-VScreen 在一块看不见的虚拟屏上打开和操作别的应用，你
 - **看得清、跟得上**：融合只读无障碍树与离线 OCR（PP-OCRv6 / ML Kit），按时间线回报画面变化与闪烁弹窗，支持区域放大、录像回看、翻页采集与条件盯守。
 - **随时接管与协作**：悬浮窗边框色标明当前控制权，长按 0.5 秒接管或一键叫停；支持请用户指点（`ask`）、亲手演示存为可复现步骤（`teach`）及密码步骤交回主屏（`handoff`）。
 - **细粒度权限与强确认**：每个 agent 独立令牌与六行权限表（只看 / 稳妥 / 省心 / 全权），应用可设禁止或只读，付款与高风险操作须经手机端独立强确认页生物识别/PIN 放行。
-- **不绑模型与框架**：手机端不调用任何大模型，任何支持 CLI、MCP 或 HTTP 的 agent 都能直接使用。
+- **不绑模型与框架**：任何支持 CLI、MCP 或 HTTP 的 agent 都能直接使用，App 不替它们调用任何大模型。
+- **实时操控**（实验性）：用 ChatGPT 登录，让 OpenAI Skydive 把副屏当视频看着并实时操作，可以打字，也可以边说边改口。需要 ChatGPT Pro 或 Business Premium（欧洲经济区、英国和瑞士的 Pro 除外）。它走的是未公开接口，随时可能失效；只有会话进行时，副屏画面（和你的语音）才会发给 OpenAI。
 
 <p align="center"><img src="docs/control.png" width="860" alt="按住悬浮窗接管副屏，点一下交还给 agent，每个 agent 能做什么由你设定"></p>
 
@@ -83,7 +84,7 @@ apksigner verify --print-certs downloaded.apk
 |---|---|---|
 | **本机**（默认） | 命令行 `vscreen` / MCP / HTTP / [Operit ToolPkg](integrations/operit/) | 仅监听 `127.0.0.1:18765`，手机外不可达 |
 | **私有远程** | 内置 Tailscale（推荐，支持 Headscale）/ Tailscale App / SSH | 仅限私有网络内设备，非内置方式默认要求请求签名 |
-| **云端公网 MCP**（实验性，默认关闭） | Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 | 手机弹出配对确认卡（显示配对码与来源地址，生物识别/PIN 确认）；永不开放 `system`；24 小时无已认证请求自动关闭 |
+| **云端公网 MCP**（默认关闭） | Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 | 手机弹出配对确认卡（显示配对码与来源地址，生物识别/PIN 确认）；永不开放 `system`；24 小时无已认证请求自动关闭 |
 
 完整连接协议、安全边界、能力清单与已知限制见 [API.md](API.md)。
 
@@ -108,5 +109,7 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 ## 许可与致谢
 
 MIT。内置 OCR 模型（`app/src/main/assets/vscreen-ocr/`）来自 PaddleOCR（Apache-2.0）；可选无字图标检测模型（`app/src/main/assets/vscreen-detector/model.onnx` 及 [agent-vscreen-models](https://github.com/kilolonion/agent-vscreen-models)）为独立 AGPL-3.0 数据文件，仅在用户同意后启用。
+
+实时操控使用 [WebRTC](https://webrtc.org)（BSD-3-Clause），由 [webrtc-sdk](https://github.com/webrtc-sdk/android)（MIT）打包；Skydive 协议参考了开源客户端 [joyride-2.0](https://github.com/xy-byt/joyride-2.0)、[Skydive-Android](https://github.com/Whom001x/Skydive-Android) 与 [skyphone](https://github.com/qybaihe/skyphone)（均为 MIT）。
 
 致谢：[LINUX DO](https://linux.do) · [OpenMinis](https://github.com/OpenMinis)

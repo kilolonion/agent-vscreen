@@ -22,7 +22,7 @@
 Agent-VScreen opens and drives other apps on an invisible virtual display so your main screen stays untouched. A small floating window shows what the AI is doing and lets you take over or stop it at any moment. Model-agnostic and works over the `vscreen` CLI, MCP, or plain HTTP.
 
 <!-- version:start -->
-- Version on `main`: 2.1.1-beta2 (versionCode 116) · [Latest stable APK](https://github.com/kilolonion/agent-vscreen/releases/latest) · [All releases / betas](https://github.com/kilolonion/agent-vscreen/releases)
+- Version on `main`: 2.1.1-beta3 (versionCode 117) · [Latest stable APK](https://github.com/kilolonion/agent-vscreen/releases/latest) · [All releases / betas](https://github.com/kilolonion/agent-vscreen/releases)
 <!-- version:end -->
 - Requirements: Android 11+ (arm64, Android 14+ recommended) · Package `com.kilon.agentvscreen` · Privileges: [Shizuku](https://shizuku.rikka.app/) / compatible forks or Root
 
@@ -32,7 +32,8 @@ Agent-VScreen opens and drives other apps on an invisible virtual display so you
 - **Clear perception & timeline**: merges read-only accessibility with on-device OCR (PP-OCRv6 / ML Kit), reports screen changes and transient popups between turns, and supports zoom, replay, paged collection, and background watches.
 - **Human-in-the-loop control**: color-coded floating window shows who owns the screen; hold 0.5s to take over or stop in one tap; supports pointing questions (`ask`), recorded lessons (`teach`), and main-screen handoffs for passwords/codes (`handoff`).
 - **Per-agent permissions & strong confirmation**: each agent gets its own token and 6-row permission table (Look only / Steady / Easy / Full), apps can be blocked or read-only, and payments or high-risk actions require biometric/PIN confirmation on the phone.
-- **Any agent, any model**: no AI model runs on the phone; anything speaking CLI, MCP, or HTTP can connect.
+- **Any agent, any model**: anything speaking CLI, MCP, or HTTP can connect; the app itself calls no model for them.
+- **Realtime control** (experimental): sign in with ChatGPT and let OpenAI Skydive watch the background screen as video and drive it live, by text or by voice, and correct it while it works. It needs ChatGPT Pro (outside the EEA, the UK and Switzerland) or Business Premium. It uses an unpublished interface that may stop working; the screen (and your voice) goes to OpenAI only while a session runs.
 
 <p align="center"><img src="docs/control.en.png" width="860" alt="Hold the floating window to take over, tap to hand the screen back, and set what each agent may do"></p>
 
@@ -83,7 +84,7 @@ Open **Connect › Connect a new agent**, pick where the agent runs and how it c
 |---|---|---|
 | **Local** (default) | `vscreen` CLI / MCP / HTTP / [Operit ToolPkg](integrations/operit/) | Listens on `127.0.0.1:18765` only; unreachable off-device |
 | **Private remote** | Built-in Tailscale (recommended, supports Headscale) / Tailscale app / SSH | Private tailnet only; non-built-in remote calls require signed requests by default |
-| **Cloud Public MCP** (Experimental, off by default) | Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 | Pairing card on the phone (shows pairing code and source address, biometric/PIN); `system` never exposed; auto-closes after 24h without authenticated requests |
+| **Cloud Public MCP** (off by default) | Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 | Pairing card on the phone (shows pairing code and source address, biometric/PIN); `system` never exposed; auto-closes after 24h without authenticated requests |
 
 For full protocol details, security boundaries, ability list, and known limits, see [API.md](API.md).
 
@@ -108,5 +109,7 @@ To bundle the built-in Tailscale/ngrok (`tsbridge/`) and Cloudflare Tunnel (`clo
 ## License & Thanks
 
 MIT. Bundled OCR models (`app/src/main/assets/vscreen-ocr/`) are from PaddleOCR (Apache-2.0). The optional textless-icon detector (`app/src/main/assets/vscreen-detector/model.onnx` and [agent-vscreen-models](https://github.com/kilolonion/agent-vscreen-models)) is a separate AGPL-3.0 data file, enabled only after user consent.
+
+Realtime control uses [WebRTC](https://webrtc.org) (BSD-3-Clause) as packaged by [webrtc-sdk](https://github.com/webrtc-sdk/android) (MIT). The Skydive protocol was learned from the open clients [joyride-2.0](https://github.com/xy-byt/joyride-2.0), [Skydive-Android](https://github.com/Whom001x/Skydive-Android) and [skyphone](https://github.com/qybaihe/skyphone) (all MIT).
 
 Thanks: [LINUX DO](https://linux.do) · [OpenMinis](https://github.com/OpenMinis)

@@ -38,6 +38,29 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 117,
+            versionName = "2.1.1-beta3",
+            items = listOf(
+                Item(Kind.NEW, Audience.USER, "实时操控（实验性）：Skydive",
+                    "底栏新增 Skydive 页。用 ChatGPT 登录后，OpenAI Skydive 看着副屏实时操作，可以打字，也可以边说边改口。需要能用 Skydive 的套餐（Pro 或 Business Premium）。不需要时可在 设置 › 实验性功能 里关掉。",
+                    "Realtime control (experimental): Skydive",
+                    "A Skydive page in the bottom bar. Sign in with ChatGPT and OpenAI Skydive watches the background screen and works on it live, by text or by voice, and you can correct it while it works. It needs a plan that includes Skydive (Pro or Business Premium). Settings > Experimental turns it off."),
+                Item(Kind.IMPROVED, Audience.BOTH, "付款确认和应用规则也管按键与滑动",
+                    "在付款按钮上按 Enter、沿滑块拖动，现在都要先在手机上确认；“只读”和“每次确认”的应用不能再用按键绕过。",
+                    "Payment confirmation and app rules cover keys and swipes",
+                    "Enter or Space on a pay button, Enter in a checkout text box and a drag along a slide-to-pay slider ask the user first, as a tap does. In apps set to read-only or to confirm every time, keys other than arrows, paging and Tab count as input. key takes only keys an app receives, also by number."),
+                Item(Kind.IMPROVED, Audience.USER, "更快",
+                    "打开应用不再固定等待，没变的文字不重复识别，命令行每条命令的自身开销减少一半以上。",
+                    "Faster",
+                    "No fixed waits when an app opens, text that did not change is not read again, and the overhead of each command line call is less than half of what it was."),
+                Item(Kind.IMPROVED, Audience.USER, "隐私与安全加固",
+                    "你接管期间不再录像和读字；诊断不再带上其它应用弹出的提示，并遮住 IP、域名和邮箱；撤销令牌立即生效。",
+                    "Privacy and security",
+                    "Nothing is recorded or read while you have the screen. Diagnostics leave out what other apps popped up and mask IP addresses, host names and mail addresses. Revoking a token takes effect at once.",
+                    Route.Diag),
+            ),
+        ),
+        Release(
             versionCode = 116,
             versionName = "2.1.1-beta2",
             items = listOf(

@@ -10,11 +10,11 @@
 | 常规 | 新增命令、界面交互、识别/手势优化 | 至少 1 个 beta，且至少 3 天验证后才能发正式版 |
 | 紧急安全热修 | 针对已确认漏洞的最小范围修复 | 维护者可缩短沉淀期，不得跳过 CI 和模拟器安全矩阵；记录例外理由 |
 
-公网 MCP 是实验性功能：默认关闭，版本更新自动重置。真机回归核对远程发起配对后手机弹出确认卡（显示配对码与来源地址），须锁屏生物识别/PIN 验证；另测严格配对窗口及连续 24 小时无已认证请求自动关闭。
+公网 MCP 默认关闭，版本更新自动重置。真机回归核对远程发起配对后手机弹出确认卡（显示配对码与来源地址），须锁屏生物识别/PIN 验证；另测严格配对窗口及连续 24 小时无已认证请求自动关闭。
 
 ## 2. 候选版本检查清单
 
-1. 更新 `app/build.gradle.kts` 的 `versionCode`（按 [ADR-011](decisions/ADR-011-local-queries-private-queries-and-version-codes.md)：2.1.0 从 110 起，96–98 已被本地 alpha 用过不再复用，99 已由 2.0.5 使用，100–109 留给后续 2.0.x 热修）、`versionName` 和 `Changes.kt` 顶部的中英 `Release` 条目。运行 `AVS_REGEN=1 ./gradlew --no-daemon :app:testDebugUnitTest`（构建机用 `./build.sh regen`）。确认 `README.md`、`README.zh-CN.md`、`README.ja.md`、`README.es.md`、`API.md`、`docs/REFERENCE.md` 和 `integrations/operit/dist/packages/agent_vscreen.js` 已同步，二次运行不产生额外 diff，且 `python3 tools/ci/check_aoci_coverage.py` 通过。更新中英 `docs/CHANGELOG*.md` 和非空的 `docs/release-notes/v<version>.md`。
+1. 更新 `app/build.gradle.kts` 的 `versionCode`（按 [ADR-011](decisions/ADR-011-local-queries-private-queries-and-version-codes.md)：2.1.0 从 110 起，96–98 已被本地 alpha 用过不再复用，99 已由 2.0.5 使用，100–109 留给后续 2.0.x 热修）、`versionName`、`integrations/operit/manifest.json` 的 `version`（与 `versionName` 一致，`release-tag.yml` 会查）和 `Changes.kt` 顶部的中英 `Release` 条目。运行 `AVS_REGEN=1 ./gradlew --no-daemon :app:testDebugUnitTest`（构建机用 `./build.sh regen`）。确认 `README.md`、`README.zh-CN.md`、`README.ja.md`、`README.es.md`、`API.md`、`docs/REFERENCE.md` 和 `integrations/operit/dist/packages/agent_vscreen.js` 已同步，二次运行不产生额外 diff，且 `python3 tools/ci/check_aoci_coverage.py` 通过。更新中英 `docs/CHANGELOG*.md` 和非空的 `docs/release-notes/v<version>.md`。
 2. 核对候选提交 CI：`android` 的单元测试、regen、AOCI 覆盖率、ABI、debug hook 和 OCR 资产检查，`operit` 打包以及 `secrets` 全历史扫描都须通过。模拟器矩阵含 `agent-e2e`、`root-e2e`、`shizuku`、`gate`、`confirm-attack`、`public-local` 和 `eval`，每个模拟器任务失败时换新模拟器自动重试一次（`eval` 除外），重试才通过的会留警告注解。只改文档（`docs/**`、`app/`/`torture/` 以外的 `*.md`、`LICENSE`）的 PR 和推送跳过模拟器矩阵（`tools/ci/changes.py`）。推 `v*` 标签时，CI 先等同一提交在 main 上的 push 运行结束：CI 通过且留有未签名 release APK、Device 矩阵覆盖了这份代码（同一提交，或之后只改了文档的祖先提交）就直接复用，只做签名发布；否则为该标签提交再跑整套构建和矩阵（`tools/ci/release_reuse.py`）。
 3. 在真机按 [TASKS.md](TASKS.md) 验受影响功能和基础任务，记下版本、设备、日期及通过/失败情况。有 P0/P1、缺测试证据或沉淀期不足时，不批准正式版。
 4. 核对以上证据后推 `v<version>`，预发布用带 `-` 后缀的标签。CI 通过后自动签名发布。发布后对照官方证书与 `SHA256SUMS.txt`，确认 APK 和 Operit ToolPkg 都挂在对应 Release 上。

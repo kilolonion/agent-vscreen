@@ -3,7 +3,7 @@
 Agent-VScreen 是一个独立的 Android 应用。它在一块看不见的副屏（虚拟屏）上打开和操作别的应用，用户的主屏不受打扰，屏幕上只有一个悬浮小窗显示进度。它不依赖任何特定的 agent 软件：任何 agent 都可以通过命令行、HTTP 或 MCP 调用它。
 
 <!-- version:start -->
-- 包名 `com.kilon.agentvscreen`，`main` 分支版本 2.1.1-beta2（versionCode 116）。官方测试版与正式版同签名可覆盖安装；安装前可按 [README 的说明](README.zh-CN.md#验证下载的-apk)验证签名。
+- 包名 `com.kilon.agentvscreen`，`main` 分支版本 2.1.1-beta3（versionCode 117）。官方测试版与正式版同签名可覆盖安装；安装前可按 [README 的说明](README.zh-CN.md#验证下载的-apk)验证签名。
 <!-- version:end -->
 - 需要 Android 11 及以上、arm64。
 - **2.1.0**：全应用统一原生白紫 Miuix 设计语言；「设置 › 通用 › 运行与关闭行为」支持「从最近任务中隐藏」、自定义各入口关闭策略，以及按需模式下由特权 `Gate`（协议 26）托管系统 Tailscale、内置 Tailscale 与公网 MCP 远程唤醒；手动释放 Agent 占用；公网 OAuth 换票成功后再落盘接入记录与 MCP 线缆/图片块诊断（`McpDiag`）；按应用视觉图标库（`note icon` / `tap|until|if icon:<name>`）、智能示教分镜拼图与通用结果圈选（`ask --field` / `look --field`）；引导式反馈与本地自动初诊；全部 Agent 提示词与回复统一为英文单一真源并按 CLI / MCP / HTTP 三端差异做渐进式披露。
@@ -14,7 +14,7 @@ Agent-VScreen 是一个独立的 Android 应用。它在一块看不见的副屏
 
 ## 1. 安装和首次配置
 
-特权来源二选一：默认用 **Shizuku / 兼容分支**（不需要 root，通过三层动态发现自动识别官方 Shizuku、Sui、AXManager、Nightzuku、Shevery 及其他实现 `moe.shizuku.manager.permission.API_V23` 协议的分支），已 root 的手机也可以直接用 **Root**（优先 `su 2000` 以 shell 身份运行，失败时回退 uid 0；Android 16/17 上已加固 `AttributionSource` 兼容并在首次配置页提供显式 Root 回退入口）。Agent-VScreen 不占用 adb，不改无线调试的开关和端口，也不重启 adbd；特权进程内的屏幕服务（协议 26）对全部 Binder 事务强制核验调用方 UID，命令执行一律经纯 JVM 白名单（`ExecAllowlist`）校验且运行时不调用 `sh -c`；Shizuku 模式下若 `Shizuku.newProcess` 反射受限且屏幕服务已连接，自动透明降级为服务端 `EXEC`。你的 agent 如果自己在用 adb 或 Shizuku，照常可以用。
+特权来源二选一：默认用 **Shizuku / 兼容分支**（不需要 root，通过三层动态发现自动识别官方 Shizuku、Sui、AXManager、Nightzuku、Shevery 及其他实现 `moe.shizuku.manager.permission.API_V23` 协议的分支），已 root 的手机也可以直接用 **Root**（优先 `su 2000` 以 shell 身份运行，失败时回退 uid 0；Android 16/17 上已加固 `AttributionSource` 兼容并在首次配置页提供显式 Root 回退入口）。Agent-VScreen 不占用 adb，不改无线调试的开关和端口，也不重启 adbd；特权进程内的屏幕服务（协议 28）对全部 Binder 事务强制核验调用方 UID，命令执行一律经纯 JVM 白名单（`ExecAllowlist`）校验且运行时不调用 `sh -c`；Shizuku 模式下若 `Shizuku.newProcess` 反射受限且屏幕服务已连接，自动透明降级为服务端 `EXEC`。你的 agent 如果自己在用 adb 或 Shizuku，照常可以用。
 
 1. 安装 APK，打开 Agent-VScreen。
 2. 在“首次配置”里选择权限来源：
@@ -70,10 +70,10 @@ Agent-VScreen 是一个独立的 Android 应用。它在一块看不见的副屏
 ### 2.1 命令行 `vscreen`（推荐）
 
 ```sh
-# 选了一次性接入码时：使用向导签发的 10 分钟接入码（avc_...），经环境变量传参不落命令历史
+# 选了一次性接入码时：使用向导签发的 10 分钟接入码（avc_...），必须同时指定消息中的地址，不读取旧地址或默认地址
 curl -fsS http://127.0.0.1:18765/cli | VSCREEN_URL=http://127.0.0.1:18765 VSCREEN_CODE=<一次性接入码> sh -s -- install
 # 兼容：直接使用长期令牌（手工在“设置 › 令牌”创建的令牌）
-curl -fsS http://127.0.0.1:18765/cli | sh -s -- install <令牌>
+curl -fsS http://127.0.0.1:18765/cli | VSCREEN_URL=http://127.0.0.1:18765 sh -s -- install <令牌>
 
 vscreen guide                 # 一页用法：看 → 做 → 核对
 vscreen launch 设置
@@ -285,7 +285,7 @@ ssh -p 8022 -L 18765:127.0.0.1:18765 <手机地址>
 
 ### 3.4 每段前后的固定步骤
 
-`note before "<步骤>"` 和 `note after "<步骤>"` 记下之后，这个应用上每一段带步骤或带 `--watch` 的 `act` 会先做前置步骤，最后做收尾步骤（比如游戏的继续和暂停）。`--bare` 跳过它们。1.1 的 `note pause` / `note resume` 自动对应到 `after` / `before`，已经记下的内容不用重写。`note realtime` 取消了，改用 `--fast`。
+`note before "<步骤>"` 和 `note after "<步骤>"` 记下之后，这个应用上每一段带步骤或带 `--watch` 的 `act` 会先做前置步骤，最后做收尾步骤（比如游戏的继续和暂停）。`--bare` 跳过它们；权限为“只看”的 agent 发只等待的 `act` 时也不会带上它们。1.1 的 `note pause` / `note resume` 自动对应到 `after` / `before`，已经记下的内容不用重写。`note realtime` 取消了，改用 `--fast`。
 
 笔记带着是谁记的、记的时候应用是哪个版本。应用升级后，`launch` 列出旧笔记时会注明“可能已过时”。
 
@@ -295,7 +295,7 @@ ssh -p 8022 -L 18765:127.0.0.1:18765 <手机地址>
 
 ### 3.6 按键
 
-`key` 接受 back、enter、tab、del、space、esc、search、menu、方向键、paste、copy、cut、page_up、page_down、数字 keycode，以及修饰键组合（如 `key ctrl+a`、`key ctrl+c`、`key shift+tab`、`key alt+f4`；系统全局快捷键如 `meta+*`、`alt+tab` 会被拒绝以免影响主屏）。没有 home 和多任务键：副屏上没有桌面，这两个键会作用到用户的主屏。
+`key` 接受 back、enter、tab、del、space、esc、search、menu、方向键、paste、copy、cut、page_up、page_down、应用能收到的按键的数字 keycode（电源、音量、媒体、通话、静音等归系统处理的会被拒绝），以及修饰键组合（如 `key ctrl+a`、`key ctrl+c`、`key shift+tab`、`key alt+f4`；系统全局快捷键如 `meta+*`、`alt+tab` 会被拒绝以免影响主屏）。没有 home 和多任务键：副屏上没有桌面，这两个键会作用到用户的主屏。
 
 ### 3.7 1.3.0 新增
 
@@ -309,7 +309,7 @@ ssh -p 8022 -L 18765:127.0.0.1:18765 <手机地址>
 
 ### 3.8 1.4.0 新增
 
-- **`look`**：统一主动看图入口。不带参数返回当前画面；`look x1,y1,x2,y2` 放大一块区域（原 `zoom`）；`look --last 30s` / `--from … --to …` 回看录像（原 `frames`）。支持 `--detail low|normal|high`、`--marks on|off`、`--layout auto|single|strip|3x4`、`--page`（单次最多 8 张图、合计约 3 MB）。回复默认开启图片去重（画面无变化时不重复附图，需要看图时显式调 `look`）。
+- **`look`**：统一主动看图入口。不带参数返回当前画面；`look x1,y1,x2,y2` 放大一块区域（原 `zoom`）；`look --last 30s` / `--from … --to …` 回看录像（原 `frames`）；用户接管期间与“禁止操作”的应用在前台时不录像。支持 `--detail low|normal|high`、`--marks on|off`、`--layout auto|single|strip|3x4`、`--page`（单次最多 8 张图、合计约 3 MB）。回复默认开启图片去重（画面无变化时不重复附图，需要看图时显式调 `look`）。
 - **`sound`**：应用静音管理。`sound`（或 `sound list`）查看当前被静音的应用、手动静音列表、副屏允许出声列表及副屏自动静音开关；`sound mute|unmute <应用>` 全局静音或恢复；`sound plays <应用> on|off` 允许特定应用在副屏出声；`sound screen on|off` 开关副屏自动静音。`fix` 不带参数时也会自动检查并恢复异常遗留静音的应用。
 - **步骤增强**：
   - `check "<说明>" [unless <条件>]`：停在这一步把当前画面交回给 agent 核对（如核对收件人、金额）；若满足 `unless` 条件则自动放行继续。
@@ -432,8 +432,8 @@ App 的“接入 › 新建接入”或“设置 › 令牌”里可以新建令
 
 - **名字**：出现在操作日志、确认页面和“最近调用方”里。
 - **权限范围与分项权限表**：对应 `look`（只看：状态、应用列表、截图分析）、`operate`（打开和操作应用）、`system`（另外允许 `fix` 改系统设置等；公网客户端永不开放 `system`）。范围不够或类别设为“不允许”时返回 `SCOPE_DENIED`，什么都不执行。
-- **单独撤销**：不影响别的 agent，撤销时同步作废尚未兑换的一次性接入码与关联公网 OAuth 令牌。
-- **自己的会话**：不同令牌的 agent 即使用同一个会话名，也互不相干，抢不了对方的副屏。
+- **单独撤销**：不影响别的 agent，撤销时同步作废尚未兑换的一次性接入码与关联公网 OAuth 令牌；正在执行的命令在下一步之前停下，同一批里余下的不再执行。
+- **自己的会话**：不同令牌的 agent 即使用同一个会话名，也互不相干，抢不了对方的副屏；主令牌也不能指名使用别的 agent 的会话。
 - App 只保存新令牌密钥与公网 OAuth 令牌的 SHA-256 摘要，原始凭证不落盘也不进日志。
 
 原来的那一个令牌叫主令牌，照旧可用，权限是 `system`。
@@ -467,7 +467,7 @@ X-VScreen-Sign:  sha256hex( K \n Time \n Nonce \n METHOD \n 路径和查询串 \
 | **系统操作**（`system`） | 修复权限、系统级命令（**公网客户端永不开放**） | 不允许 | 不允许 | 不允许 | 允许 |
 | **高频操作**（`rate`） | 每分钟超过阈值次操作（设为“允许”时仅记录并通知） | 问我 | 问我 | 允许 | 允许 |
 
-应用级规则（禁止 / 只读 / 每次确认）独立于 agent 权限表生效，只由用户自己添加，不内置任何默认名单。在支付金额 + 支付语境页面点击“确认/确定/继续”时自动升级为支付强确认。`act --human` / `note human on`（仿人节奏）明确定位为针对快速连续输入或动画防抖敏感应用的**操作稳定性手段**，不提供按风控策略自动开启能力。
+应用级规则（禁止 / 只读 / 每次确认）独立于 agent 权限表生效，只由用户自己添加，不内置任何默认名单。“只读”的应用只接受滚动、方向键、翻页与 Tab。在支付金额 + 支付语境页面点击“确认/确定/继续”时自动升级为支付强确认；用 Enter / 空格按下、停在按钮上的滑动或拖动、沿“滑动支付”滑块的拖动与点按同样确认。`act --human` / `note human on`（仿人节奏）明确定位为针对快速连续输入或动画防抖敏感应用的**操作稳定性手段**，不提供按风控策略自动开启能力。
 
 **独立强确认页（`StrongConfirm` / `StrongConfirmActivity`）**：
 
@@ -493,12 +493,12 @@ X-VScreen-Sign:  sha256hex( K \n Time \n Nonce \n METHOD \n 路径和查询串 \
 ### 7.5 其它与特权边界
 
 - **屏幕文字防提示词注入边界（`ScreenText`）**：所有来自第三方应用的屏幕元素、系统 Toast、输入框回读与应用名均统一剥离换行（`\r`/`\n`）、控制字符与 Unicode Bidi 覆盖符，并中性化伪造段落标记（`【...】` / `</screen-data>`）；文本回复中的屏幕内容以成对引号与 `<screen-data>…</screen-data>` 数据围栏隔离，结构化 JSON 里 `notes[]` 分离受信任 `system_text` 与 `screen_excerpts`。
-- **特权服务边界（协议 26）**：运行在 Shizuku/Root 进程中的 `VScreenDisplayService` 对全部 Binder 事务码强制校验调用方 UID（仅允许本应用 UID，`DESTROY_CODE` 另允许 `0`/`2000`）；`EXEC` 事务全部经纯 JVM 白名单（`ExecAllowlist`）与包名/进程名校验器（`PackageNames`）审查，拒绝所有 shell 解释器（`sh`/`su`/`bash`/`toybox`/`busybox`）、任意 `cwd` 与任意环境变量，运行时零 `sh -c`；按需远程唤醒隧道（`GateTunnels`）仅白名单启动 APK 原生库目录的 `libtsbridge.so` / `libcloudflared.so`（带 SELinux 暂存回退与 `APP / GATE` 单所有者切换）；`/data/local/tmp` 持久化状态文件均做符号链接防护。
+- **特权服务边界（协议 28）**：运行在 Shizuku/Root 进程中的 `VScreenDisplayService` 对全部 Binder 事务码强制校验调用方 UID（仅允许本应用 UID，`DESTROY_CODE` 另允许 `0`/`2000`）；`EXEC` 事务全部经纯 JVM 白名单（`ExecAllowlist`）与包名/进程名校验器（`PackageNames`）审查，拒绝所有 shell 解释器（`sh`/`su`/`bash`/`toybox`/`busybox`）、任意 `cwd` 与任意环境变量，运行时零 `sh -c`；按需远程唤醒隧道（`GateTunnels`）仅白名单启动 APK 原生库目录的 `libtsbridge.so` / `libcloudflared.so`（带 SELinux 暂存回退与 `APP / GATE` 单所有者切换）；实时操控的出口中转（`Egress`）只监听本机回环，只放行厂商声明的域名（443 端口，TLS 端到端）与单个公网地址，空闲 60 秒自动关闭；`/data/local/tmp` 持久化状态文件一律新建后原子替换，既有文件或符号链接不会被写穿。
 - **敏感剪贴板保护**：App 复制令牌、一次性接入码、登录链接及副屏粘贴输入（`VScreenTyping.pasteText`）时均对 `ClipData` 标记 `android.content.extra.IS_SENSITIVE = true`，在 Android 13+ 系统剪贴板浮层中隐藏明文预览，且 App 内 Snackbar 不回显明文。
 - 截图随副屏清理：副屏释放 2 分钟后，在那之前的截图都会删掉。
 - 密码框只报字符数，内容不会出现在任何回复里。
 - 中文等非 ASCII 文字在无障碍写不进时，通过标记为敏感的剪贴板粘贴输入。剪贴板由屏幕服务以 shell 身份写入并读回，粘贴后恢复原内容；屏幕服务不可用时退回 App 自己写，读不到原内容时清空。
-- `vscreen diag` 导出一份诊断：版本、设备、特权提供方与连接状态、最近的命令（代码和耗时）、被吞掉的异常计数、应用日志末尾。不含截图、输入的文字和令牌；通过诊断页外发 GitHub Issue 前还会经 `Feedback.redact` 二次脱敏内网/Tailnet IP、域名、邮箱与类密钥字符串。
+- `vscreen diag` 导出一份诊断：版本、设备、特权提供方与连接状态、最近的命令（代码和耗时）、被吞掉的异常计数、应用日志末尾。不含截图、输入的文字和令牌；与诊断页外发 GitHub Issue 一样，输出经 `Feedback.redact` 脱敏 IP、域名、邮箱与类密钥字符串。
 
 ## 8. 已知限制
 

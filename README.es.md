@@ -22,7 +22,7 @@
 Agent-VScreen abre y controla otras apps en una pantalla en segundo plano invisible, sin ocupar tu pantalla principal. Una pequeña ventana flotante muestra lo que hace la IA y te permite tomar el control o detenerla en cualquier momento. Independiente del modelo: funciona con la CLI `vscreen`, MCP o HTTP simple.
 
 <!-- version:start -->
-- Versión en `main`: 2.1.1-beta2 (versionCode 116) · [Último APK estable](https://github.com/kilolonion/agent-vscreen/releases/latest) · [Todas las versiones / betas](https://github.com/kilolonion/agent-vscreen/releases)
+- Versión en `main`: 2.1.1-beta3 (versionCode 117) · [Último APK estable](https://github.com/kilolonion/agent-vscreen/releases/latest) · [Todas las versiones / betas](https://github.com/kilolonion/agent-vscreen/releases)
 <!-- version:end -->
 - Requisitos: Android 11+ (arm64, se recomienda Android 14+) · Paquete `com.kilon.agentvscreen` · Privilegios: [Shizuku](https://shizuku.rikka.app/) / bifurcaciones compatibles o Root
 
@@ -32,7 +32,8 @@ Agent-VScreen abre y controla otras apps en una pantalla en segundo plano invisi
 - **Percepción clara y línea de tiempo**: combina Accesibilidad (solo lectura) con OCR en el dispositivo (PP-OCRv6 / ML Kit), informa de los cambios de pantalla y de las ventanas emergentes pasajeras entre rondas, y admite ampliación, reproducción, recogida paginada y vigilancias en segundo plano.
 - **Control con intervención humana**: una ventana flotante codificada por colores muestra quién controla la pantalla; mantén pulsado 0,5 s para tomar el control o detenerlo con un toque; admite preguntas al usuario (`ask`), rutinas grabadas (`teach`) y pasos a la pantalla principal para contraseñas o códigos (`handoff`).
 - **Permisos por agente y confirmación reforzada**: cada agente usa su propio token y su nivel de permisos con una tabla de 6 filas (Solo ver / Steady / Easy / Full); las apps se pueden marcar como Bloqueada o Solo lectura, y los pagos o las acciones de alto riesgo requieren confirmación con biometría o PIN en el teléfono.
-- **Cualquier agente, cualquier modelo**: no se ejecuta ningún modelo de IA en el teléfono; cualquier cosa que hable CLI, MCP o HTTP puede conectarse.
+- **Cualquier agente, cualquier modelo**: cualquier cosa que hable CLI, MCP o HTTP puede conectarse; la app no llama a ningún modelo por ellos.
+- **Control en tiempo real** (experimental): inicia sesión con ChatGPT y deja que OpenAI Skydive vea la pantalla en segundo plano como vídeo y la maneje en directo, por texto o por voz, y corrígelo mientras trabaja. Requiere ChatGPT Pro (fuera del EEE, Reino Unido y Suiza) o Business Premium. Usa una interfaz no publicada que puede dejar de funcionar; la pantalla (y tu voz) solo se envía a OpenAI mientras dura la sesión.
 
 <p align="center"><img src="docs/control.en.png" width="860" alt="Mantén pulsada la ventana flotante para tomar el control, toca para devolver la pantalla y decide qué puede hacer cada agente"></p>
 
@@ -83,7 +84,7 @@ Abre **Conectar › Conectar un agente nuevo**, elige dónde se ejecuta el agent
 |---|---|---|
 | **Este teléfono** (predeterminado) | CLI `vscreen` / MCP / HTTP / [Operit ToolPkg](integrations/operit/) | Escucha solo en `127.0.0.1:18765`; no es accesible desde fuera del teléfono |
 | **Remoto privado** | Tailscale integrado (recomendado, compatible con Headscale) / aplicación Tailscale / SSH | Solo en tu red de Tailscale; las solicitudes desde la app externa deben estar firmadas de forma predeterminada |
-| **En la nube (MCP público)** (experimental, desactivado de forma predeterminada) | Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 | Tarjeta de vinculación en el teléfono (muestra el código de vinculación y la dirección de origen; biometría o PIN); `system` nunca se expone; se desactiva automáticamente tras 24 h sin solicitudes autenticadas |
+| **En la nube (MCP público)** (desactivado de forma predeterminada) | Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 | Tarjeta de vinculación en el teléfono (muestra el código de vinculación y la dirección de origen; biometría o PIN); `system` nunca se expone; se desactiva automáticamente tras 24 h sin solicitudes autenticadas |
 
 Para todos los detalles del protocolo, los límites de seguridad, la lista de capacidades y las limitaciones conocidas, consulta [API.md](API.md).
 
@@ -108,5 +109,7 @@ Para incluir los canales integrados de Tailscale/ngrok (`tsbridge/`) y Cloudflar
 ## Licencia y agradecimientos
 
 MIT. Los modelos OCR incluidos (`app/src/main/assets/vscreen-ocr/`) son de PaddleOCR (Apache-2.0). El detector opcional de iconos sin texto (`app/src/main/assets/vscreen-detector/model.onnx` y [agent-vscreen-models](https://github.com/kilolonion/agent-vscreen-models)) es un archivo de datos independiente con AGPL-3.0, que solo se habilita con el consentimiento del usuario.
+
+El control en tiempo real usa [WebRTC](https://webrtc.org) (BSD-3-Clause), empaquetado por [webrtc-sdk](https://github.com/webrtc-sdk/android) (MIT). El protocolo de Skydive se aprendió de los clientes abiertos [joyride-2.0](https://github.com/xy-byt/joyride-2.0), [Skydive-Android](https://github.com/Whom001x/Skydive-Android) y [skyphone](https://github.com/qybaihe/skyphone) (todos MIT).
 
 Agradecimientos: [LINUX DO](https://linux.do) · [OpenMinis](https://github.com/OpenMinis)

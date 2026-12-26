@@ -2,6 +2,33 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.1.1-beta3 (versionCode 117)
+
+Adds realtime control (experimental) and the fixes of a full security review. The signature is unchanged: install over 2.1.0 or an earlier beta.
+
+- **Realtime control (experimental).** A Skydive page in the bottom bar: sign in with ChatGPT and OpenAI Skydive watches the background screen as video and drives it live. It taps, drags, zooms, types and uses shortcuts, listens to text or voice, and its marks and pointer show on the picture. Takeover, Stop, app rules and payment confirmation are those of every other agent; while you have the screen, or an app you set to Blocked is in front, no picture leaves the phone. It also works when your VPN leaves AVS out: this traffic then goes out through the privileged service. It uses an unpublished interface that may stop working, and the screen (and your voice) goes to OpenAI only while a session runs. Turn it off in Settings › Experimental.
+  - It needs a ChatGPT plan that includes Skydive: Pro (outside the EEA, the UK and Switzerland) or Business Premium. OpenAI also lets Plus and Business Standard try it until January 2, 2027. The fastest speed is for Pro 500 only and not shown on other plans. An open microphone uses the allowance even while nobody speaks; muting stops that.
+  - By voice it does not wait for the end of a sentence. Recording starts with the tap, so what you say while it connects arrives too; it begins with the first part it can act on, and what you say later adds to that or corrects it. The page moves with your real voice and the model's, keeps a voice bubble for what you said, and tells whether it listens, thinks, works or speaks.
+  - Opening an app no longer waits for a still picture: one that is on the background screen comes back with its page, another is started and the session goes on at once.
+- **Faster.** Each command of the command line starts dozens fewer processes (`title`: 330 ms before, 149 ms now, measured on a phone). `launch` has no fixed waits left, and an app found to be drawn at full size is not measured again at every launch. Screen reading remembers lines that did not change, also when they moved up with a scroll.
+- **Public MCP is no longer marked experimental.** It is still off by default.
+- **Muting the background screen covers cloned apps (#154).** Only the first user's copy was muted before. A mute the system keeps on the UID record alone is no longer taken for refused and undone. A mute that did not take now quotes the system's reply.
+- Operit ToolPkg `2.1.1-beta3` requires the exact address in the same call as a one-time code, disables redirects and verifies the connection before saving. CLI code installs likewise require an explicit address. Copied setup commands name the active port even with a permanent token.
+
+Security, from a full review before this release:
+
+- **A remote request can no longer drop the mark that says where it came from.** A device on the private network could use a crafted header to pass as a caller on this phone, past the allow list and the limit on wrong tokens (a valid token was still needed). This was in the built-in Tailscale; Funnel and ngrok are hardened the same way.
+- **The buttons of the confirmation page act only on the request it shows.** When that one ran out behind the lock screen while another was waiting, they acted on the other.
+- **Paying is confirmed however it is pressed.** Enter or Space on a focused pay button, Enter in a text box of a checkout page, a swipe or drag that stays on the button, and a drag along a "slide to pay" slider are now treated like a tap.
+- **Read-only and confirm-every-time apps can no longer be operated with keys.** Arrows, paging and Tab still work; any other key counts as input.
+- **Only keys that apps receive.** A numeric key code can no longer take or end a call, mute the microphone, change the volume, control media or open an app on the main screen.
+- **A look-only agent reaches the screen and nothing else.** An `act` that only waited still ran the before and after steps kept for the app; `events` handed it the events of the agent using the screen; and a look of its own changed what that agent's `#N` meant.
+- **Nothing is recorded or read while you have the screen,** so the agent cannot look back at it afterwards; the same while an app you set to Blocked is in front. When an allowed app opens a blocked one by itself, the replies of `launch` and `handoff in` no longer show that page.
+- **Revoking a token takes effect at once.** Its running command stops before the next step and the rest of its batch is not run; so does resetting the main token. The main token can no longer name another agent's session.
+- **Diagnostics no longer carry what other apps said.** Notices any app on the phone popped up, which may hold a one-time code, went into the log and from there through `vscreen diag` to an agent or into an issue; they are no longer logged. `vscreen diag` also masks IP addresses, host names and mail addresses as the diagnostics page does, and `status` no longer tells cloud clients the tailnet's name, address and devices.
+- **With Root, state files in `/data/local/tmp` are always made anew** and never written through a link someone left there.
+- The built-in tunnels are compiled with Go 1.27.5 and an updated network library, with the standard library's security fixes. cloudflared is now 2026.12.2; it may first ask over HTTPS how to connect, and the page says so when that is blocked.
+
 ## 2.1.1-beta2 (versionCode 116)
 
 Security beta that also carries the HyperOS fix from beta1, which was tagged but never published. Signature unchanged; can be installed over 2.1.0.
