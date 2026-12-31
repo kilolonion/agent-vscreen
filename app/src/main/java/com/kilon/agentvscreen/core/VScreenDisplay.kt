@@ -760,6 +760,7 @@ class VScreenDisplay private constructor(
                 newVer = _frameVersion.value + 1
                 latestRecord = FrameRecord(exact, newVer, capturedAt, turn)
                 latestAllZero = allZero
+                emptied = false
                 if (allZero) suppressedSinceVersion = newVer
                 fullConversions++
                 _frameVersion.value = newVer
@@ -885,6 +886,9 @@ class VScreenDisplay private constructor(
     @Volatile internal var previewFlat: Int? = null
         private set
 
+    /** The latest picture is the white one of [cleared]: no app is here. */
+    @Volatile internal var emptied = false; private set
+
     /**
      * No app has been on this screen since [sinceMs] (elapsed realtime). An app that is moved away often leaves no new
      * frame behind, and its last page went on being shown and read as if it were there. Newer pictures are kept.
@@ -897,6 +901,7 @@ class VScreenDisplay private constructor(
             val v = _frameVersion.value + 1
             latestRecord = cur.copy(bitmap = empty, version = v, capturedAtMs = SystemClock.elapsedRealtime())
             latestAllZero = false
+            emptied = true
             previewFlat = android.graphics.Color.WHITE
             _frameVersion.value = v
         }
@@ -1156,6 +1161,27 @@ class VScreenDisplay private constructor(
             }
         }
         return if (!needsUsableRecovery()) latest else null
+    }
+
+    private val reviving = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var reviveAtMs = 0L
+    @Volatile private var revives = 0
+
+    /**
+     * For whoever watches the screen all the time. A page change can end on an empty frame (seen on a MagicOS phone, in
+     * its own Settings), and the page that then stands still sends no other: the watcher would keep the old picture for good. A
+     * reader gets out of that with [awaitUsableFrame]; a watcher calls this for as long as [needsUsableRecovery] holds.
+     * Never blocks. Tries are further and further apart: a page that forbids screenshots stays empty however often it is asked.
+     */
+    internal fun revive() {
+        if (released || parked) return
+        if (!needsUsableRecovery()) { revives = 0; reviveAtMs = 0L; return }
+        val now = SystemClock.elapsedRealtime()
+        if (now < reviveAtMs || !reviving.compareAndSet(false, true)) return
+        reviveAtMs = now + reviveGapMs(revives++)
+        Thread({
+            try { com.kilon.agentvscreen.host.quiet("vscreen-revive") { awaitUsableFrame() } } finally { reviving.set(false) }
+        }, "vscreen-revive").apply { isDaemon = true }.start()
     }
 
     /** Give the surface back and wait (max ~3 s) for the first new frame. Returns a short note. */
@@ -1445,6 +1471,9 @@ class VScreenDisplay private constructor(
             out.setHasAlpha(false)
             return out
         }
+
+        /** How long after try [n] (from 0) of [revive] the next one may come. */
+        internal fun reviveGapMs(n: Int): Long = (1_000L shl n.coerceIn(0, 4)).coerceAtMost(10_000L)
 
         /**
          * Pure read-only 5x5 probe directly on [buf] (without mutating buffer position/limit).

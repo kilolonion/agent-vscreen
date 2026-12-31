@@ -130,6 +130,10 @@ class LiveScreen : AutoCloseable {
         /** An app that closes is still on the picture while it goes. */
         private const val LEAVING_MS = 600L
         private const val USER_HAS_IT = "The user has taken over this screen. Wait until it is shown again."
+        /** A page change passes over an empty picture; one that stays this long is told. */
+        internal const val BLANK_MS = 1_000L
+        private const val NOTHING = "There is no picture of this screen now: the page does not allow screenshots, or no app is open. " +
+            "If this stays, press Escape or go home, or tell the user."
         private const val APP_CLOSED = "The user does not let you see this app. Go home or press Escape."
 
         internal fun gapMs(warm: Boolean): Long = 1000L / if (warm) WARM_FPS else MAX_FPS
@@ -163,6 +167,8 @@ class LiveScreen : AutoCloseable {
     private val h = Handler(thread.looper)
 
     private val books = TreeMap<Long, LivePicture>()
+    /** When the last picture left the phone. */
+    @Volatile internal var bookedAt = 0L; private set
     /** How many pictures left the phone. */
     @Volatile var sent = 0; private set
     private val booked = Object()
@@ -210,6 +216,25 @@ class LiveScreen : AutoCloseable {
         return if (now - closedAt < LEAVING_MS) APP_CLOSED else null
     }
     private fun userHasIt() = BackgroundOperation.state.value.takeoverSessionId != null || com.kilon.agentvscreen.core.VScreenOwnership.blocking(Live.SESSION) != null
+    /** Why there is nothing to send of [d] although the model may see it; null: there is, or it is only just gone. */
+    private fun blank(d: VScreenDisplay): String? {
+        if (d.needsUsableRecovery()) d.revive() else if (!d.emptied) { seenAgain(); return null }
+        val now = Clock.monoMs()
+        if (blankAt < 0) { blankAt = now; blanks++ }
+        return if (now - blankAt < BLANK_MS) null else NOTHING
+    }
+    private fun seenAgain() {
+        if (blankAt < 0) return
+        val ms = Clock.monoMs() - blankAt
+        blankAt = -1L
+        blankMost = maxOf(blankMost, ms)
+        if (ms >= BLANK_MS) AppLogger.info("Live", "the picture is back after $ms ms")
+    }
+    @Volatile private var blankAt = -1L
+    @Volatile private var blankMost = 0L
+    @Volatile private var blanks = 0
+    /** For the log: how often the screen gave no picture, and the longest time (ms). */
+    internal val blankFacts get() = "$blanks/${maxOf(blankMost, blankAt.let { if (it < 0) 0L else Clock.monoMs() - it })}"
     private var lookedAt = -LOOK_MS
     private var closedAt = -LEAVING_MS
     /** What [hidden] said last. */
@@ -249,11 +274,12 @@ class LiveScreen : AutoCloseable {
                     lastTakenNs = -1L
                     bare = true
                     cover = null
+                    seenAgain()
                     if (d != null) { shade(d, hidden(d)); d.frameTap = tap(d) }
                     d?.requestFreshFrame()
                 } else if (d != null) {
-                    shade(d, hidden(d))
-                    if (cover == null && d.needsUsableRecovery()) return
+                    shade(d, hidden(d)?.also { blankAt = -1L } ?: blank(d))
+                    if (cover == null && d.needsUsableRecovery()) return // only for [BLANK_MS]: a stream that stops leaves the model waiting for good
                     if (bare && cover == null) seed(d)
                     val now = Clock.monoMs()
                     if (stillDue(now - lastSentMs, now - steppedAt, changedOver, ThermalGuard.limitedOrFalse())) {
@@ -308,6 +334,7 @@ class LiveScreen : AutoCloseable {
     fun book(stamp: Long, p: LivePicture) = synchronized(booked) {
         books[stamp] = p
         sent++
+        bookedAt = Clock.monoMs()
         while (books.size > KEEP) books.pollFirstEntry()
         booked.notifyAll()
     }
@@ -321,7 +348,7 @@ class LiveScreen : AutoCloseable {
     /** Whether the screen [p] shows is still there, the same way up, under the same control. */
     fun current(p: LivePicture): Boolean {
         val d = BackgroundOperation.currentDisplay() ?: return false
-        return BackgroundOperation.state.value.ownerSessionId == Live.SESSION && !d.needsUsableRecovery() && fits(p, d.width, d.height, d.generation, Control.epoch)
+        return BackgroundOperation.state.value.ownerSessionId == Live.SESSION && (p.covered || !d.needsUsableRecovery()) && fits(p, d.width, d.height, d.generation, Control.epoch)
     }
 
     /** Wait until a picture has been sent since [before] of them had been ([sent]). */

@@ -140,6 +140,8 @@ internal class LiveHands(
                         if (!alive()) throw ActionError("STALE_SCREEN", "taken back")
                         if (overlay(raw, step, pic)) continue
                         val c = gesture.resolve(raw) ?: throw ActionError("INVALID_ARGS", "")
+                        // What stood in for the screen says to leave the page; nothing else can be decided on it.
+                        if (pic?.covered == true && needsPicture(c) && c != LiveCommand.Key("back")) throw ActionError("STALE_SCREEN", MOVED)
                         val word = one(c, pic, basis)
                         if (word != null) words += word
                         if (word != null || c == LiveCommand.Down || (c is LiveCommand.Move && gesture.downOn != null)) page.completed(Clock.monoMs())

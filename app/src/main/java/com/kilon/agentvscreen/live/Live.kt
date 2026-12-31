@@ -173,6 +173,8 @@ object Live {
     private const val ANSWER_MS = 60_000L
     /** An answer that takes longer than this may not come: the page no longer says that it is on its way. */
     private const val PENDING_MS = 10_000L
+    /** Whoever spoke or wrote and got nothing back for this long waits in vain; the log says where it stands. */
+    private const val MUTE_MS = 15_000L
     /** Someone who goes on after a shorter pause is still saying the same thing: a row of short sounds with nothing between them tells nobody anything. */
     private const val SAME_SOUND_MS = 8_000L
     /** Between two steps the model looks and thinks: it is still at it. */
@@ -538,6 +540,10 @@ object Live {
                     }
                     if (closed) return
                     if (_state.value.acting && busy.get() == 0 && Clock.monoMs() - stepAt > ACTING_MS) acting(false)
+                    if (up && askedAt > 0 && Clock.monoMs() - askedAt > MUTE_MS) {
+                        askedAt = 0L
+                        fact("${provider.id} has not answered for ${MUTE_MS / 1000} s: ${_state.value.phase}${if (held) ", held for a check" else ""}, $busy waiting, last picture ${Clock.monoMs() - screen.bookedAt} ms ago, blank ${screen.blankFacts} ms, rtt ${link?.rttMs}")
+                    }
                     if (_state.value.talk == Talk.PENDING && Clock.monoMs() - spokenAt > PENDING_MS) talk(Talk.NOBODY)
                     if (++round % 4 == 0 && board.marks.value.any { !it.subtitle }) {
                         // A page that changed by itself or through the user's hand leaves its marks pointing at nothing.
@@ -577,6 +583,7 @@ object Live {
             lastAt.set(Clock.monoMs())
             phase(Phase.WORKING)
             spokenAt = lastAt.get()
+            askedAt = spokenAt
             talk(Talk.PENDING)
             link?.say(if (errand == null) text else "$text\n\n$REPORT")
         }
@@ -601,6 +608,8 @@ object Live {
         /** What the line that is being said held before it was gone on with. */
         private var breath: Clip? = null
         @Volatile private var spokenAt = 0L
+        /** Since when the user waits for a sign of the model, of any kind; 0: they do not. */
+        @Volatile private var askedAt = 0L
         /** From the moment of the tap, before there is a connection. */
         private val ear = LiveVoice(object : LiveVoice.Told {
             override fun began() {
@@ -615,6 +624,7 @@ object Live {
                 if (closed) return
                 spokenAt = Clock.monoMs()
                 lastAt.set(spokenAt)
+                if (clip != null) askedAt = spokenAt
                 if (clip != null) synchronized(ages) { saidMs += clip.ms; saidTimes++; follow = if (_state.value.acting) 0L else spokenAt }
                 val all = if (clip != null) breath?.plus(clip) ?: clip else breath
                 _state.update { s ->
@@ -625,6 +635,7 @@ object Live {
             }
             override fun model(speaks: Boolean) {
                 lastAt.set(Clock.monoMs())
+                askedAt = 0L
                 if (speaks) talk(Talk.MODEL) else talk(Talk.NOBODY, only = Talk.MODEL)
             }
             override fun deaf() { if (!closed) line(Line(Who.NOTE, tr(S.live_deaf))) }
@@ -641,6 +652,7 @@ object Live {
         /** The model does something: what the user said has arrived. */
         private fun stirs() {
             lastAt.set(Clock.monoMs())
+            askedAt = 0L
             _state.update { if (closed) it else it.copy(phase = if (it.phase == Phase.READY) Phase.WORKING else it.phase, talk = if (it.talk == Talk.PENDING) Talk.NOBODY else it.talk) }
         }
 
@@ -691,9 +703,9 @@ object Live {
                 held = on
                 if (on) this@Run.drop()
             }
-            override fun said(text: String) { if (!off) { talk(Talk.NOBODY, only = Talk.PENDING); line(Line(Who.MODEL, text)) } }
+            override fun said(text: String) { if (!off) { askedAt = 0L; talk(Talk.NOBODY, only = Talk.PENDING); line(Line(Who.MODEL, text)) } }
             override fun note(text: String) { if (!off) line(Line(Who.NOTE, text)) }
-            override fun understood(id: String, text: String) { if (!off) _state.update { it.copy(lines = understood(it.lines, id, text)) } }
+            override fun understood(id: String, text: String) { if (!off) { askedAt = 0L; _state.update { it.copy(lines = understood(it.lines, id, text)) } } }
             override fun done(text: String) {
                 if (off || answer() != null) return
                 line(Line(Who.MODEL, text))
@@ -844,7 +856,7 @@ object Live {
             feed?.off = true
             BackgroundOperation.endLive(manual, pages.get() > 0)
             fact(synchronized(ages) {
-                "${provider.id} ended: ${fault?.message ?: why}; $seconds s, ${screen.sent} pictures, stamps ${screen.exact} exact/${screen.neighbour} nearby, picture to step ${spread(ages)} ms, step ${spread(takes)} ms, between steps ${spread(gaps)} ms ($flowing came while one was done), ${hands.blind} presses on something that had changed; ${link?.facts}; ${LivePrefs.options(app, provider).values.joinToString("/")}; "
+                "${provider.id} ended: ${fault?.message ?: why}; $seconds s, ${screen.sent} pictures, stamps ${screen.exact} exact/${screen.neighbour} nearby, picture to step ${spread(ages)} ms, step ${spread(takes)} ms, between steps ${spread(gaps)} ms ($flowing came while one was done), ${hands.blind} presses on something that had changed, screen without a picture ${screen.blankFacts} ms; ${link?.facts}; ${LivePrefs.options(app, provider).values.joinToString("/")}; "
             } + if (tally.isEmpty()) "no commands" else tally.entries.take(30).joinToString { "${it.key} x${it.value}" })
             if (voice) fact(synchronized(ages) { "${provider.id} voice: $saidTimes times, ${saidMs / 1000} s; ${meanwhile.get()} steps while the user spoke, from the end of speech to the next step ${spread(follows)} ms (${follows.size}); ${ear.facts}" })
             feed?.answered?.countDown()

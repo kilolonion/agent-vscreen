@@ -468,7 +468,8 @@ object VScreenPerception {
             var slept = 0L
             // A reading held back starts as soon as the picture rests, not at the next heartbeat.
             val nap = if (changedSinceOcr) ReadingPace.CALM_MS else HEARTBEAT_MS
-            while (w.running && !w.forceOcr && !d.colorFastMode && slept < nap && !d.awaitNewFrame(seen, MIN_GAP_MS)) slept += MIN_GAP_MS
+            // A wait for a change would otherwise run out on a page whose last frame was an empty one.
+            while (w.running && !w.forceOcr && !d.colorFastMode && slept < nap && !d.awaitNewFrame(seen, MIN_GAP_MS)) { slept += MIN_GAP_MS; d.revive() }
             seen = d.version
             if (d.colorFastMode) continue
             val fv = d.latestWithVersion()

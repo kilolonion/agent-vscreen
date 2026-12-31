@@ -99,6 +99,19 @@ class LiveRulesTest {
         assertTrue("$sent", sent.isEmpty())
     }
 
+    @Test fun aScreenWithoutAPictureCanOnlyBeLeft() = session { d, screen, hands ->
+        blanked(d, true)
+        screen.shows(1, page(d, 240, at = 10))
+        assertEquals("decided on what was there before", LiveOutcome.STALE, hands.perform(step(1, LiveCommand.Key("back"))))
+        screen.shows(2, page(d, 30, at = 20, covered = true))
+        for (c in listOf(LiveCommand.Type("4711"), LiveCommand.Key("enter"), LiveCommand.Scroll(0, 120), LiveCommand.Fling(0, 120)))
+            assertEquals("$c", LiveOutcome.STALE, hands.perform(step(2, c)))
+        assertTrue("$sent", sent.isEmpty())
+        hands.perform(step(2, LiveCommand.Press("Escape", ""))).let { assertEquals(hands.why, LiveOutcome.DONE, it) }
+        assertEquals(listOf("key 4"), sent)
+    }
+    private fun blanked(d: VScreenDisplay, now: Boolean) = VScreenDisplay::class.java.getDeclaredField("latestAllZero").apply { isAccessible = true }.setBoolean(d, now)
+
     @Test fun whatIsTypedStaysOutOfTheRecords() = session { d, screen, hands ->
         screen.shows(1, page(d, 240, at = 10))
         hands.perform(step(1, LiveCommand.Type("my pin; 4711\n"))).let { assertEquals(hands.why, LiveOutcome.DONE, it) }

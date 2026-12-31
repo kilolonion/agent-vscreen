@@ -29,9 +29,10 @@ class LiveCoverTest {
     private class Sent : LiveScreen.Sink {
         val log = CopyOnWriteArrayList<String>()
         override fun frame(rgba: ByteBuffer, width: Int, height: Int, rowStride: Int, turn: Int, picture: LivePicture, at: Long) { log += "frame" }
-        override fun again() {}
+        @Volatile var stills = 0
+        override fun again() { stills++ }
         override fun forget() { log += "forget" }
-        override fun cover(picture: LivePicture, words: String) { assertTrue(picture.covered); log += if ("taken over" in words) "user" else "app" }
+        override fun cover(picture: LivePicture, words: String) { assertTrue(picture.covered); log += if ("taken over" in words) "user" else if ("no picture" in words) "none" else "app" }
     }
 
     @Before fun setUp() {
@@ -86,6 +87,55 @@ class LiveCoverTest {
             pass(250); d.draw()
             assertEquals("app", sent.log.last())
         }
+    }
+
+    /** A page change can end on an empty frame, and the still page behind it sends no other. The stream used to end there. */
+    @Test fun aScreenThatGivesNoPictureIsToldAndTheStreamGoesOn() = withTestDisplay(Live.SESSION) { d ->
+        drew(d)
+        val sent = Sent()
+        LiveScreen().use { screen ->
+            screen.start(sent); pass(300)
+            assertEquals("frame", sent.log.last())
+            sent.log.clear()
+            blank(d, true); pass(500)
+            assertTrue("a page change passes over it: ${sent.log}", sent.log.isEmpty())
+            blank(d, false); pass(1_500)
+            assertTrue("${sent.log}", sent.log.isEmpty())
+
+            blank(d, true); pass(1_300)
+            assertEquals(listOf("none"), sent.log)
+            val before = sent.stills
+            pass(2_000)
+            assertTrue("the model waits for pictures: ${sent.stills - before}", sent.stills - before >= 4)
+            assertEquals(listOf("none"), sent.log)
+
+            blank(d, false); pass(300)
+            assertEquals(listOf("none", "forget", "frame"), sent.log)
+            assertTrue(screen.blankFacts, screen.blankFacts.startsWith("2/") && screen.blankFacts.substringAfter('/').toLong() >= 3_000)
+        }
+    }
+
+    @Test fun aScreenWithoutAnAppIsToldToo() = withTestDisplay(Live.SESSION) { d ->
+        drew(d)
+        val sent = Sent()
+        LiveScreen().use { screen ->
+            screen.start(sent); pass(300); sent.log.clear()
+            d.cleared(android.os.SystemClock.elapsedRealtime() + 1)
+            pass(1_500)
+            assertEquals(listOf("none"), sent.log)
+        }
+    }
+
+    @Test fun triesForThePictureGrowApart() =
+        assertEquals(listOf(1_000L, 2_000L, 4_000L, 8_000L, 10_000L, 10_000L), (0..5).map(VScreenDisplay::reviveGapMs))
+
+    private fun field(name: String) = VScreenDisplay::class.java.getDeclaredField(name).apply { isAccessible = true }
+    private fun blank(d: VScreenDisplay, now: Boolean) = field("latestAllZero").setBoolean(d, now)
+    private fun drew(d: VScreenDisplay) {
+        val make = field("latestRecord").type.declaredConstructors.first { it.parameterCount == 4 }.apply { isAccessible = true }
+        val b = android.graphics.Bitmap.createBitmap(d.width, d.height, android.graphics.Bitmap.Config.ARGB_8888)
+        for (y in 0 until b.height) for (x in 0 until b.width) b.setPixel(x, y, if (y % 2 == 0) 0xff000000.toInt() else 0xffffffff.toInt())
+        field("latestRecord").set(d, make.newInstance(b, 1L, android.os.SystemClock.elapsedRealtime(), 0))
     }
 
     private companion object { const val BANK = "com.example.bank" }
