@@ -2,6 +2,55 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.1.1 (versionCode 126)
+
+Stable release, summing up 2.1.1-beta1 to beta11 (codes 115–125). It adds Skydive realtime control, in-app updates and six interface languages, and improves device compatibility of the screen service, operation with the phone off and recognition accuracy. The signature is unchanged; it installs over 2.1.0 or any beta.
+
+### New
+
+- **Realtime control (experimental)**: OpenAI Skydive watches the background screen as video and operates it live, by text or voice, and takes corrections while it works. Sessions are kept and can be continued, and agents can hand over tasks with `vscreen live`. Requires a ChatGPT plan that includes Skydive.
+- **In-app updates**: check, download, verify and install new versions, with background and resumable downloads and an option to skip a version.
+- **Six interface languages**: Traditional Chinese, Korean, French, Brazilian Portuguese, Russian and Indonesian.
+- **Storage management**: clear the cache, downloaded models and history by category.
+- **Kernel-mode Tailscale**: System Tailscale recognises the `tailscale0` interface on rooted phones (#156, #159).
+- **Text recognition frequency**: automatic, more often, or battery saving.
+
+### Compatibility
+
+- When Shizuku cannot start the screen service, a shell process starts it instead. This resolves start timeouts on some HyperOS, MediaTek, OPPO and realme phones; on failure, the diagnostics list the result of each stage (#146, #149, #150, #151, #155, #162).
+- Fixes a black or unresponsive background screen with the phone off on some phones, and recognises systems that put it to sleep with the main screen (#158).
+- Recognises when vivo / iQOO keeps apps from opening pages with the phone off, and wakes the phone first if the settings allow it (#160).
+- Muting supports app clones and systems that drop the mute setting (Android 13 or later), and applies from the moment an app starts (#154).
+
+### Reading and operating
+
+- Fixes icon taps landing on another row after scrolling, outdated text in replies, and missed late errors.
+- `until stable` no longer runs out on animated pages, and reading the screen no longer waits for background recognition (#161).
+- Lessons keep buttons without words; icons, lessons and app notes are managed together.
+- Less repeated recognition, and shorter command line and `launch` times.
+
+### Handover and interface
+
+- The floating window, full screen page, home page and Skydive page show the same state, and one tap hands everything back. The old page of an app that moved to the main screen is no longer shown or read.
+- `APP_WITH_USER` is cleared once an app is closed, and `remote_down` is no longer reported while waking (#161).
+- The full screen page has fewer buttons, keeps clear of cutouts and rounded corners, and adapts to landscape.
+
+### Security
+
+- Payment confirmation and app rules cover keys, swipes and drags; a confirm button applies only to the request shown.
+- Onboarding codes go only to the address in the setup message, and tokens only to a service that has proved its identity. The privileged service verifies the app before forwarding requests.
+- Remote requests can no longer pose as local ones; revoking a token takes effect at once.
+- Nothing is recorded or read while the user has the screen; diagnostics are redacted.
+- The built-in tunnel is built with Go 1.27.5, and cloudflared is updated to 2026.12.2.
+
+### Known limits
+
+- Starting the screen service on Android 17 / HyperOS 4 has not been confirmed on a device (#163).
+- Some systems on Android 16 or later put the background screen to sleep with the main one; apps pause once the phone is locked.
+- Skydive uses an unpublished interface, and its availability depends on OpenAI.
+
+Thanks to [czxinchen](https://github.com/czxinchen), [nero5454](https://github.com/nero5454), [peter125816](https://github.com/peter125816), [wuli2291-netizen](https://github.com/wuli2291-netizen), [naiyeyue](https://github.com/naiyeyue), [anning94](https://github.com/anning94), [ethanpaolo](https://github.com/ethanpaolo) and [Mark-WenX](https://github.com/Mark-WenX) for reports and testing, [vifdiwxfs](https://github.com/vifdiwxfs) for kernel-mode Tailscale support, and [itzmarr](https://github.com/itzmarr) for the Indonesian draft.
+
 ## 2.1.1-beta11 (versionCode 125)
 
 Fixes the screen service not starting on some phones. Skydive sees a new page sooner, and its session page and the full screen page are tidied. The signature is unchanged; it installs over 2.1.0 or any earlier beta.

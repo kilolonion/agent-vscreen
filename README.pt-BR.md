@@ -22,7 +22,7 @@
 O Agent-VScreen abre e opera outros apps em uma tela virtual invisível, sem interferir no uso da tela principal. Uma pequena janela flutuante mostra o que a IA está fazendo e permite assumir o controle ou parar o agente a qualquer momento. Funciona com qualquer modelo e aceita comandos pela CLI `vscreen`, via MCP ou diretamente por HTTP.
 
 <!-- version:start -->
-- Versão na `main`: 2.1.1-beta11 (versionCode 125) · [APK estável mais recente](https://github.com/kilolonion/agent-vscreen/releases/latest) · [Todas as versões / betas](https://github.com/kilolonion/agent-vscreen/releases)
+- Versão na `main`: 2.1.1 (versionCode 126) · [APK estável mais recente](https://github.com/kilolonion/agent-vscreen/releases/latest) · [Todas as versões / betas](https://github.com/kilolonion/agent-vscreen/releases)
 <!-- version:end -->
 - Requisitos: Android 11 ou superior (arm64, recomenda-se Android 14 ou superior) · Pacote `com.kilon.agentvscreen` · Privilégios: [Shizuku](https://shizuku.rikka.app/) / forks compatíveis ou Root
 

@@ -583,7 +583,14 @@ object VScreenAwake {
         if (off) InputReach.invalidate() else InputReach.forgetObserved()
     }
 
-    internal fun resetWakeForTest(ctx: Context? = null) = synchronized(this) {
+    internal fun resetWakeForTest(ctx: Context? = null) {
+        // A keeper left by an earlier test syncs the screen lock as it ends, which would let go of this test's lock.
+        appContext = null
+        synchronized(this) { keeper }?.let { it.interrupt(); it.join(2_000) }
+        synchronized(this) { clearForTest(ctx) }
+    }
+
+    private fun clearForTest(ctx: Context?) {
         appContext = ctx?.applicationContext
         if (keepOnLock?.isHeld == true) runCatching { keepOnLock?.release() }
         if (wakeInputLock?.isHeld == true) runCatching { wakeInputLock?.release() }

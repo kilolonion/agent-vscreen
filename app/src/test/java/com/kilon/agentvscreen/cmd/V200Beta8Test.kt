@@ -794,7 +794,9 @@ class V200Beta8Test {
         val notice = AgentNews.notice("tok_news_test", freshStretch = true)
         assertNotNull(notice)
         assertTrue(notice!!.contains(com.kilon.agentvscreen.BuildConfig.VERSION_NAME))
-        assertTrue(notice.contains("seek"))
+        val known = Changes.agentItemsSince(0)
+        assertTrue("every finished version speaks for its betas", known.none { it.first.versionName.startsWith("2.0.0-") })
+        assertTrue(notice.contains(known.last().second.enTitle))
     }
 
     // ── I: Public source bucketing (/32 IPv4, /64 IPv6), per-source lockout isolation, coalesced notifications ──

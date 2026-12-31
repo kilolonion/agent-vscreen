@@ -22,7 +22,7 @@
 Agent-VScreen ouvre et utilise d’autres applications sur un écran virtuel invisible. Vous pouvez ainsi continuer à utiliser votre écran principal sans interruption. Une petite fenêtre flottante vous montre ce que fait l’IA et vous permet de reprendre la main ou de l’arrêter à tout moment. Agent-VScreen fonctionne avec tous les modèles, via l’interface en ligne de commande `vscreen`, MCP ou directement en HTTP.
 
 <!-- version:start -->
-- Version sur `main` : 2.1.1-beta11 (versionCode 125) · [Dernier APK stable](https://github.com/kilolonion/agent-vscreen/releases/latest) · [Toutes les versions / bêtas](https://github.com/kilolonion/agent-vscreen/releases)
+- Version sur `main` : 2.1.1 (versionCode 126) · [Dernier APK stable](https://github.com/kilolonion/agent-vscreen/releases/latest) · [Toutes les versions / bêtas](https://github.com/kilolonion/agent-vscreen/releases)
 <!-- version:end -->
 - Prérequis : Android 11 ou version ultérieure (arm64, version Android 14 ou ultérieure recommandée) · Nom du package : `com.kilon.agentvscreen` · Privilèges : [Shizuku](https://shizuku.rikka.app/) ou un fork compatible, ou Root
 

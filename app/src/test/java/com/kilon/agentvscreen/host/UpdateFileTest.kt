@@ -28,4 +28,13 @@ class UpdateFileTest {
         assertTrue(Updates.since(real, "2.1.1-beta4", "2.1.1-beta5").contains("#157"))
         assertFalse(Updates.since(real, "2.1.0", "2.1.1-beta5").contains("versionCode"))
     }
+
+    @Test fun aFinishedVersionSpeaksForItsBetasInTheAppToo() {
+        val c = com.kilon.agentvscreen.Changes
+        assertEquals("from the last full release", listOf("2.1.1"), c.userReleasesSince(114, 126).map { it.versionName })
+        assertEquals("from one of its betas", listOf("2.1.1"), c.userReleasesSince(120, 126).map { it.versionName })
+        assertEquals("before it was finished", listOf(125, 124), c.userReleasesSince(123, 125).map { it.versionCode })
+        assertEquals(setOf("2.1.1"), c.agentItemsSince(114, 126).map { it.first.versionName }.toSet())
+        assertEquals("the names of betas are still known", "2.1.1-beta11", c.versionNameOf(125))
+    }
 }

@@ -38,6 +38,59 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 126,
+            versionName = "2.1.1",
+            items = listOf(
+                Item(Kind.NEW, Audience.USER, "实时操控（实验性）：Skydive",
+                    "使用 ChatGPT 登录后，OpenAI Skydive 可实时观看并操作副屏，支持文字与语音，执行中可随时纠正。需要支持 Skydive 的 ChatGPT 套餐，可在“设置 › 实验性功能”中关闭。",
+                    "Realtime control (experimental): Skydive",
+                    "Sign in with ChatGPT and OpenAI Skydive watches and operates the background screen live, by text or voice, and takes corrections while it works. Requires a ChatGPT plan that includes Skydive. Can be turned off in Settings > Experimental."),
+                Item(Kind.NEW, Audience.USER, "应用内更新",
+                    "首页提示新版本，可直接下载、校验并安装，支持后台下载与断点续传。",
+                    "In-app updates",
+                    "The home page announces new versions, which can be downloaded, verified and installed in place, with background and resumable downloads."),
+                Item(Kind.NEW, Audience.USER, "新增六种界面语言",
+                    "繁体中文、韩语、法语、葡萄牙语（巴西）、俄语、印尼语。",
+                    "Six more languages",
+                    "Traditional Chinese, Korean, French, Brazilian Portuguese, Russian and Indonesian.",
+                    Route.Language),
+                Item(Kind.NEW, Audience.USER, "储存空间管理",
+                    "按类别查看并清理缓存、下载的模型和各类记录。",
+                    "Storage management",
+                    "View and clear the cache, downloaded models and history by category.",
+                    Route.Storage),
+                Item(Kind.IMPROVED, Audience.USER, "副屏服务兼容更多机型",
+                    "Shizuku 无法启动副屏服务时，自动改用备用方式，解决部分 HyperOS、联发科、OPPO 与 realme 机型上的启动超时。",
+                    "Screen service supports more phones",
+                    "When Shizuku cannot start the screen service, a fallback is used automatically. This resolves start timeouts on some HyperOS, MediaTek, OPPO and realme phones."),
+                Item(Kind.IMPROVED, Audience.BOTH, "熄屏操作更可靠",
+                    "修复部分机型熄屏后副屏黑屏、无法点击的问题；vivo / iQOO 熄屏时拦截应用打开页面的情况可自动处理。",
+                    "More reliable with the phone off",
+                    "Fixes a black or unresponsive background screen on some phones, and handles vivo / iQOO keeping apps from opening pages while the phone is off. status.screen_off tells what this phone allows."),
+                Item(Kind.IMPROVED, Audience.BOTH, "识别与点击更准确",
+                    "修复滚动后图标点错行、沿用旧文字和遗漏延迟报错的问题；动态页面的等待与读屏更快；示教可保存无文字按钮。",
+                    "More accurate reading and tapping",
+                    "Fixes icon taps landing on another row after scrolling, outdated text in replies and missed late errors. Waiting and reading on animated pages is faster. Lessons keep buttons without words as icons (tap icon:<name>)."),
+                Item(Kind.IMPROVED, Audience.BOTH, "交接状态统一",
+                    "悬浮窗、全屏页与首页显示一致的使用状态，一次点击即可交还；已关闭的应用不再视为用户正在使用。全屏页布局同步精简。",
+                    "Consistent handover",
+                    "The floating window, full screen page and home page show the same state, and one tap hands everything back. An app that was closed no longer counts as APP_WITH_USER."),
+                Item(Kind.IMPROVED, Audience.BOTH, "副屏静音覆盖更多场景",
+                    "支持应用分身，兼容不保存静音设置的系统（Android 13 及以上），并在应用启动时即生效。",
+                    "Muting covers more cases",
+                    "Works for app clones and on systems that drop the mute setting (Android 13 or later), and applies from the moment an app starts.",
+                    Route.Sound),
+                Item(Kind.IMPROVED, Audience.BOTH, "安全与隐私加固",
+                    "付款确认与应用规则覆盖按键和滑动；撤销令牌立即生效；接管期间不录像、不读屏；诊断信息自动脱敏。",
+                    "Security and privacy",
+                    "Payment confirmation and app rules also cover keys and swipes. Revoking a token takes effect at once. Nothing is recorded or read while the user has the screen. Diagnostics are redacted."),
+                Item(Kind.IMPROVED, Audience.AGENT, "发送令牌前先验证端口",
+                    "接入消息写明服务实际监听的地址；端口变动后，须先由对方证明持有令牌，再发送令牌。",
+                    "Verify a port before sending your token",
+                    "The setup message names the address the service is really on. If your note says to try later ports until one answers as agent-vscreen, drop that: send your token only to a port that proves it holds it (GET /v2/ping?me=<id>&n=<random> returns \"you\"), or ask the user for the setup message again. The vscreen command already does this."),
+            ),
+        ),
+        Release(
             versionCode = 125,
             versionName = "2.1.1-beta11",
             items = listOf(
@@ -1019,11 +1072,21 @@ object Changes {
         ),
     )
 
+    /**
+     * Releases up to [currentCode]. The betas of a finished version are left out, its own entry sums them up
+     * (the same rule as [com.kilon.agentvscreen.host.Updates.since]).
+     */
+    private fun upTo(currentCode: Int): List<Release> {
+        val known = releases.filter { it.versionCode <= currentCode }
+        val finished = known.map { it.versionName }.filter { '-' !in it }.toSet()
+        return known.filter { '-' !in it.versionName || it.versionName.substringBefore('-') !in finished }
+    }
+
     /** Releases newer than [lastSeenCode] (up to [currentCode]) filtered to user-visible items. */
     fun userReleasesSince(lastSeenCode: Int, currentCode: Int = BuildConfig.VERSION_CODE): List<Release> {
         if (lastSeenCode <= 0 || currentCode <= lastSeenCode) return emptyList()
-        return releases
-            .filter { it.versionCode in (lastSeenCode + 1)..currentCode }
+        return upTo(currentCode)
+            .filter { it.versionCode > lastSeenCode }
             .mapNotNull { rel ->
                 val kept = rel.items.filter { it.audience == Audience.USER || it.audience == Audience.BOTH }
                 if (kept.isEmpty()) null else rel.copy(items = kept)
@@ -1033,8 +1096,7 @@ object Changes {
 
     /** Latest user-visible release (used for Settings › About › What's new replay). */
     fun allUserReleases(currentCode: Int = BuildConfig.VERSION_CODE): List<Release> =
-        releases
-            .filter { it.versionCode <= currentCode }
+        upTo(currentCode)
             .mapNotNull { rel ->
                 val kept = rel.items.filter { it.audience == Audience.USER || it.audience == Audience.BOTH }
                 if (kept.isEmpty()) null else rel.copy(items = kept)
@@ -1044,8 +1106,8 @@ object Changes {
     /** Agent-facing changelog items added after [sinceCode] up to [currentCode]. */
     fun agentItemsSince(sinceCode: Int, currentCode: Int = BuildConfig.VERSION_CODE): List<Pair<Release, Item>> {
         if (currentCode <= sinceCode) return emptyList()
-        return releases
-            .filter { it.versionCode in (sinceCode + 1)..currentCode }
+        return upTo(currentCode)
+            .filter { it.versionCode > sinceCode }
             .sortedBy { it.versionCode }
             .flatMap { rel ->
                 rel.items
