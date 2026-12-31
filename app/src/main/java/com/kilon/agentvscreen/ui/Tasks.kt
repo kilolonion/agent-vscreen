@@ -72,8 +72,8 @@ fun appOf(pkg: String?): Pair<String?, ImageBitmap?> {
     return remember(pkg) {
         if (pkg == null) null to null else runCatching {
             val pm = ctx.packageManager
-            val ai = pm.getApplicationInfo(pkg, 0)
-            pm.getApplicationLabel(ai).toString() to iconBitmap(pm.getApplicationIcon(ai)).asImageBitmap()
+            val ai = pm.getApplicationInfo(com.kilon.agentvscreen.core.AppId.pkg(pkg), 0)
+            com.kilon.agentvscreen.core.AppId.named(pm.getApplicationLabel(ai).toString(), pkg) to iconBitmap(pm.getApplicationIcon(ai)).asImageBitmap()
         }.getOrDefault(null to null)
     }
 }

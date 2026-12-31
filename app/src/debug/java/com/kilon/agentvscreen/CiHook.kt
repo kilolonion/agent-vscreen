@@ -82,10 +82,10 @@ class CiHook : BroadcastReceiver() {
                             val txt = VScreenRemoteDisplay.injectText(0, "a")
                             val combo = VScreenRemoteDisplay.injectCombo(0, 29, listOf(113))
                             val ptr = VScreenRemoteDisplay.pointer(0, 0, 0, 540f, 1200f)
-                            res.put("inject_drag", drag.getOrNull() ?: "err:${drag.exceptionOrNull()?.message}")
-                                .put("inject_key", key.getOrNull() ?: "err:${key.exceptionOrNull()?.message}")
-                                .put("inject_text", txt.getOrNull() ?: "err:${txt.exceptionOrNull()?.message}")
-                                .put("inject_combo", combo.getOrNull() ?: "err:${combo.exceptionOrNull()?.message}")
+                            res.put("inject_drag", drag.error?.let { "err:${it.message}" } ?: (drag.delivery != com.kilon.agentvscreen.core.Delivery.NOT_SENT))
+                                .put("inject_key", key.error?.let { "err:${it.message}" } ?: (key.delivery != com.kilon.agentvscreen.core.Delivery.NOT_SENT))
+                                .put("inject_text", txt.error?.let { "err:${it.message}" } ?: (txt.delivery != com.kilon.agentvscreen.core.Delivery.NOT_SENT))
+                                .put("inject_combo", combo.error?.let { "err:${it.message}" } ?: (combo.delivery != com.kilon.agentvscreen.core.Delivery.NOT_SENT))
                                 .put("pointer", ptr.getOrNull()?.first ?: "err:${ptr.exceptionOrNull()?.message}")
                         }
                         what.startsWith("service_tasks:") -> {

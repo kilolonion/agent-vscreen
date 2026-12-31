@@ -195,7 +195,7 @@ private fun VScreenOffloadHandler.wmFit(sid: String, pkg: String): String? {
 // ── handoff ──────────────────────────────────────────────────────────
 
 internal fun VScreenOffloadHandler.isOwnPackage(pkg: String?): Boolean =
-    !pkg.isNullOrBlank() && pkg == context.packageName
+    !pkg.isNullOrBlank() && com.kilon.agentvscreen.core.AppId.pkg(pkg) == context.packageName
 
 /**
  * 2.0.0-beta6 (6.1 L3 / 6.10 #3): single App-side gate refusing to put our own package onto a background screen
@@ -282,18 +282,22 @@ internal fun VScreenOffloadHandler.tasksCmd(sid: String?): NativeOffloadResult {
     return NativeOffloadResult(0, head + (if (list.isEmpty()) "" else "\n" + rows) + "\n", "OK", data)
 }
 
+/** The app [q] names, or [q] as it is: it may be a package that is only on the screen. A copy (`@user`) has to be there. */
+private fun named(q: String): String = VScreenKnowledge.resolveApp(q)
+    ?: if ('@' in q) throw ActionError("APP_NOT_FOUND", tr(S.vscreen_act_not_found_apps_lists_installed, q)) else q
+
 /** `handoff in [包名]` (take the user's app, return the four blocks) | `handoff out [包名] [--note 说明]` (give it back). */
 internal fun VScreenOffloadHandler.handoffCmd(sid: String?, args: OffloadArgs): NativeOffloadResult {
     val s = sid ?: throw ActionError("NO_SESSION", tr(S.vscreen_act_no_session_header_x_vscreen))
     return when (val op = args.positional.getOrNull(0)) {
         // 1.4.0-beta8 (test: `handoff out 时钟` said no task, the package name worked; launch takes names): an app is
         // named the same way in every command, by its name or its package.
-        "in" -> handoffIn(s, args.positional.getOrNull(1)?.let { VScreenKnowledge.resolveApp(it) ?: it })
-        "out" -> handoffOut(s, args.positional.getOrNull(1)?.let { VScreenKnowledge.resolveApp(it) ?: it }, args.get("note"))
+        "in" -> handoffIn(s, args.positional.getOrNull(1)?.let(::named))
+        "out" -> handoffOut(s, args.positional.getOrNull(1)?.let(::named), args.get("note"))
         // park / unpark work on the app parked on the parking display: the guard is checked on that package alone and
         // the main screen is neither moved nor read.
-        "park" -> handoffPark(s, args.positional.getOrNull(1)?.let { VScreenKnowledge.resolveApp(it) ?: it }, park = true)
-        "unpark" -> handoffPark(s, args.positional.getOrNull(1)?.let { VScreenKnowledge.resolveApp(it) ?: it }, park = false)
+        "park" -> handoffPark(s, args.positional.getOrNull(1)?.let(::named), park = true)
+        "unpark" -> handoffPark(s, args.positional.getOrNull(1)?.let(::named), park = false)
         else -> {
             val skip = handoffSkip()
             val main = VScreenHandoff.tasksOn(0)
@@ -357,7 +361,7 @@ private fun VScreenOffloadHandler.handoffOut(sid: String, pkgArg: String?, msg: 
         if (m.ok) com.kilon.agentvscreen.core.VScreenOwnership.handedOut(context, sid, pkg, task,
             synchronized(VScreenOffloadHandler.lastActivity) { VScreenOffloadHandler.lastActivity[d0.displayId] })
         if (!m.ok) throw ActionError("HANDOFF_DENIED", tr(S.vscreen_open_commands_the_system_did_not_move_2, pkg, m.detail))
-        val label = runCatching { context.packageManager.getApplicationInfo(pkg, 0).loadLabel(context.packageManager).toString() }.getOrDefault(pkg)
+        val label = com.kilon.agentvscreen.core.VScreenOwnership.label(context, pkg)
         val who = com.kilon.agentvscreen.api.Agents.nameOfSession(sid)
         val notified = VScreenHandoff.alert(context, com.kilon.agentvscreen.core.VScreenOwnership.nudgeId(pkg), tr(S.vscreen_open_commands_is_yours_now, label),
             (msg ?: tr(S.vscreen_open_commands_left_on_the_current_page, who, label)) +
@@ -387,8 +391,8 @@ internal fun VScreenOffloadHandler.stopCmd(sid: String?, args: OffloadArgs): Nat
     val force = args.hasFlag("force")
     val main0 = mainWatch(s)
     // 1.4.0-beta13 (test: `stop 计算器` -> CLOSE_FAILED): an app name is resolved like launch does, not taken for a package.
-    val pkgArg = args.positional.getOrNull(0)?.let { VScreenKnowledge.resolveApp(it) ?: it }
-    if (pkgArg != null && !com.kilon.agentvscreen.core.PackageNames.isValid(pkgArg)) {
+    val pkgArg = args.positional.getOrNull(0)?.let(::named)
+    if (pkgArg != null && !com.kilon.agentvscreen.core.AppId.isValid(pkgArg)) {
         throw ActionError("INVALID_ARGS", tr(S.vscreen_open_commands_invalid_package_name, pkgArg))
     }
     if (pkgArg != null && force && VScreenShell.isProtected(pkgArg)) throw ActionError("PROTECTED_APP", tr(S.vscreen_open_commands_is_agent_vscreen_itself_the, pkgArg))

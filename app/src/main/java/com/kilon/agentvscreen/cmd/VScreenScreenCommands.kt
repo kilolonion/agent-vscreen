@@ -98,10 +98,11 @@ internal fun VScreenOffloadHandler.status(sid: String?, args: OffloadArgs): Nati
             .put("http_error", com.kilon.agentvscreen.host.HostService.server?.lastError ?: JSONObject.NULL)
             .put("port", com.kilon.agentvscreen.host.HostService.server?.boundPort ?: 0)
             .put("port_note", com.kilon.agentvscreen.host.HostService.server?.portNote ?: JSONObject.NULL))
-        .put("accessibility_auto", com.kilon.agentvscreen.host.A11yHeal.let { h -> when {
+        .put("accessibility_auto", com.kilon.agentvscreen.host.A11y.let { h -> when {
             h.userOff(context) -> tr(S.vscreen_screen_commands_turned_off_by_the_user)
             h.blocked(context) -> tr(S.vscreen_screen_commands_the_system_blocks_the_write)
-            h.wanted(context) -> tr(S.vscreen_screen_commands_turned_on_again_automatically_when)
+            h.mode(context) == com.kilon.agentvscreen.host.A11y.Mode.IN_USE -> tr(S.vscreen_screen_commands_a11y_in_use)
+            h.mode(context) == com.kilon.agentvscreen.host.A11y.Mode.ALWAYS -> tr(S.vscreen_screen_commands_turned_on_again_automatically_when)
             else -> tr(S.vscreen_screen_commands_never_turned_on_set_up)
         } })
         .put("user_stopped", BackgroundOperation.state.value.userStopped)
@@ -307,7 +308,7 @@ internal fun VScreenOffloadHandler.fixOne(sid: String?, code: String, args: Offl
         }
         "no_accessibility" -> {
             if (a11yLive()) return true to tr(S.vscreen_screen_commands_the_accessibility_service_is_connected)
-            com.kilon.agentvscreen.host.Heal.accessibility(context)
+            com.kilon.agentvscreen.host.A11y.repair(context, byUser = false)
         }
         "accessibility_cannot_see_display", "a11y_not_ready" -> {
             val d = BackgroundOperation.previewDisplayFor(sid ?: "") ?: return false to tr(S.vscreen_screen_commands_there_is_no_screen_right_2)
@@ -317,7 +318,7 @@ internal fun VScreenOffloadHandler.fixOne(sid: String?, code: String, args: Offl
                 Thread.sleep(300)
             }
             if (code == "accessibility_cannot_see_display" && s.privilege.name == "READY") {
-                com.kilon.agentvscreen.host.Heal.accessibility(context, restart = true)
+                com.kilon.agentvscreen.host.A11y.repair(context, restart = true, byUser = false)
                 if (VScreenAccessibilityService.getInstance() != null) {
                     val t1 = SystemClock.elapsedRealtime()
                     while (SystemClock.elapsedRealtime() - t1 < 3_000) {

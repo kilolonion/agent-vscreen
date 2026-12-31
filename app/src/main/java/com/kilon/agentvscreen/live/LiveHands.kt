@@ -13,17 +13,22 @@ import com.kilon.agentvscreen.cmd.doLaunch
 import com.kilon.agentvscreen.cmd.labelAt
 import com.kilon.agentvscreen.cmd.mergeElements
 import com.kilon.agentvscreen.cmd.openNow
+import com.kilon.agentvscreen.cmd.pagesNeedLight
 import com.kilon.agentvscreen.cmd.payGuard
 import com.kilon.agentvscreen.cmd.payGuardKey
 import com.kilon.agentvscreen.cmd.payGuardPath
 import com.kilon.agentvscreen.cmd.pressedAlong
 import com.kilon.agentvscreen.cmd.wordHits
+import com.kilon.agentvscreen.core.A11yTree
 import com.kilon.agentvscreen.core.AppCatalog
 import com.kilon.agentvscreen.core.BackgroundOperation
 import com.kilon.agentvscreen.core.BackgroundOperation.ActionError
 import com.kilon.agentvscreen.core.Clock
 import com.kilon.agentvscreen.core.Control
+import com.kilon.agentvscreen.core.Delivery
 import com.kilon.agentvscreen.core.Guard
+import com.kilon.agentvscreen.core.InputReach
+import com.kilon.agentvscreen.core.InputRoute
 import com.kilon.agentvscreen.core.TaskLog
 import com.kilon.agentvscreen.core.VScreenDisplay
 import com.kilon.agentvscreen.core.VScreenKnowledge
@@ -164,6 +169,7 @@ internal class LiveHands(
     private fun refused(code: String, text: String?): LiveOutcome {
         why = if (code == "STALE_SCREEN" && text == MOVED) MOVED else code
         lift()
+        if (code == "INPUT_UNKNOWN") { screen.stepped(); return LiveOutcome.DONE }
         if (code in MOVED_ON) return LiveOutcome.STALE
         if (code == "THERMAL_STOP" || code == "USER_STOPPED") return LiveOutcome.FAILED
         text?.takeIf { it.isNotBlank() }?.let(note)
@@ -212,7 +218,7 @@ internal class LiveHands(
             LiveCommand.Tap -> tap(basis)
             LiveCommand.LongPress -> act("press") { d ->
                 aimed(d); guard(d, Guard.Act.INPUT); pay(d); checkTarget(basis); board.clearPlaced()
-                sent(VScreenShell.longPress(d.displayId, x, y, 600)); shown(d, tapped = true); "press $x,$y"
+                ready(d); sent(VScreenShell.longPress(d.displayId, x, y, 600)); shown(d, tapped = true); "press $x,$y"
             }
             is LiveCommand.TapText -> {
                 val d = BackgroundOperation.currentDisplay() ?: throw ActionError("NO_SCREEN", "")
@@ -220,9 +226,10 @@ internal class LiveHands(
                 gesture.place(hit.box.centerX(), hit.box.centerY(), p)
                 tap(null)
             }
-            is LiveCommand.Pinch -> act("pinch") { d -> guard(d, Guard.Act.INPUT); pinch(d, c.scale); "pinch ${c.scale}" }
+            is LiveCommand.Pinch -> act("pinch") { d -> guard(d, Guard.Act.INPUT); ready(d); pinch(d, c.scale); "pinch ${c.scale}" }
             LiveCommand.Down -> act("drag") { d ->
                 aimed(d); guard(d, Guard.Act.INPUT); pay(d, stays = true); checkTarget(basis); board.clearPlaced()
+                ready(d)
                 gesture.downOn = d.displayId // first: whatever cuts this short, [lift] takes the finger away
                 sent(VScreenShell.finger(d.displayId, "down", 0, x, y).first)
                 downAt = Clock.monoMs(); shown(d); null
@@ -236,7 +243,10 @@ internal class LiveHands(
             is LiveCommand.Type -> act("type") { d ->
                 guard(d, Guard.Act.INPUT)
                 val text = c.text.trimEnd('\n')
-                if (text.isNotEmpty()) VScreenTyping.typeNow(d.displayId, text)
+                if (text.isNotEmpty()) {
+                    if (!VScreenTyping.hasWritableNode(d.displayId)) ready(d)
+                    VScreenTyping.typeNow(d.displayId, text)
+                }
                 if (text.length < c.text.length) press(d, "enter")
                 // What was typed is the user's business: the record says how much.
                 "type " + "•".repeat(text.length)
@@ -250,10 +260,23 @@ internal class LiveHands(
 
     private fun press(d: VScreenDisplay, key: String) {
         with(handler) { payGuardKey(Live.SESSION, d, key) }
+        val slow = InputReach.keysSlow(d.displayId) || InputReach.probe(d.displayId) != InputReach.Reach.OK
+        val box = if (key == "enter" && slow) VScreenTyping.enterNode(d.displayId) else null
+        if (InputRoute.of(d.displayId, InputRoute.Kind.KEY, box != null) == InputRoute.Route.A11Y && VScreenTyping.enter(box!!) != Delivery.NOT_SENT) return
+        ready(d, page = key == "enter")
+        VScreenTyping.ensureInputFocus(d.displayId)
         sent(VScreenShell.key(d.displayId, key))
     }
 
-    private fun sent(o: VScreenShell.Outcome) { if (!o.ok) throw ActionError(o.code, o.message) }
+    /** Input gets through to [d], or the phone is lit for it, or the user is told why not ([InputRoute], as for `act`). */
+    private fun ready(d: VScreenDisplay, page: Boolean = false) {
+        // Some makers keep apps from opening pages while the phone is dark: a tap or Enter would do nothing.
+        if (page && with(handler) { pagesNeedLight(d) } != null) com.kilon.agentvscreen.core.VScreenAwake.lightForPages(d.displayId)
+        InputRoute.open(d.displayId, InputRoute.of(d.displayId, InputRoute.Kind.POINT_OR_GESTURE))
+    }
+
+    /** Whether it did anything is for the model to see. Only what certainly went nowhere is a failure. */
+    private fun sent(o: VScreenShell.Outcome) { if (o.delivery == Delivery.UNKNOWN) why = o.code else if (!o.ok) throw ActionError(o.code, o.message) }
 
     /** The pointer has to be somewhere before it can press. */
     private fun aimed(d: VScreenDisplay) {
@@ -318,11 +341,19 @@ internal class LiveHands(
         val before = screen.latest
         board.clearPlaced()
         shown(d, tapped = true)
-        sent(VScreenShell.tap(d.displayId, x, y, TAP_MS))
+        if (!byNode(d)) { ready(d, page = true); sent(VScreenShell.tap(d.displayId, x, y, TAP_MS)) }
         tapAt = if (again) -1L else Clock.monoMs()
         tapX = x; tapY = y
         tapOn = before
         "tap $x,$y"
+    }
+
+    /** Where touches do not get through, the control at the pointer is asked to click itself. */
+    private fun byNode(d: VScreenDisplay): Boolean {
+        if (InputReach.probe(d.displayId) == InputReach.Reach.OK) return false
+        val snap = A11yTree.snapshot(d.displayId)
+        val node = snap.clickableAt(x, y, d::toFrame)
+        return InputRoute.of(d.displayId, InputRoute.Kind.ELEMENT_TAP, node != null) == InputRoute.Route.A11Y && snap.performClick(node!!) != Delivery.NOT_SENT
     }
 
     private fun scroll(byX: Int, byY: Int, p: LivePicture, glide: Boolean): String? {
@@ -336,6 +367,7 @@ internal class LiveHands(
             with(handler) { payGuardPath(Live.SESSION, d, listOf(x1 to y1, x2 to y2)) }
             board.clearPlaced()
             val way = abs(x2 - x1) + abs(y2 - y1)
+            ready(d)
             // Held still for a moment before it lifts, or the page would glide past what was asked for.
             sent(if (glide) VScreenShell.swipe(d.displayId, x1, y1, x2, y2, 90) else VScreenShell.drag(d.displayId, x1, y1, x2, y2, 90 + way / 24, 48))
             "swipe $x1,$y1 $x2,$y2"

@@ -174,7 +174,7 @@ object VScreenAwake {
      * The keyguard's 10 s timeout override only applies while the phone is locked (or its screen is off), so the
      * per-display heartbeat runs only then; with the phone unlocked the group follows the user's own timeout.
      */
-    private fun phoneLocked(): Boolean = screenOff || (keyguardLockedFn?.invoke() ?: runCatching {
+    internal fun phoneLocked(): Boolean = screenOff || (keyguardLockedFn?.invoke() ?: runCatching {
         appContext?.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
     }.getOrDefault(false))
 
@@ -620,8 +620,8 @@ object VScreenAwake {
     fun json(d: VScreenDisplay?): JSONObject {
         val mode = VScreenStore.phoneScreenMode.value
         val probed = when {
-            !screenOff -> InputReach.ProbeResult(InputReach.Reach.OK, "n/a")
             d != null -> InputReach.probeResult(d.displayId)
+            !screenOff -> InputReach.ProbeResult(InputReach.Reach.OK, "n/a")
             else -> InputReach.ProbeResult(InputReach.Reach.UNKNOWN, "n/a")
         }
         val inputReach = probed.reach.key

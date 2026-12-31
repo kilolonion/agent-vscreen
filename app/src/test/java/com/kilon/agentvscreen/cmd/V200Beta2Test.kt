@@ -435,7 +435,7 @@ class V200Beta2Test {
 
     @Test
     fun serviceGateBinderTransactionLifecycleAndProtocolVersion() {
-        assertEquals(34, VScreenDisplayService.PROTOCOL)
+        assertEquals(35, VScreenDisplayService.PROTOCOL)
         assertEquals(VScreenDisplayService.EGRESS, VScreenDisplayService.LAST_CALL)
         val svc = VScreenDisplayService().apply { ownAppUidFn = { android.os.Binder.getCallingUid() } }
         val wantPort = freePort()
@@ -463,12 +463,12 @@ class V200Beta2Test {
             }) { bound = it.readInt() }
             assertEquals(wantPort, bound)
 
-            transactGate({ it.writeInt(1) }) {}
+            transactGate({ it.writeInt(1) }) { assertEquals("the heartbeat says whom it serves", listOf(wantPort, 18775), listOf(it.readInt(), it.readInt())) }
 
             var statusStr = ""
             transactGate({ it.writeInt(3) }) { statusStr = it.readString().orEmpty() }
             val st = JSONObject(statusStr)
-            assertEquals(wantPort, st.getInt("port"))
+            assertEquals(wantPort, st.getInt("port")); assertEquals(18775, st.getInt("internal_port")); assertFalse(st.getBoolean("beat_stale"))
             assertTrue(st.has("stale_count") && st.has("wake_ok") && st.has("wake_fail") && st.has("not_ready") && st.has("last_wake_ms") && st.has("last_wake_cmds"))
 
             // 2.0.4: on-demand sleep gives back the screens but keeps the Gate on its port.

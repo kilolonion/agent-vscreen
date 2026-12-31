@@ -22,7 +22,8 @@ import com.kilon.agentvscreen.host.ShizukuManager
 internal object VScreenShell {
     private const val TAG = "VScreenShell"
 
-    data class Outcome(val ok: Boolean, val code: String, val message: String)
+    /** [delivery]: for an input, what is known of it; only [Delivery.NOT_SENT] may be sent again or another way. */
+    data class Outcome(val ok: Boolean, val code: String, val message: String, val delivery: Delivery = if (ok) Delivery.SENT else Delivery.NOT_SENT)
 
     private fun ok(msg: String) = Outcome(true, "OK", msg)
     private fun fail(code: String, msg: String) = Outcome(false, code, msg)
@@ -56,13 +57,14 @@ internal object VScreenShell {
         Control.admitInput()
         val clean = pkg.trim()
         if (clean.isEmpty()) return fail("INVALID_ARGS", tr(S.vscreen_display_service_missing_package_name))
-        if (!PackageNames.isValid(clean)) return fail("INVALID_ARGS", tr(S.vscreen_open_commands_invalid_package_name, clean))
+        if (!AppId.isValid(clean)) return fail("INVALID_ARGS", tr(S.vscreen_open_commands_invalid_package_name, clean))
+        if (!AppId.known(clean)) return fail("APP_NOT_FOUND", tr(S.vscreen_shell_no_launch_entry_for_not, clean))
         // v22 传送门: with an explicit intent (deep link / shortcut / learned page) the app is
         // always opened in a fresh task on the background screen (never "keep").
         val mode = if (intent != null && mode0 == LaunchMode.KEEP) LaunchMode.ROOT else mode0
-        val explicit = activity?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.contains('/')) it else "$clean/$it" }
+        val explicit = activity?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.contains('/')) it else "${AppId.pkg(clean)}/$it" }
         if (mode == LaunchMode.KEEP) {
-            val target = explicit?.substringBefore('/') ?: clean
+            val target = explicit?.let { copyOf(it.substringBefore('/'), clean) } ?: clean
             val tasks = VScreenHandoff.tasksOrNull(displayId) ?: return fail("LAUNCH_FAILED",
                 tr(S.vscreen_shell_cannot_read_the_screen_s, target))
             tasks.firstOrNull { it.pkg == target }?.let { task ->
@@ -73,12 +75,13 @@ internal object VScreenShell {
         }
         val component: String = explicit ?: (if (intent != null) "" else resolveLauncher(clean))
             ?: return fail("APP_NOT_FOUND", tr(S.vscreen_shell_no_launch_entry_for_not, clean))
-        val targetPkg = if (component.isEmpty()) clean else component.substringBefore('/')
+        val targetPkg = if (component.isEmpty()) clean else copyOf(component.substringBefore('/'), clean)
+        val user = AppId.userArgs(targetPkg)
         val what = if (intent != null) intent.joinToString(" ") else component
         if (displayId > 0) VScreenMute.opening(targetPkg, runCatching { topPackage(0) }.getOrNull())
         var prefix = ""
         if (mode == LaunchMode.RESTART) {
-            val r = run(arrayOf("am", "force-stop", targetPkg), 8_000L)
+            val r = forceStop(targetPkg)
             prefix = if (r.exitCode == 0) tr(S.vscreen_shell_stopped_and_cold_started_it, targetPkg) else tr(S.vscreen_shell_stopping_failed_starting_anyway, targetPkg, r.combined.take(80))
             Thread.sleep(300)
         } else if (mode == LaunchMode.ROOT) {
@@ -102,12 +105,12 @@ internal object VScreenShell {
         val userHasIt = runCatching { topPackage(0) == targetPkg }.getOrDefault(false)
         val separate = if (userHasIt) tr(S.vscreen_shell_the_open_in_front_on, targetPkg) else ""
         val argv = arrayOf(
-            "am", "start", "-W", "--display", displayId.toString(),
+            "am", "start", "-W", *user, "--display", displayId.toString(),
             "--windowingMode", "1", "-f", "0x18000000",
         ) + target.toTypedArray()
         var r = run(argv, 15_000L)
         if (r.combined.contains("Unknown option") || r.combined.contains("windowingMode")) {
-            r = run(arrayOf("am", "start", "-W", "--display", displayId.toString(), "-f", "0x18000000") + target.toTypedArray(), 15_000L)
+            r = run(arrayOf("am", "start", "-W", *user, "--display", displayId.toString(), "-f", "0x18000000") + target.toTypedArray(), 15_000L)
         }
         val out = r.combined.trim()
         if (r.exitCode != 0 || out.contains("Error") || out.contains("Status: error")) {
@@ -141,6 +144,12 @@ internal object VScreenShell {
         }
     }
 
+    /** [pkg] as the same user's copy as [id]. */
+    private fun copyOf(pkg: String, id: String): String = AppId.user(id)?.let { "$pkg@$it" } ?: pkg
+
+    /** Without a user, `am force-stop` means all of them: the user's other copy would end too. */
+    private fun forceStop(id: String) = run(arrayOf("am", "force-stop", "--user", (AppId.user(id) ?: AppId.ownUser).toString(), AppId.pkg(id)), 8_000L)
+
     /** By when an app that was started is in front. */
     private const val LANDED_MS = 1_800L
     private const val GLANCE_MS = 40L
@@ -163,14 +172,15 @@ internal object VScreenShell {
      */
     fun open(displayId: Int, pkg: String, activity: String? = null): Outcome {
         Control.admitInput()
-        if (!PackageNames.isValid(pkg)) return fail("INVALID_ARGS", tr(S.vscreen_open_commands_invalid_package_name, pkg))
+        if (!AppId.isValid(pkg)) return fail("INVALID_ARGS", tr(S.vscreen_open_commands_invalid_package_name, pkg))
+        if (!AppId.known(pkg)) return fail("APP_NOT_FOUND", tr(S.vscreen_shell_no_launch_entry_for_not, pkg))
         val tasks = taskSource(displayId) ?: return fail("NOT_CONNECTED", tr(S.vscreen_tasks_unreadable))
-        val full = activity?.let { android.content.ComponentName(pkg, it).flattenToShortString() }
-        tasks.firstOrNull { it.pkg == pkg && (full == null || full == it.rootTop || full == it.component) }?.let { t ->
+        val full = activity?.let { android.content.ComponentName(AppId.pkg(pkg), it).flattenToShortString() }
+        tasks.firstOrNull { it.pkg == pkg && (full == null || listOfNotNull(it.rootTop, it.component).any { c -> AppId.component(c) == full }) }?.let { t ->
             if (front(tasks) === t || taskFocus(t.taskId, displayId).getOrNull() == true) return ok(pkg)
         }
         val component = full ?: resolveLauncher(pkg) ?: return fail("APP_NOT_FOUND", tr(S.vscreen_shell_no_launch_entry_for_not, pkg))
-        val r = run(arrayOf("am", "start", "--display", displayId.toString(), "--windowingMode", "1", "-f", "0x18000000", "-n", component), 15_000L)
+        val r = run(arrayOf("am", "start", *AppId.userArgs(pkg), "--display", displayId.toString(), "--windowingMode", "1", "-f", "0x18000000", "-n", component), 15_000L)
         val out = r.combined.trim()
         return if (r.exitCode == 0 && !out.contains("Error")) ok(pkg)
             else fail("LAUNCH_FAILED", tr(S.vscreen_shell_starting_on_screen_failed, displayId, component) + out.ifBlank { "exit=${r.exitCode}" })
@@ -189,7 +199,8 @@ internal object VScreenShell {
         }.getOrNull()
     }
 
-    internal fun resolveLauncher(pkg: String): String? {
+    internal fun resolveLauncher(id: String): String? {
+        val pkg = AppId.pkg(id) // every copy has the same entry
         ownEntry(pkg)?.let { return it }
         val r = run(arrayOf("cmd", "package", "resolve-activity", "--brief",
             "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", pkg), 8_000L)
@@ -246,7 +257,7 @@ internal object VScreenShell {
         var onDisp = false
         for (l in run(arrayOf("dumpsys", "window", "windows"), 8_000L).combined.lines()) {
             val t = l.trim()
-            if (t.startsWith("Window #")) { inWin = t.contains(" $pkg/"); onDisp = false; continue }
+            if (t.startsWith("Window #")) { inWin = t.contains((AppId.user(pkg)?.let { " u$it" } ?: "") + " ${AppId.pkg(pkg)}/"); onDisp = false; continue }
             if (!inWin) continue
             if (t.startsWith("mDisplayId=")) onDisp = t.startsWith("mDisplayId=$displayId ")
             if (onDisp) Regex("mGlobalScale=([0-9.]+)").find(t)?.let { return it.groupValues[1].toDoubleOrNull() }
@@ -267,7 +278,8 @@ internal object VScreenShell {
      * Ask the system not to render [pkg] at a reduced resolution (vendor/game downscaling). Takes
      * effect at the app's next start. Best effort; returns what each step said.
      */
-    fun disableDownscale(pkg: String): String {
+    fun disableDownscale(id: String): String {
+        val pkg = AppId.pkg(id)
         if (!PackageNames.isValid(pkg)) return tr(S.vscreen_open_commands_invalid_package_name, pkg)
         fun step(label: String, argv: Array<String>): String {
             val r = run(argv, 8_000L)
@@ -281,7 +293,8 @@ internal object VScreenShell {
     }
 
     /** Undo [disableDownscale]. */
-    fun resetDownscale(pkg: String) {
+    fun resetDownscale(id: String) {
+        val pkg = AppId.pkg(id)
         if (!PackageNames.isValid(pkg)) return
         com.kilon.agentvscreen.host.quiet("VScreenShell:189") { run(arrayOf("am", "compat", "reset", "DOWNSCALED", pkg), 8_000L) }
         com.kilon.agentvscreen.host.quiet("VScreenShell:190") { run(arrayOf("cmd", "game", "reset", pkg), 8_000L) }
@@ -296,7 +309,8 @@ internal object VScreenShell {
         (p.x > p.y) != (disp.rotation % 2 == 1)
     }.getOrDefault(false)
 
-    fun appOrientation(context: Context, pkg: String, activity: String?): Boolean? = runCatching {
+    fun appOrientation(context: Context, id: String, activity: String?): Boolean? = runCatching {
+        val pkg = AppId.pkg(id)
         val pm = context.packageManager
         val comp = activity?.let { a ->
             if (a.contains('/')) android.content.ComponentName.unflattenFromString(a)
@@ -310,7 +324,7 @@ internal object VScreenShell {
     }.getOrNull()
 
     fun isGame(context: Context, pkg: String): Boolean = runCatching {
-        context.packageManager.getApplicationInfo(pkg, 0).category == android.content.pm.ApplicationInfo.CATEGORY_GAME
+        context.packageManager.getApplicationInfo(AppId.pkg(pkg), 0).category == android.content.pm.ApplicationInfo.CATEGORY_GAME
     }.getOrDefault(false)
 
     /** Id of [pkg]'s task on [displayId] (the background screen's own copy), or null. */
@@ -336,15 +350,16 @@ internal object VScreenShell {
      */
     @Volatile var protectedPackages: Set<String> = setOf("com.android.systemui", "android")
 
-    fun isProtected(pkg: String?): Boolean = pkg != null && pkg in protectedPackages
+    fun isProtected(pkg: String?): Boolean = pkg != null && AppId.pkg(pkg) in protectedPackages
 
     /** Force-stop [pkg] (default: the app on top of [displayId]). Note: this stops the app everywhere. */
     fun stop(displayId: Int, pkg: String?): Outcome {
         val target = pkg?.trim()?.takeIf { it.isNotEmpty() } ?: topPackage(displayId)
             ?: return ok(tr(S.vscreen_shell_no_app_on_screen, displayId))
-        if (!PackageNames.isValid(target)) return fail("INVALID_ARGS", tr(S.vscreen_open_commands_invalid_package_name, target))
+        if (!AppId.isValid(target)) return fail("INVALID_ARGS", tr(S.vscreen_open_commands_invalid_package_name, target))
+        if (!AppId.known(target) && taskIdOn(displayId, target) == null) return fail("APP_NOT_FOUND", tr(S.vscreen_shell_no_launch_entry_for_not, target))
         if (isProtected(target)) return fail("PROTECTED_APP", tr(S.vscreen_shell_is_agent_vscreen_itself_the, target))
-        val r = run(arrayOf("am", "force-stop", target), 8_000L)
+        val r = forceStop(target)
         return if (r.exitCode == 0) ok(tr(S.vscreen_shell_stopped_force_stop_ends_all, target))
         else fail("OPERATION_FAILED", r.combined)
     }
@@ -366,7 +381,7 @@ internal object VScreenShell {
             if (VScreenRemoteDisplay.removeTask(t.taskId, displayId).getOrNull() == true) { notes += tr(S.vscreen_shell_closed, t.pkg); continue }
             if (isProtected(t.pkg)) { notes += tr(S.vscreen_shell_is_protected_not_stopped, t.pkg); continue }
             if (taskIdOn(0, t.pkg) != null) { notes += tr(S.vscreen_shell_also_has_pages_on_the, t.pkg); continue }
-            val r = run(arrayOf("am", "force-stop", t.pkg), 8_000L)
+            val r = forceStop(t.pkg)
             notes += if (r.exitCode == 0) tr(S.vscreen_shell_stopped, t.pkg) else tr(S.vscreen_shell_stopping_failed, t.pkg)
         }
         return ok(notes.joinToString(tr(S.agent_guide_sep)))
@@ -398,13 +413,12 @@ internal object VScreenShell {
      * 1.2: the one way input reaches a display. The default goes to the Shizuku display service; tests replace it.
      * 1.4.2-beta6: every public input function above it asks [Control.admitInput] first, and the default carries the
      * control epoch ([Control.wireEpoch], read on the caller's thread) for the service's own fence ([InputFence]).
-     * Each call answers true (injected), false (the system refused the event) or fails (service not connected).
      */
     interface Injector {
-        fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): Result<Boolean>
-        fun key(displayId: Int, code: Int): Result<Boolean>
-        fun combo(displayId: Int, code: Int, mods: List<Int>): Result<Boolean> = Result.failure(UnsupportedOperationException("combo"))
-        fun text(displayId: Int, text: String): Result<Boolean>
+        fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): InputReport
+        fun key(displayId: Int, code: Int): InputReport
+        fun combo(displayId: Int, code: Int, mods: List<Int>): InputReport = InputReport(Delivery.NOT_SENT)
+        fun text(displayId: Int, text: String): InputReport
         fun pointer(displayId: Int, op: Int, pointerId: Int, x: Float, y: Float): Result<Pair<Boolean, Int>>
     }
 
@@ -420,28 +434,24 @@ internal object VScreenShell {
     /** How long a tap's finger stays down. */
     private const val TAP_MS = 60
 
-    private fun injected(what: String, displayId: Int, r: Result<Boolean>, spanMs: Long = 0L): Outcome = run {
+    /** [touch]: a finger, not a key. Every input's report ends up here, so this is where it is learned what gets through ([InputReach]). */
+    private fun injected(what: String, displayId: Int, r: InputReport, spanMs: Long = 0L, touch: Boolean = true): Outcome {
         // 1.3.0: the motion our own input causes is not the page moving by itself (see MotionTrack.action). Called
         // when the input is done; [spanMs] is how long it lasted (a swipe, a press).
-        if (r.getOrNull() == true) com.kilon.agentvscreen.host.quiet("motion-action") { VScreenPerception.noteAction(displayId, spanMs) }
-        injectedOutcome(what, displayId, r)
-    }
-
-    private fun injectedOutcome(what: String, displayId: Int, r: Result<Boolean>): Outcome = when {
-        // 1.4.2-beta6: an input the screen service cut short because the user took over or stopped meanwhile (it ended
-        // with a cancel) says so (USER_STOPPED / USER_TAKEOVER / CONTROL_CHANGED), not "the system refused".
-        r.getOrNull() == false && !Control.isUser() -> { Control.admitInput(); fail("INPUT_FAILED", tr(S.vscreen_shell_the_system_refused_injecting_on, displayId, what)) }
-        r.getOrNull() == true -> ok(tr(S.vscreen_shell_screen_injected, displayId, what))
-        r.isFailure -> {
-            val srcName = Privileged.name()
-            val fixHint = if (Privileged.via == Privileged.Via.ROOT) {
-                tr(S.vscreen_shell_ask_the_user_to_restart)
-            } else {
-                tr(S.vscreen_shell_most_likely_stopped_ask_the, srcName)
+        if (r.delivery != Delivery.NOT_SENT) com.kilon.agentvscreen.host.quiet("motion-action") { VScreenPerception.noteAction(displayId, spanMs) }
+        InputReach.noteReport(displayId, r, touch)
+        // 1.4.2-beta6: an input cut short because the user took over or stopped meanwhile (it ended with a cancel) says
+        // so (USER_STOPPED / USER_TAKEOVER / CONTROL_CHANGED), not "the system refused".
+        if (r.delivery != Delivery.SENT && !Control.isUser()) Control.admitInput()
+        return when (r.delivery) {
+            Delivery.SENT -> ok(tr(S.vscreen_shell_screen_injected, displayId, what))
+            Delivery.UNKNOWN -> Outcome(false, "INPUT_UNKNOWN", if (r.of > 0) tr(S.vscreen_shell_input_partly_known, what, r.sent, r.of) else tr(S.vscreen_shell_input_not_confirmed, what), Delivery.UNKNOWN)
+            Delivery.NOT_SENT -> if (r.error == null) fail("INPUT_FAILED", tr(S.vscreen_shell_the_system_refused_injecting_on, displayId, what)) else {
+                val srcName = Privileged.name()
+                fail("NOT_CONNECTED", tr(S.vscreen_shell_the_screen_service_is_unavailable, srcName, what, r.error.message,
+                    if (Privileged.via == Privileged.Via.ROOT) tr(S.vscreen_shell_ask_the_user_to_restart) else tr(S.vscreen_shell_most_likely_stopped_ask_the, srcName)))
             }
-            fail("NOT_CONNECTED", tr(S.vscreen_shell_the_screen_service_is_unavailable, srcName, what, r.exceptionOrNull()?.message, fixHint))
         }
-        else -> fail("INPUT_FAILED", tr(S.vscreen_shell_the_system_refused_injecting_on, displayId, what))
     }
 
     fun tap(displayId: Int, x: Int, y: Int, holdMs: Int = TAP_MS): Outcome {
@@ -482,7 +492,7 @@ internal object VScreenShell {
         val (ix, iy) = if (x < 0 || y < 0) (-1 to -1) else mx(displayId, x, y)
         val r = injector.pointer(displayId, code, pointerId, ix.toFloat(), iy.toFloat())
         val srcName = Privileged.name()
-        val v = r.getOrNull() ?: return fail("NOT_CONNECTED", tr(S.vscreen_shell_the_screen_service_is_unavailable_2, srcName, r.exceptionOrNull()?.message)) to 0
+        val v = r.getOrNull() ?: return if ((r.exceptionOrNull() as? ServiceFault)?.sent == true) Outcome(false, "INPUT_UNKNOWN", tr(S.vscreen_shell_input_not_confirmed, op), Delivery.UNKNOWN) to 0 else fail("NOT_CONNECTED", tr(S.vscreen_shell_the_screen_service_is_unavailable_2, srcName, r.exceptionOrNull()?.message)) to 0
         return (if (v.first) ok(tr(S.vscreen_shell_finger, pointerId, op, x, y)) else fail("INPUT_FAILED", tr(S.vscreen_shell_finger_injection_failed_this_finger, pointerId, op))) to v.second
     }
 
@@ -524,21 +534,23 @@ internal object VScreenShell {
         Control.admitInput()
         if (key.length > 1 && '+' in key) {
             val c = runCatching { combo(key) }.getOrElse { return KeyResult(fail("INVALID_ARGS", it.message ?: key), "none") }
-            if (c != null) return KeyResult(injected(tr(S.vscreen_shell_shortcut, key), displayId, again { injector.combo(displayId, c.first, c.second) }), "inject")
+            if (c != null) return KeyResult(injected(tr(S.vscreen_shell_shortcut, key), displayId, again { injector.combo(displayId, c.first, c.second) }, touch = false), "inject")
         }
         val code = keyCode(key)
             ?: return KeyResult(fail("INVALID_ARGS", tr(S.vscreen_shell_unknown_key_available_or_a, key, KEYS.keys.joinToString(" "))), "none")
-        return KeyResult(injected(tr(S.vscreen_shell_key, key), displayId, again { injector.key(displayId, code) }), "inject")
+        return KeyResult(injected(tr(S.vscreen_shell_key, key), displayId, again { injector.key(displayId, code) }, touch = false), "inject")
     }
 
     /**
      * 1.4.0-beta14 (test: `key ctrl+a` once came back "the system refused the injection" and worked when sent again):
-     * a key the input system turns down once (it was busy dispatching the previous one) is sent once more.
+     * a key the input system turns down at once (it was busy dispatching the previous one) is sent once more. Only then:
+     * no answer, or half of it, may mean that it worked.
      */
-    private fun again(send: () -> Result<Boolean>): Result<Boolean> {
+    private fun again(send: () -> InputReport): InputReport {
         val r = send()
-        if (r.getOrNull() == true) return r
+        if (r.delivery != Delivery.NOT_SENT || r.error != null) return r
         Thread.sleep(150)
+        Control.admitInput()
         return send()
     }
 
@@ -548,7 +560,7 @@ internal object VScreenShell {
     fun typeKeys(displayId: Int, text: String): Outcome {
         Control.admitInput()
         if (text.any { it.code > 126 || it.code < 32 }) return fail("NON_ASCII", tr(S.vscreen_shell_key_events_can_only_type))
-        return injected(tr(S.vscreen_shell_typing), displayId, injector.text(displayId, text))
+        return injected(tr(S.vscreen_shell_typing), displayId, injector.text(displayId, text), touch = false)
     }
 
     // ── IME policy (via app_process helper) ───────────────────────────────

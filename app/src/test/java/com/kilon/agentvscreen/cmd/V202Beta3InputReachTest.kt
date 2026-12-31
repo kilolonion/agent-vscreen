@@ -6,6 +6,7 @@ import android.graphics.Color
 import com.kilon.agentvscreen.I18n
 import com.kilon.agentvscreen.core.Change
 import com.kilon.agentvscreen.core.InputReach
+import com.kilon.agentvscreen.core.InputReport
 import com.kilon.agentvscreen.core.InputRoute
 import com.kilon.agentvscreen.core.VScreenAwake
 import com.kilon.agentvscreen.core.VScreenStore
@@ -47,15 +48,18 @@ class V202Beta3InputReachTest {
     }
 
     @Test
-    fun awakePowerGroupAloneIsUnknownAndTouchesStillGoFirst() {
+    fun awakePowerGroupAloneIsUnknownAndTheSurestWayGoesFirst() {
         try {
             screenOffNoDumpLine()
             val r = InputReach.probeResult(40, force = true)
             assertEquals(InputReach.Reach.UNKNOWN, r.reach)
             assertEquals("isInteractive", r.via)
-            // Unknown still tries the touch first: most phones pass it on with the screen off.
+            // The control itself, then the phone lit where the user allows it, and only then a touch that may be lost.
             for (kind in InputRoute.Kind.entries) {
-                assertEquals(InputRoute.Route.TOUCH, InputRoute.choose(InputReach.Reach.UNKNOWN, kind, hasNode = true, wakeEnabled = true))
+                val node = kind != InputRoute.Kind.POINT_OR_GESTURE
+                assertEquals(if (node) InputRoute.Route.A11Y else InputRoute.Route.WAKE_THEN_TOUCH, InputRoute.choose(r.reach, kind, hasNode = true, wakeEnabled = true))
+                assertEquals(InputRoute.Route.WAKE_THEN_TOUCH, InputRoute.choose(r.reach, kind, hasNode = false, wakeEnabled = true))
+                assertEquals(InputRoute.Route.TOUCH, InputRoute.choose(r.reach, kind, hasNode = false, wakeEnabled = false))
             }
         } finally {
             VScreenAwake.setScreenOffForTest(false)
@@ -67,9 +71,9 @@ class V202Beta3InputReachTest {
     fun droppedInjectionMarksBlockedUntilTheScreenComesOn() {
         try {
             screenOffNoDumpLine()
-            InputReach.noteInjection(40, dropped = false)
+            InputReach.noteReport(40, InputReport.counted(3, 3, 1L, dropped = false), touch = true)
             assertEquals("a delivered report alone proves nothing", InputReach.Reach.UNKNOWN, InputReach.probe(40))
-            InputReach.noteInjection(40, dropped = true)
+            InputReach.noteReport(40, InputReport.counted(3, 3, 1L, dropped = true), touch = true)
             val r = InputReach.probeResult(40)
             assertEquals(InputReach.Reach.BLOCKED, r.reach)
             assertEquals("injection", r.via)
@@ -110,7 +114,7 @@ class V202Beta3InputReachTest {
             now += InputReach.OBSERVED_OK_MS + 1
             assertEquals(InputReach.Reach.UNKNOWN, InputReach.probe(40, force = true))
             // A drop the system reported does not expire.
-            InputReach.noteInjection(40, dropped = true)
+            InputReach.noteReport(40, InputReport.counted(3, 3, 1L, dropped = true), touch = true)
             now += 10 * InputReach.OBSERVED_OK_MS
             assertEquals(InputReach.Reach.BLOCKED, InputReach.probe(40, force = true))
 
@@ -152,7 +156,7 @@ class V202Beta3InputReachTest {
             screenOffNoDumpLine()
             VScreenStore.setPhoneScreenMode(VScreenStore.PhoneScreenMode.WAKE_WHEN_NEEDED)
             // The first touch was dropped: the display probes blocked.
-            InputReach.noteInjection(40, dropped = true)
+            InputReach.noteReport(40, InputReport.counted(3, 3, 1L, dropped = true), touch = true)
             assertEquals(InputReach.Reach.BLOCKED, InputReach.probe(40))
             var now = 500_000L
             VScreenAwake.monoClockMs = { now }
@@ -199,7 +203,7 @@ class V202Beta3InputReachTest {
             assertEquals(InputReach.Reach.UNKNOWN, InputReach.probe(40))
 
             // System-reported injection drop still does not expire on cached probe().
-            InputReach.noteInjection(40, dropped = true)
+            InputReach.noteReport(40, InputReport.counted(3, 3, 1L, dropped = true), touch = true)
             assertEquals(InputReach.Reach.BLOCKED, InputReach.probe(40))
             now += 10 * InputReach.OBSERVED_OK_MS
             assertEquals(InputReach.Reach.BLOCKED, InputReach.probe(40))
@@ -228,7 +232,7 @@ class V202Beta3InputReachTest {
             assertEquals(InputReach.Reach.BLOCKED, InputReach.probe(40))
 
             // Hard system-reported injection drop also survives app launches until the phone screen turns on.
-            InputReach.noteInjection(40, dropped = true)
+            InputReach.noteReport(40, InputReport.counted(3, 3, 1L, dropped = true), touch = true)
             assertEquals(InputReach.Reach.BLOCKED, InputReach.probe(40))
             InputReach.forgetScreenOk(40)
             assertEquals(InputReach.Reach.BLOCKED, InputReach.probe(40))
@@ -238,106 +242,60 @@ class V202Beta3InputReachTest {
         }
     }
 
+    /** Nothing is ever sent twice; what was seen only decides where the next input goes. */
     @Test
-    fun wasDroppedSinceTracksExplicitInjectionDropEvenWhenScreenIsOn() {
+    fun behindALitLockScreenWhatWasSeenDecidesTheNextWay() {
         try {
             InputReach.resetForTest()
             VScreenAwake.setScreenOffForTest(false)
-            InputReach.dumpsysRunner = noLine
-            InputReach.interactiveProbe = { true }
-            var now = 3_000_000L
-            InputReach.clock = { now }
-
-            assertFalse(InputReach.wasDroppedSince(40, now))
-            InputReach.noteInjection(40, dropped = false)
-            assertFalse(InputReach.wasDroppedSince(40, now))
-
-            InputReach.noteInjection(40, dropped = true)
-            assertTrue(InputReach.wasDroppedSince(40, now))
-            assertFalse(InputReach.wasDroppedSince(41, now))
-            assertFalse(InputReach.wasDroppedSince(40, now + 1))
-
-            // Screen-on probe contract stays unchanged; screen-off still starts clean when no screen-off drop occurred.
+            VScreenAwake.keyguardLockedFn = { false }
+            InputReach.noteObserved(40, reached = false, via = "screen")
+            assertEquals("in use: a tap that changed nothing hit nothing", InputReach.Reach.OK, InputReach.probe(40))
+            VScreenAwake.keyguardLockedFn = { true }
             assertEquals(InputReach.Reach.OK, InputReach.probe(40))
-            VScreenAwake.setScreenOffForTest(true)
-            assertEquals(InputReach.Reach.UNKNOWN, InputReach.probe(40, force = true))
+            InputReach.noteObserved(40, reached = false, via = "screen")
+            assertEquals(InputReach.Reach.BLOCKED, InputReach.probe(40))
+            assertEquals(InputRoute.Route.A11Y, InputRoute.of(40, InputRoute.Kind.ELEMENT_TAP, hasNode = true))
+            assertEquals("lit already: nothing to wake", InputRoute.Route.TOUCH, InputRoute.of(40, InputRoute.Kind.ELEMENT_TAP))
+            VScreenAwake.keyguardLockedFn = { false }
+            assertEquals(InputReach.Reach.OK, InputReach.probe(40))
         } finally {
-            VScreenAwake.setScreenOffForTest(false)
+            VScreenAwake.keyguardLockedFn = null
             InputReach.resetForTest()
         }
     }
 
     @Test
-    fun noReactionRecoveryCoversScreenOffOverrideAndScreenOnA11yFallback() {
-        val screenOk = InputReach.ProbeResult(InputReach.Reach.OK, "screen")
-        val dumpsysOk = InputReach.ProbeResult(InputReach.Reach.OK, "dumpsys")
-        val naOk = InputReach.ProbeResult(InputReach.Reach.OK, "n/a")
-
-        // Screen off + screen-observed OK from an earlier app + zero reaction -> downgrade and retry on blocked route.
-        for (k in TOUCH_TEST_KINDS) {
-            assertEquals(
-                NoReactionRecovery.SCREEN_OFF_RETRY,
-                chooseNoReactionRecovery(
-                    screenOff = true,
-                    reachBefore = screenOk,
-                    stepKind = k,
-                    usedVia = null,
-                    timeoutCode = "STEP_MISSED",
-                    noReaction = true,
-                    alreadyTestedTouch = false,
-                ),
-            )
+    fun slowKeysSendTextAndEnterToTheBoxItself() {
+        try {
+            InputReach.resetForTest()
+            VScreenAwake.setScreenOffForTest(false)
+            VScreenAwake.keyguardLockedFn = { true }
+            var now = 5_000_000L
+            InputReach.clock = { now }
+            fun key(ms: Long) = InputReach.noteReport(40, InputReport.counted(2, 2, ms), touch = false)
+            key(3L)
+            assertFalse(InputReach.keysSlow(40))
+            key(5_092L)
+            assertTrue(InputReach.keysSlow(40))
+            assertFalse("another display", InputReach.keysSlow(41))
+            for (kind in listOf(InputRoute.Kind.TYPE, InputRoute.Kind.KEY)) {
+                assertEquals(InputRoute.Route.A11Y, InputRoute.of(40, kind, hasNode = true))
+                assertEquals(InputRoute.Route.TOUCH, InputRoute.of(40, kind))
+            }
+            assertEquals("touches are not concerned", InputRoute.Route.TOUCH, InputRoute.of(40, InputRoute.Kind.ELEMENT_TAP, hasNode = true))
+            VScreenAwake.keyguardLockedFn = { false }
+            assertFalse("the phone is in use", InputReach.keysSlow(40))
+            VScreenAwake.keyguardLockedFn = { true }
+            key(5_092L)
+            key(2L)
+            assertFalse("fast again", InputReach.keysSlow(40))
+            key(5_092L); now += 11 * 60_000L
+            assertFalse("tried again after a while", InputReach.keysSlow(40))
+        } finally {
+            VScreenAwake.keyguardLockedFn = null
+            InputReach.resetForTest()
         }
-        assertEquals(
-            NoReactionRecovery.NONE,
-            chooseNoReactionRecovery(true, screenOk, StepKind.KEY, null, "STEP_MISSED", noReaction = true, alreadyTestedTouch = false),
-        )
-        // Never override InputDispatcher dumpsys OK or loop after touchTest already ran.
-        assertEquals(
-            NoReactionRecovery.NONE,
-            chooseNoReactionRecovery(true, dumpsysOk, StepKind.TAP, null, "STEP_MISSED", noReaction = true, alreadyTestedTouch = false),
-        )
-        assertEquals(
-            NoReactionRecovery.NONE,
-            chooseNoReactionRecovery(true, screenOk, StepKind.TAP, null, "STEP_MISSED", noReaction = true, alreadyTestedTouch = true),
-        )
-
-        // Screen on but locked + zero reaction (the keyguard filters touches on other displays) -> a11y fallback.
-        for (k in A11Y_FALLBACK_KINDS) {
-            assertEquals(
-                NoReactionRecovery.A11Y_FALLBACK,
-                chooseNoReactionRecovery(false, naOk, k, null, "STEP_MISSED", noReaction = true, alreadyTestedTouch = false, keyguardLocked = true),
-            )
-            // Unlocked: touch works, and a tap that showed nothing may still have acted; never repeat it.
-            assertEquals(
-                NoReactionRecovery.NONE,
-                chooseNoReactionRecovery(false, naOk, k, null, "STEP_MISSED", noReaction = true, alreadyTestedTouch = false),
-            )
-        }
-        for (k in listOf(StepKind.SWIPE, StepKind.DRAG, StepKind.TYPE, StepKind.KEY)) {
-            assertEquals(
-                NoReactionRecovery.NONE,
-                chooseNoReactionRecovery(false, naOk, k, null, "STEP_MISSED", noReaction = true, alreadyTestedTouch = false),
-            )
-        }
-
-        // Safety guards: never retry when app actually reacted, when a11y/wake was already used, or on NOT_READ.
-        assertEquals(
-            NoReactionRecovery.NONE,
-            chooseNoReactionRecovery(false, naOk, StepKind.TAP, null, "STEP_MISSED", noReaction = false, alreadyTestedTouch = false),
-        )
-        assertEquals(
-            NoReactionRecovery.NONE,
-            chooseNoReactionRecovery(false, naOk, StepKind.TAP, "a11y", "STEP_MISSED", noReaction = true, alreadyTestedTouch = false),
-        )
-        assertEquals(
-            NoReactionRecovery.NONE,
-            chooseNoReactionRecovery(true, screenOk, StepKind.TAP, "wake", "STEP_MISSED", noReaction = true, alreadyTestedTouch = false),
-        )
-        assertEquals(
-            NoReactionRecovery.NONE,
-            chooseNoReactionRecovery(false, naOk, StepKind.TAP, null, "NOT_READ", noReaction = true, alreadyTestedTouch = false),
-        )
     }
 
     private fun blankBitmap(w: Int, h: Int, fill: Int = Color.WHITE): Bitmap =

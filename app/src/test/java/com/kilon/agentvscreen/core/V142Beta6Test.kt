@@ -26,9 +26,9 @@ class V142Beta6Test {
     }
 
     private fun recorder(seen: MutableList<String>) = object : VScreenShell.Injector {
-        override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): Result<Boolean> { seen += "g"; return Result.success(true) }
-        override fun key(displayId: Int, code: Int): Result<Boolean> { seen += "k"; return Result.success(true) }
-        override fun text(displayId: Int, text: String): Result<Boolean> { seen += "t"; return Result.success(true) }
+        override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): InputReport { seen += "g"; return InputReport(Delivery.SENT) }
+        override fun key(displayId: Int, code: Int): InputReport { seen += "k"; return InputReport(Delivery.SENT) }
+        override fun text(displayId: Int, text: String): InputReport { seen += "t"; return InputReport(Delivery.SENT) }
         override fun pointer(displayId: Int, op: Int, pointerId: Int, x: Float, y: Float): Result<Pair<Boolean, Int>> { seen += "p$op"; return Result.success(true to 0) }
     }
 
@@ -72,7 +72,7 @@ class V142Beta6Test {
         val data = android.os.Parcel.obtain(); val reply = android.os.Parcel.obtain()
         try {
             data.writeInterfaceToken(VScreenDisplayService.DESCRIPTOR)
-            data.writeInt(0); data.writeInt(android.view.KeyEvent.KEYCODE_BACK); data.writeInt(0); data.writeLong(InputFence.USER)
+            data.writeInt(0); data.writeInt(android.view.KeyEvent.KEYCODE_BACK); data.writeInt(0); data.writeLong(InputFence.USER); data.writeLong(Long.MAX_VALUE)
             assertTrue(svc.transact(VScreenDisplayService.INJECT_KEY, data, reply, 0))
             reply.setDataPosition(0)
             assertEquals(0, reply.readInt())
@@ -220,12 +220,12 @@ class V142Beta6Test {
     @Test fun aGestureCutShortByTheUserSaysWhy() {
         // The user takes over while the press is held; the service ends it with a cancel and answers "not injected".
         VScreenShell.injector = object : VScreenShell.Injector {
-            override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): Result<Boolean> {
+            override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): InputReport {
                 BackgroundOperation.updateStateForTest { it.copy(takeoverSessionId = "s1") }
-                return Result.success(false)
+                return InputReport(Delivery.NOT_SENT)
             }
-            override fun key(displayId: Int, code: Int) = Result.success(true)
-            override fun text(displayId: Int, text: String) = Result.success(true)
+            override fun key(displayId: Int, code: Int) = InputReport(Delivery.SENT)
+            override fun text(displayId: Int, text: String) = InputReport(Delivery.SENT)
             override fun pointer(displayId: Int, op: Int, pointerId: Int, x: Float, y: Float) = Result.success(true to 0)
         }
         refused("USER_TAKEOVER") { VScreenShell.longPress(4, 1, 1, 6_000) }
@@ -293,7 +293,8 @@ class V142Beta6Test {
     }
 
     @Test fun theEpochKeepsRisingAcrossRestarts() {
-        // It starts at the wall clock, so a restarted app is never "older" than the fence the service kept.
-        assertTrue(Control.epoch >= 1_700_000_000_000L)
+        // It starts at the time since boot, which the screen service cannot outlive, so a restarted app is never "older" than
+        // the fence the service kept. The wall clock, used before, goes back when the user sets it.
+        assertTrue(Control.epoch < 1_700_000_000_000L)
     }
 }

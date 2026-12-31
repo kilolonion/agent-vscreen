@@ -343,7 +343,7 @@ object Readiness {
     fun full(ctx: Context, d: com.kilon.agentvscreen.core.VScreenDisplay?): List<Item> {
         val a11y = VScreenAccessibilityService.getInstance() != null
         return evaluate(inputs(ctx).copy(
-            a11yOn = a11y,
+            a11yOn = a11y.takeIf { it || !A11y.resting(ctx) },
             a11ySeesScreen = if (a11y && d != null) BackgroundOperation.nodeRoots(d.displayId).isNotEmpty() || runCatching { com.kilon.agentvscreen.core.VScreenShell.topActivity(d.displayId) }.getOrNull() == null else null,
             powerProblems = runCatching { com.kilon.agentvscreen.core.VScreenPower.check(ctx).let { if (it.ok) emptyList() else it.problems() } }.getOrNull(),
             ownFocus = d?.ownFocus, shellOwned = d?.shellOwned,

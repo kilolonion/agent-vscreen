@@ -2,6 +2,33 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.1.2-beta1 (versionCode 127)
+
+A test version. It rebuilds how input, connections and accessibility are managed, and adds support for dual apps. Installs over 2.1.1; the first start replaces a running screen service.
+
+### New
+
+- **Dual apps**: `apps` lists them (for example `com.example@999`); `launch`, `stop`, `handoff` and the other commands take that name, or use `launch <app> --user 999`. The app in front, handing over and task records tell the two copies apart, and the user's rule for an app holds for both, while a force stop ends only the one named. Work profiles, second spaces and private spaces are not listed (#165).
+- **When accessibility is on**: not turned on automatically, on while the background screen is in use, or always. In use, it is turned on when a task starts and off when it ends (#164).
+
+### Input
+
+- An input is reported as done, not done, or unknown. An unknown one is no longer repeated or tried another way; it returns `INPUT_UNKNOWN`, and the agent decides after a look at the screen.
+- The way an input takes is chosen before it is sent, by the same rule for `act` and Skydive: where touches do not get through, the control's own action first, then the phone is lit if the setting allows it.
+- Some phones take about 5 s for every key event while locked. Further keys are now held back at once, text is written into the box directly, and the reply gives the number of events that went in (#164).
+- `key esc` that does nothing is no longer followed by Back; the reply says so instead.
+- With human pacing on, pages whose input box cannot be read no longer receive only the first few characters.
+
+### Connection
+
+- Calls to the screen service are timed one by one, so one that hangs no longer blocks Stop, takeover or other commands. Commands with long output end again.
+- The heartbeat checks whom the forwarding service serves and sets it up again when needed. Ports are no longer tested by connecting to them, which could wake the app.
+- Stop and takeover hold across app restarts and delayed messages.
+
+### Skydive
+
+- Fixes the picture ending after a page change on some systems, which left the session without a reaction for a long time.
+
 ## 2.1.1 (versionCode 126)
 
 Stable release, summing up 2.1.1-beta1 to beta11 (codes 115–125). It adds Skydive realtime control, in-app updates and six interface languages, and improves device compatibility of the screen service, operation with the phone off and recognition accuracy. The signature is unchanged; it installs over 2.1.0 or any beta.

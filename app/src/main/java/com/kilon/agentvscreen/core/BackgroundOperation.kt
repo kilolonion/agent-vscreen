@@ -909,11 +909,11 @@ object BackgroundOperation {
      * agent planned before the change gets through.
      */
     private fun controlChange(agentAllowedAfter: Boolean, update: (State) -> State) {
-        val e = synchronized(controlLock) {
-            if (agentAllowedAfter) { val e = Control.bump(); _state.update(update); e }
+        synchronized(controlLock) {
+            if (agentAllowedAfter) { Control.bump(); _state.update(update) }
             else { _state.update(update); Control.bump() }
         }
-        Control.fence(display?.takeIf { !it.released }?.displayId, e, agentAllowedAfter && agentMayAct(_state.value))
+        Control.fence(display?.takeIf { !it.released }?.displayId)
         // 2.0.2-beta1: whenever control changes hands (takeover, hand-back, Stop) the screen's windows are put back
         // to full screen before the next look: what the user did with them is not left for the agent to find.
         VScreenHandoff.settleAsync(currentDisplayId(), "control")
@@ -923,9 +923,12 @@ object BackgroundOperation {
 
     private fun agentMayAct(s: State) = !s.userStopped && s.takeoverSessionId == null
 
+    /** The epoch and whether the agent may act, as they belong together. */
+    internal fun control(): Pair<Long, Boolean> = synchronized(controlLock) { Control.epoch to agentMayAct(_state.value) }
+
     /** Tell the service the current control on a screen this process just made or adopted. */
     internal fun fenceNow(displayId: Int): Result<Int> = runCatching {
-        VScreenRemoteDisplay.fence(displayId, Control.epoch, agentMayAct(_state.value)).getOrThrow()
+        Control.say(displayId).getOrThrow()
     }.onFailure { AppLogger.warning(TAG, "fence on $displayId: ${it.techMessage()}") }
 
     fun beginTakeover(sessionId: String): Boolean {

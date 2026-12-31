@@ -151,21 +151,15 @@ object A11yTree {
             return cands.sortedWith(compareByDescending<Cand> { it.score }.thenBy { it.area }).firstOrNull()?.node
         }
 
-        /** Perform a verified `ACTION_CLICK` on [node] (or its nearest clickable ancestor). */
-        fun performClick(node: Node): Boolean {
-            Control.admitInput()
-            val target = node.clickableAncestor() ?: return false
-            if (!com.kilon.agentvscreen.host.VScreenAccessibilityService.verifyNodeForAction(target.info, "ACTION_CLICK")) return false
-            return runCatching { target.info.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
-        }
+        /** `ACTION_CLICK` on [node] (or its nearest clickable ancestor). */
+        internal fun performClick(node: Node): Delivery = perform(node.clickableAncestor()?.info, AccessibilityNodeInfo.ACTION_CLICK, "ACTION_CLICK")
 
-        /** Perform a verified `ACTION_LONG_CLICK` on [node] (or its nearest long-clickable ancestor). */
-        fun performLongClick(node: Node): Boolean {
-            Control.admitInput()
-            val target = node.longClickableAncestor() ?: return false
-            if (!com.kilon.agentvscreen.host.VScreenAccessibilityService.verifyNodeForAction(target.info, "ACTION_LONG_CLICK")) return false
-            return runCatching { target.info.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK) }.getOrDefault(false)
-        }
+        /** `ACTION_LONG_CLICK` on [node] (or its nearest long-clickable ancestor). */
+        internal fun performLongClick(node: Node): Delivery = perform(node.longClickableAncestor()?.info, AccessibilityNodeInfo.ACTION_LONG_CLICK, "ACTION_LONG_CLICK")
+
+        /** The smallest clickable control at a point of the frame, for a tap that names no element. */
+        fun clickableAt(x: Int, y: Int, toFrame: (Rect) -> Rect): Node? =
+            nodes.filter { it.visible && it.clickable && toFrame(it.box).contains(x, y) }.minByOrNull { it.box.width().toLong() * it.box.height() }
 
         /** Whether the largest visible scrollable area can go further ([forward]) or back; null when there is none. */
         fun canScroll(forward: Boolean): Boolean? {
@@ -177,9 +171,8 @@ object A11yTree {
 
         /** 1.4.0-beta14: ask the largest visible scrollable area to go one page further (the list's own scroll). */
         fun scrollForward(): Boolean {
-            val best = nodes.filter { it.scrollable && it.visible }.maxByOrNull { it.box.width().toLong() * it.box.height() } ?: return false
-            if (!com.kilon.agentvscreen.host.VScreenAccessibilityService.verifyNodeForAction(best.info, "ACTION_SCROLL_FORWARD")) return false
-            return runCatching { best.info.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) }.getOrDefault(false)
+            val best = nodes.filter { it.scrollable && it.visible }.maxByOrNull { it.box.width().toLong() * it.box.height() }
+            return perform(best?.info, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, "ACTION_SCROLL_FORWARD") != Delivery.NOT_SENT
         }
 
         private fun scrollActionsFor(direction: String): Pair<Pair<Int, String>, Pair<Int, String>> = when (direction.lowercase()) {
@@ -216,17 +209,12 @@ object A11yTree {
          * Perform a verified directional accessibility scroll (`down`/`up`/`left`/`right`), preferring the matching
          * directional `ACTION_SCROLL_*` action and falling back to `ACTION_SCROLL_FORWARD`/`ACTION_SCROLL_BACKWARD`.
          */
-        fun scroll(direction: String, atPoint: Pair<Int, Int>? = null, toFrame: ((Rect) -> Rect)? = null): Boolean {
-            Control.admitInput()
-            val best = findScrollable(direction, atPoint, toFrame) ?: return false
+        internal fun scroll(direction: String, atPoint: Pair<Int, Int>? = null, toFrame: ((Rect) -> Rect)? = null): Delivery {
+            val best = findScrollable(direction, atPoint, toFrame) ?: return Delivery.NOT_SENT
             val ids = runCatching { best.info.actionList.map { it.id } }.getOrDefault(emptyList())
             val (dirAct, fbAct) = scrollActionsFor(direction)
-            if (dirAct.first in ids) {
-                if (!com.kilon.agentvscreen.host.VScreenAccessibilityService.verifyNodeForAction(best.info, dirAct.second)) return false
-                if (runCatching { best.info.performAction(dirAct.first) }.getOrDefault(false)) return true
-            }
-            if (!com.kilon.agentvscreen.host.VScreenAccessibilityService.verifyNodeForAction(best.info, fbAct.second)) return false
-            return runCatching { best.info.performAction(fbAct.first) }.getOrDefault(false)
+            if (dirAct.first in ids) perform(best.info, dirAct.first, dirAct.second).let { if (it != Delivery.NOT_SENT) return it }
+            return perform(best.info, fbAct.first, fbAct.second)
         }
 
         /** Visible editable fields, in tree order. */
@@ -238,6 +226,19 @@ object A11yTree {
         /** Visible words, in tree order (at most [max]); null when the tree could not be read. */
         fun texts(max: Int = 400): List<String>? = if (!readable) null else nodes.asSequence().filter { it.visible }.mapNotNull { it.words?.take(120) }.take(max).toList()
     }
+
+    /**
+     * The one way an action is asked of a control: only on the background screen, only while the agent may act. The app
+     * answers with yes or no; the system gives up after 5 s and also says no, but then the app may still do it.
+     */
+    internal fun perform(info: AccessibilityNodeInfo?, action: Int, name: String, args: android.os.Bundle? = null): Delivery {
+        Control.admitInput()
+        if (info == null || !com.kilon.agentvscreen.host.VScreenAccessibilityService.verifyNodeForAction(info, name)) return Delivery.NOT_SENT
+        val t0 = Clock.monoMs()
+        val yes = runCatching { info.performAction(action, args) }.getOrElse { return Delivery.UNKNOWN }
+        return if (yes) Delivery.SENT else if (Clock.monoMs() - t0 >= NO_ANSWER_MS) Delivery.UNKNOWN else Delivery.NOT_SENT
+    }
+    private const val NO_ANSWER_MS = 4_000L
 
     fun wordsOf(n: AccessibilityNodeInfo): String? = (n.text ?: n.contentDescription)?.toString()?.replace('\n', ' ')?.trim()?.takeIf { it.isNotEmpty() }
 

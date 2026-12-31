@@ -163,7 +163,7 @@ internal interface Vendor {
 
         /** [darkPages] on this phone, from the build fields only. */
         fun darkPagesHere(ctx: Context, pkg: String): DarkPages? =
-            of(keyOf(android.os.Build.MANUFACTURER, android.os.Build.BRAND)).darkPages(ctx, pkg)
+            of(keyOf(android.os.Build.MANUFACTURER, android.os.Build.BRAND)).darkPages(ctx, AppId.pkg(pkg))
 
         /** [keepOnMayBlank] for this phone from the build fields only (no shell call, safe on the main thread). */
         fun keepOnMayBlankHere(): Boolean = of(keyOf(android.os.Build.MANUFACTURER, android.os.Build.BRAND)).keepOnMayBlank

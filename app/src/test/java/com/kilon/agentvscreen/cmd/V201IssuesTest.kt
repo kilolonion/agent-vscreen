@@ -70,15 +70,17 @@ class V201IssuesTest {
             InputRoute.Kind.ELEMENT_PRESS,
             InputRoute.Kind.SCROLL,
             InputRoute.Kind.TYPE,
+            InputRoute.Kind.KEY,
         )
         for (reach in InputReach.Reach.entries) {
             for (kind in InputRoute.Kind.entries) {
                 for (hasNode in listOf(false, true)) {
                     for (wakeEnabled in listOf(false, true)) {
                         val expected = when {
-                            reach != InputReach.Reach.BLOCKED -> InputRoute.Route.TOUCH
+                            reach == InputReach.Reach.OK -> InputRoute.Route.TOUCH
                             kind in elementKinds && hasNode -> InputRoute.Route.A11Y
                             wakeEnabled -> InputRoute.Route.WAKE_THEN_TOUCH
+                            reach == InputReach.Reach.UNKNOWN -> InputRoute.Route.TOUCH
                             else -> InputRoute.Route.REFUSE
                         }
                         assertEquals(
@@ -319,7 +321,7 @@ class V201IssuesTest {
         assertNotNull(json.optString("phase"))
 
         // INPUT_BLOCKED_SCREEN_OFF English message also has zero fullwidth punctuation.
-        val enBlocked = I18n.with("en") { inputBlockedMessage() }
+        val enBlocked = I18n.with("en") { InputRoute.blockedText() }
         assertFalse("EN INPUT_BLOCKED_SCREEN_OFF must not contain fullwidth punctuation: $enBlocked", fullwidth.containsMatchIn(enBlocked))
     }
 

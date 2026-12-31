@@ -44,8 +44,8 @@ object VScreenKnowledge {
     fun label(pkg: String): String? = synchronized(labels) {
         if (labels.containsKey(pkg)) return labels[pkg]
         val l = ctx()?.packageManager?.let { pm ->
-            runCatching { com.kilon.agentvscreen.cmd.ScreenText.clean(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString(), maxLen = 64) }.getOrNull()
-        }?.takeIf { it.isNotEmpty() && it != pkg }
+            runCatching { com.kilon.agentvscreen.cmd.ScreenText.clean(pm.getApplicationLabel(pm.getApplicationInfo(AppId.pkg(pkg), 0)).toString(), maxLen = 64) }.getOrNull()
+        }?.takeIf { it.isNotEmpty() && it != AppId.pkg(pkg) }?.let { AppId.named(it, pkg) }
         labels[pkg] = l
         l
     }
@@ -82,6 +82,11 @@ object VScreenKnowledge {
 
     fun resolveApp(nameOrPkg: String?): String? {
         val q = nameOrPkg?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        // `微信@999`, `com.tencent.mm@999`: that user's copy, when there is one.
+        q.substringAfterLast('@', "").toIntOrNull()?.let { user ->
+            val p = resolveApp(q.substringBeforeLast('@')) ?: return null
+            return AppId.of(AppId.pkg(p), user).takeIf(AppId::known)
+        }
         val c = ctx()
         if (q.contains('.') && (c == null || runCatching { c.packageManager.getApplicationInfo(q, 0); true }.getOrDefault(false) || q in knownPackages())) return q
         val lq = q.lowercase()

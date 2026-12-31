@@ -85,8 +85,12 @@ internal fun withUser(s: BackgroundOperation.State): WithUser? {
 internal fun modeOf(s: BackgroundOperation.State, with: WithUser?): Mode = modeOf(s).let { if (with != null && it != Mode.STOPPED) Mode.TAKEOVER else it }
 
 /** Brings [w]'s app to the front of the main screen. */
-internal fun openOnMain(ctx: Context, w: WithUser) {
-    ctx.packageManager.getLaunchIntentForPackage(w.pkg)?.let { MainDisplay.start(ctx, it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+internal fun openOnMain(ctx: Context, w: WithUser) = openOnMain(ctx, w.pkg)
+
+internal fun openOnMain(ctx: Context, pkg: String) {
+    // Another user's copy is not ours to start; the shell may.
+    if (com.kilon.agentvscreen.core.AppId.user(pkg) != null) { Thread { com.kilon.agentvscreen.core.VScreenHandoff.showOnMain(pkg) }.start(); return }
+    ctx.packageManager.getLaunchIntentForPackage(pkg)?.let { MainDisplay.start(ctx, it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
 /** The one "Hand back" of every surface. It takes a moment; when the system refuses the move, it says so. */

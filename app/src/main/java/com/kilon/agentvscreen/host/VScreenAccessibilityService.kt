@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import android.accessibilityservice.AccessibilityService
 import android.os.Build
 import android.os.Bundle
+import com.kilon.agentvscreen.core.A11yTree
+import com.kilon.agentvscreen.core.Delivery
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -101,8 +103,10 @@ class VScreenAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onServiceConnected() { instance = this; connection.value = true; AppLogger.info("A11y", "connected"); com.kilon.agentvscreen.ui.Overlay.rehost() }
-    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; connection.value = false; A11yHeal.onLost(applicationContext); com.kilon.agentvscreen.ui.Overlay.rehost(); return super.onUnbind(intent) }
+    override fun onServiceConnected() { instance = this; connection.value = true; AppLogger.info("A11y", "connected"); A11y.onConnected(applicationContext); rehost() }
+    /** What floats over the main screen moves to the better host. */
+    private fun rehost() { com.kilon.agentvscreen.ui.Overlay.rehost(); WaitingPill.rehost() }
+    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; connection.value = false; A11y.onLost(applicationContext); rehost(); return super.onUnbind(intent) }
     override fun onDestroy() { instance = null; connection.value = false; super.onDestroy() }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
@@ -149,28 +153,20 @@ class VScreenAccessibilityService : AccessibilityService() {
         return out
     }
 
-    fun setNodeText(node: AccessibilityNodeInfo, text: String): Boolean {
-        if (!verifyNodeForAction(node, "ACTION_SET_TEXT")) return false
-        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-        return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-    }
+    internal fun setNodeText(node: AccessibilityNodeInfo, text: String): Delivery =
+        A11yTree.perform(node, AccessibilityNodeInfo.ACTION_SET_TEXT, "ACTION_SET_TEXT",
+            Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
 
     /** 2.0.2-beta2: select the first [length] characters of [node] (all of it), so what is typed or pasted next replaces it. */
-    fun selectInNode(node: AccessibilityNodeInfo, length: Int): Boolean {
-        if (!verifyNodeForAction(node, "ACTION_SET_SELECTION")) return false
-        val args = Bundle().apply {
+    internal fun selectInNode(node: AccessibilityNodeInfo, length: Int): Delivery =
+        A11yTree.perform(node, AccessibilityNodeInfo.ACTION_SET_SELECTION, "ACTION_SET_SELECTION", Bundle().apply {
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, length)
-        }
-        return node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)
-    }
+        })
 
     /**
      * 2.0.2-beta2: the field's own paste (the app reads the clipboard itself). Needs no key event, so it also works
      * while the system keeps key and touch input from the screen (phone screen off).
      */
-    fun pasteIntoNode(node: AccessibilityNodeInfo): Boolean {
-        if (!verifyNodeForAction(node, "ACTION_PASTE")) return false
-        return node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-    }
+    internal fun pasteIntoNode(node: AccessibilityNodeInfo): Delivery = A11yTree.perform(node, AccessibilityNodeInfo.ACTION_PASTE, "ACTION_PASTE")
 }

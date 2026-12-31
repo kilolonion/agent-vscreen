@@ -84,6 +84,6 @@ object ManualScreen {
     }
 
     private fun label(ctx: Context, pkg: String): String = runCatching {
-        ctx.packageManager.let { pm -> pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }
+        ctx.packageManager.let { pm -> AppId.named(pm.getApplicationLabel(pm.getApplicationInfo(AppId.pkg(pkg), 0)).toString(), pkg) }
     }.getOrDefault(pkg)
 }

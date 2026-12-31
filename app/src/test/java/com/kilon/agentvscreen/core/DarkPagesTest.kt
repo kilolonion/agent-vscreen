@@ -131,9 +131,9 @@ class DarkPagesTest {
         val held = ArrayList<Int>()
         val was = VScreenShell.injector
         VScreenShell.injector = object : VScreenShell.Injector {
-            override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): Result<Boolean> { held += holdMs; return Result.success(true) }
-            override fun key(displayId: Int, code: Int) = Result.success(true)
-            override fun text(displayId: Int, text: String) = Result.success(true)
+            override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): InputReport { held += holdMs; return InputReport(Delivery.SENT) }
+            override fun key(displayId: Int, code: Int) = InputReport(Delivery.SENT)
+            override fun text(displayId: Int, text: String) = InputReport(Delivery.SENT)
             override fun pointer(displayId: Int, op: Int, pointerId: Int, x: Float, y: Float) = Result.success(true to 1)
         }
         try {

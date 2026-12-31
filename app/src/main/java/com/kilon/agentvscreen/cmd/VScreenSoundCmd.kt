@@ -14,7 +14,7 @@ internal fun VScreenOffloadHandler.soundCmd(args: OffloadArgs): NativeOffloadRes
     fun name(pkg: String) = VScreenKnowledge.label(pkg) ?: pkg
     fun app(i: Int): String {
         val q = p.getOrNull(i) ?: throw ActionError("INVALID_ARGS", tr(S.vscreen_sound_cmd_name_the_app_or_package))
-        return VScreenKnowledge.resolveApp(q) ?: throw ActionError("APP_NOT_FOUND", tr(S.vscreen_sound_cmd_not_found_apps_lists_installed, q))
+        return VScreenKnowledge.resolveApp(q)?.let(com.kilon.agentvscreen.core.AppId::pkg) ?: throw ActionError("APP_NOT_FOUND", tr(S.vscreen_sound_cmd_not_found_apps_lists_installed, q))
     }
     fun onOff(i: Int): Boolean = when (p.getOrNull(i)?.lowercase()) {
         "on", "true", "1", "开" -> true; "off", "false", "0", "关" -> false

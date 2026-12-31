@@ -122,7 +122,8 @@ internal object VScreenHandoff {
         for ((task, comp, err) in r.refused) {
             val pkg = comp?.substringBefore('/') ?: continue
             val launcher = VScreenShell.resolveLauncher(pkg) ?: continue
-            val res = VScreenShell.run(arrayOf("am", "start", "--display", displayId.toString(), "--windowingMode", "1",
+            val copy = VScreenShell.taskSource(displayId)?.firstOrNull { it.taskId == task }?.pkg ?: pkg
+            val res = VScreenShell.run(arrayOf("am", "start", *AppId.userArgs(copy), "--display", displayId.toString(), "--windowingMode", "1",
                 "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-f", "0x10000000", "-n", launcher), 10_000L)
             lines += "task $task: $err; full-screen launch exit ${res.exitCode}"
         }
@@ -153,13 +154,21 @@ internal object VScreenHandoff {
             present = present || tasksOn(display).any { it.taskId == taskId }
         }
         if (!present) return false
-        val comp = VScreenShell.resolveLauncher(pkg) ?: return false
-        val argv = (if (display == 0) arrayOf("am", "start") else arrayOf("am", "start", "--display", display.toString())) +
-            arrayOf("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", comp)
-        VScreenShell.run(argv, 10_000L)
+        if (!toFront(pkg, display)) return false
         repeat(8) { Thread.sleep(250); if (VScreenShell.topPackage(display) == pkg) return true }
         return false
     }
+
+    /** As a tap on its icon: the app's task comes to the front of [display] with its page. False: it has no icon. */
+    private fun toFront(pkg: String, display: Int): Boolean {
+        val comp = VScreenShell.resolveLauncher(pkg) ?: return false
+        VScreenShell.run(arrayOf("am", "start") + AppId.userArgs(pkg) + (if (display == 0) emptyArray() else arrayOf("--display", display.toString())) +
+            arrayOf("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", comp), 10_000L)
+        return true
+    }
+
+    /** The user's "Open" for a dual app that is with them. */
+    fun showOnMain(pkg: String) { com.kilon.agentvscreen.host.quiet("show-on-main") { toFront(pkg, 0) } }
 
     /** The user's own button (full-screen view): put the app on the background screen in front of them. */
     fun userToMain(ctx: Context, sessionId: String): Pair<Boolean, String> {

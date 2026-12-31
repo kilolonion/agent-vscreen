@@ -8,6 +8,8 @@ import com.kilon.agentvscreen.core.Control
 import com.kilon.agentvscreen.core.TaskLog
 import com.kilon.agentvscreen.core.VScreenDisplay
 import com.kilon.agentvscreen.core.VScreenRemoteDisplay
+import com.kilon.agentvscreen.core.Delivery
+import com.kilon.agentvscreen.core.InputReport
 import com.kilon.agentvscreen.core.VScreenShell
 import com.kilon.agentvscreen.core.VScreenStore
 import com.kilon.agentvscreen.core.withTestDisplay
@@ -34,17 +36,18 @@ class LiveRulesTest {
     private val runner = VScreenShell.runner
     /** What reached the screen. */
     private val sent = CopyOnWriteArrayList<String>()
+    private var answer = Delivery.SENT
 
     @Before fun setUp() {
         VScreenStore.init(ctx); Audit.init(ctx); TaskLog.init(ctx)
         // Named like the app list, whose words are not read before a press: no recogniser has to start for these tests.
         VScreenShell.taskSource = { listOf(VScreenRemoteDisplay.DisplayTask(1, "$SHOP/.LiveHomeActivity", true, 1, null)) }
-        fun <T> note(what: String, r: T): Result<T> { sent += what; return Result.success(r) }
+        fun note(what: String): InputReport { sent += what; return InputReport(answer) }
         VScreenShell.injector = object : VScreenShell.Injector {
-            override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int) = note("tap $x1,$y1", true)
-            override fun key(displayId: Int, code: Int) = note("key $code", true)
-            override fun text(displayId: Int, text: String) = note("text $text", true)
-            override fun pointer(displayId: Int, op: Int, pointerId: Int, x: Float, y: Float) = note("finger $op", true to 1)
+            override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int) = note("tap $x1,$y1")
+            override fun key(displayId: Int, code: Int) = note("key $code")
+            override fun text(displayId: Int, text: String) = note("text $text")
+            override fun pointer(displayId: Int, op: Int, pointerId: Int, x: Float, y: Float) = note("finger $op").let { Result.success(true to 1) }
         }
     }
     @After fun restore() {
@@ -111,6 +114,18 @@ class LiveRulesTest {
         assertEquals(listOf("key 4"), sent)
     }
     private fun blanked(d: VScreenDisplay, now: Boolean) = VScreenDisplay::class.java.getDeclaredField("latestAllZero").apply { isAccessible = true }.setBoolean(d, now)
+
+    /** Whether it did anything is for the model to see; told that it failed, it would do it again. */
+    @Test fun anInputThatMayHaveWorkedIsNotCalledFailed() = session { d, screen, hands ->
+        answer = Delivery.UNKNOWN
+        screen.shows(1, page(d, 240, at = 10))
+        assertEquals(LiveOutcome.DONE, hands.perform(step(1, there, LiveCommand.Tap)))
+        assertEquals(LiveOutcome.DONE, hands.perform(step(1, LiveCommand.Type("abc"))))
+        assertEquals("INPUT_UNKNOWN", hands.why)
+        assertEquals("each of them once", listOf("tap 100,120", "text abc"), sent)
+        answer = Delivery.NOT_SENT
+        assertEquals(LiveOutcome.FAILED, hands.perform(step(1, LiveCommand.Fling(0, 120))))
+    }
 
     @Test fun whatIsTypedStaysOutOfTheRecords() = session { d, screen, hands ->
         screen.shows(1, page(d, 240, at = 10))

@@ -80,11 +80,17 @@ object AppCatalog {
     }
 
     /** The launchable ones (pickers), without this app. */
-    fun launchable(): List<App> = all().filter { it.launchable && it.pkg != appCtx?.packageName }
+    fun launchable(): List<App> = all().filter { it.launchable && it.pkg != appCtx?.packageName }.let { l -> (l + copiesOf(l)).sortedBy { it.label.lowercase() } }
+
+    /** The dual apps ([AppId]) among [apps]. Each has the name and the pages of the app it is a copy of. */
+    private fun copiesOf(apps: List<App>): List<App> {
+        val by = apps.filter { it.launchable }.associateBy { it.pkg }
+        return AppId.copies().mapNotNull { id -> by[AppId.pkg(id)]?.let { App(AppId.named(it.label, id), id, true) } }
+    }
 
     /** Launcher entries plus app labels as (label, pkg), the shape findApps has always worked on. */
     fun pairs(): Pair<List<Pair<String, String>>, List<Pair<String, String>>> {
-        val a = all()
+        val a = all().let { it + copiesOf(it) }
         return a.filter { it.launchable }.map { it.label to it.pkg } to a.map { (it.appLabel ?: it.label) to it.pkg }
     }
 
@@ -93,7 +99,7 @@ object AppCatalog {
         icons.get(pkg)?.let { return it }
         val c = appCtx ?: return null
         return runCatching {
-            val d = c.packageManager.getApplicationIcon(pkg)
+            val d = c.packageManager.getApplicationIcon(AppId.pkg(pkg))
             val b = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
             val cv = android.graphics.Canvas(b); d.setBounds(0, 0, sizePx, sizePx); d.draw(cv)
             b

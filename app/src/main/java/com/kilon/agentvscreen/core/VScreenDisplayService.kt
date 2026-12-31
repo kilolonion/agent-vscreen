@@ -39,13 +39,15 @@ import android.view.Surface
  *   CREATE   in: name, width, height, dpi, flags, Surface  out: status, displayId | message
  *   RELEASE  in: displayId                                 out: status
  *   PING     out: status, uid
- *   INJECT_KEY   in: displayId, keyCode, longPress(0/1)            out: status, injected(0/1)
- *   INJECT_DRAG  in: displayId, x1, y1, x2, y2, durationMs, holdMs  out: status, injected(0/1), [dropped(0/1)]
- *                (2.0.2-beta3: dropped = the system answered the final event with "not delivered"; older services omit it)
+ *   INJECT_KEY   in: displayId, keyCode, longPress(0/1), epoch, until   out: status, report
+ *                (protocol 35: every INJECT_* ends with its epoch and the elapsed realtime after which no
+ *                new event goes down, and answers with an [InputReport]: delivery, sent, of, slowest event in ms, dropped(0/1))
+ *   INJECT_DRAG  in: displayId, x1, y1, x2, y2, durationMs, holdMs  out: status, report
+ *                (2.0.2-beta3: dropped = the system answered the final event with "not delivered")
  *                (x1,y1)==(x2,y2) is a tap / long press of holdMs)
  *   REMOVE_TASK  in: taskId, expectedDisplayId                    out: status, removed(0/1)
  *                (v27: refused unless the system says the task is on expectedDisplayId)
- *   LIST_TASKS   in: displayId                                    out: status, n, n × (taskId, component, visible, activityType, rootTop)
+ *   LIST_TASKS   in: displayId                                    out: status, n, n × (taskId, component, visible, activityType, rootTop, windowingMode, userId)
  *   FOCUSED      in: -                                            out: status, displayId, taskId (-1 = unknown)
  *   FOCUS_TASK   in: taskId, [expected display]                                       out: status, ok(0/1)
  *   MOVE_TASK    in: taskId, displayId, [expected source display]                   out: status, moved(0/1), detail
@@ -58,7 +60,7 @@ import android.view.Surface
  *   POINTER      in: displayId, op(0 down,1 move,2 up,3 cancel own side), pointerId, x, y, epoch
  *                out: status, injected(0/1), activePointers
  *                (fingers stay down between calls: joystick, hold-and-look, two-finger play)
- *   FENCE        in: displayId, epoch, agentAllowed                out: status, agent fingers cancelled
+ *   FENCE        in: displayId, epoch, agentAllowed                out: status, agent fingers cancelled, epoch in force
  *                (1.4.2-beta6: every INJECT_* / POINTER ends with its epoch; see InputFence)
  *   APS          in: op, pkg, ...   Honor/Huawei per-app resolution (aps_service, IHwApsManager)
  *                op 0 GET     out: status, available, [resolution, dynamicRatio, hasEntry, entryBytes] | reason
@@ -606,34 +608,37 @@ class VScreenDisplayService : Binder {
                 }
                 INJECT_KEY -> {
                     val id = data.readInt(); val key = data.readInt(); val longPress = data.readInt() != 0
-                    val epoch = epochOf(data)
-                    out.writeInt(0); out.writeInt(if (injectKey(id, key, longPress, epoch)) 1 else 0)
+                    val epoch = epochOf(data); val until = data.readLong()
+                    val r = injectKey(id, key, longPress, epoch, until)
+                    out.writeInt(0); r.write(out)
                 }
                 INJECT_COMBO -> {
                     val id = data.readInt(); val key = data.readInt(); val n = data.readInt()
                     val mods = IntArray(n) { data.readInt() }
-                    val epoch = epochOf(data)
-                    out.writeInt(0); out.writeInt(if (injectCombo(id, key, mods, epoch)) 1 else 0)
+                    val epoch = epochOf(data); val until = data.readLong()
+                    val r = injectCombo(id, key, mods, epoch, until)
+                    out.writeInt(0); r.write(out)
                 }
                 INJECT_TEXT -> {
                     val id = data.readInt(); val text = data.readString().orEmpty()
-                    val epoch = epochOf(data)
-                    out.writeInt(0); out.writeInt(if (injectText(id, text, epoch)) 1 else 0)
+                    val epoch = epochOf(data); val until = data.readLong()
+                    val r = injectText(id, text, epoch, until)
+                    out.writeInt(0); r.write(out)
                 }
                 INJECT_DRAG -> {
                     val id = data.readInt()
                     val x1 = data.readInt(); val y1 = data.readInt(); val x2 = data.readInt(); val y2 = data.readInt()
                     val dur = data.readInt(); val hold = data.readInt()
-                    val epoch = epochOf(data)
-                    val r = injectDrag(id, x1, y1, x2, y2, dur, hold, epoch)
-                    out.writeInt(0); out.writeInt(if (r.ok) 1 else 0); out.writeInt(if (r.dropped) 1 else 0)
+                    val epoch = epochOf(data); val until = data.readLong()
+                    val r = injectDrag(id, x1, y1, x2, y2, dur, hold, epoch, until)
+                    out.writeInt(0); r.write(out)
                 }
                 FENCE -> {
                     // 1.4.2-beta6 (protocol 15): a change of control. Returns once the agent's input in flight has ended.
                     val id = data.readInt(); val epoch = data.readLong(); val allowed = data.readInt() != 0
-                    fence.set(id, epoch, allowed)
+                    val inForce = fence.set(id, epoch, allowed)
                     val cancelled = synchronized(fence.lock(id)) { synchronized(fingers) { cancelFingers(id, epoch.coerceAtLeast(0L)) } }
-                    out.writeInt(0); out.writeInt(cancelled)
+                    out.writeInt(0); out.writeInt(cancelled); out.writeLong(inForce)
                 }
                 LIST -> {
                     val snap = synchronized(displays) {
@@ -703,13 +708,14 @@ class VScreenDisplayService : Binder {
                     val roots = all.filter { it.displayId == id }
                     val rows = roots.flatMap { r ->
                         // AOSP reports leaf IDs bottom first within each root. Report only the top leaf visible.
-                        r.children.asReversed().mapIndexed { i, c -> listOf(c.first, c.second, if (i == 0 && r.visible) 1 else 0, r.type, if (i == 0) r.top else null, r.mode) }
+                        r.children.asReversed().mapIndexed { i, c -> listOf(c.first, c.second, if (i == 0 && r.visible) 1 else 0, r.type, if (i == 0) r.top else null, r.mode, r.users[c.first] ?: -1) }
                     }
                     out.writeInt(0); out.writeInt(rows.size)
                     rows.forEach { row ->
                         out.writeInt(row[0] as Int); out.writeString(row[1] as String?); out.writeInt(row[2] as Int)
                         out.writeInt(row[3] as Int); out.writeString(row[4] as String?)
                         out.writeInt(row[5] as Int) // protocol 20: the root's window mode
+                        out.writeInt(row[6] as Int) // protocol 35: the user it runs as, -1 when the system does not say
                     }
                 }
                 FOCUSED -> {
@@ -829,7 +835,7 @@ class VScreenDisplayService : Binder {
                         }
                         1 -> {
                             gate.beat()
-                            out.writeInt(0)
+                            out.writeInt(0); out.writeInt(gate.boundPort); out.writeInt(gate.internalPort)
                         }
                         2 -> {
                             runCatching { gateTunnels.stopAll() }
@@ -1308,12 +1314,19 @@ class VScreenDisplayService : Binder {
     /** The control epoch an injection call carries (protocol 15); a caller without one is from before the fence. */
     private fun epochOf(data: Parcel): Long = if (data.dataAvail() >= 8) data.readLong() else InputFence.UNSET
 
-    /** The key events of [ups] go up as cancelled: the app drops them instead of acting on a key press. */
-    private fun cancelKeys(displayId: Int, downs: Collection<KeyEvent>) {
-        for (d in downs) runCatching {
-            inject(KeyEvent(d.downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, d.keyCode, 0, d.metaState,
-                KeyCharacterMap.VIRTUAL_KEYBOARD, d.scanCode, d.flags or KeyEvent.FLAG_CANCELED, InputDevice.SOURCE_KEYBOARD), displayId)
-        }
+    /**
+     * The one way keys go out ([KeyRun]). [until] (elapsed realtime): no new key goes down after it. The last event waits
+     * until it is queued, so the caller's read-back sees all of it.
+     */
+    private fun sendKeys(displayId: Int, epoch: Long, until: Long, confirmLast: Boolean, keys: List<KeyRun.Key<KeyEvent>>): InputReport = synchronized(fence.lock(displayId)) {
+        KeyRun<KeyEvent>(SystemClock::elapsedRealtime, until, { fence.admits(displayId, epoch) },
+            send = { e, confirm -> inject(e, displayId, if (confirm) 1 else 0) },
+            // The app drops a key that comes up cancelled instead of acting on it.
+            cancel = { d -> runCatching {
+                inject(KeyEvent(d.downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, d.keyCode, 0, d.metaState,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD, d.scanCode, d.flags or KeyEvent.FLAG_CANCELED, InputDevice.SOURCE_KEYBOARD), displayId)
+            } },
+        ).run(keys, confirmLast)
     }
 
     /** Displays input may go to, decided once per display (ids are not reused while the service lives). */
@@ -1343,24 +1356,16 @@ class VScreenDisplayService : Binder {
         return injector.second.invoke(injector.first, event, mode) as Boolean
     }
 
-    private fun injectKey(displayId: Int, code: Int, longPress: Boolean, epoch: Long): Boolean = synchronized(fence.lock(displayId)) {
-        if (!fence.admits(displayId, epoch)) return@synchronized false
-        val now = SystemClock.uptimeMillis()
-        val kf = keyFlags(code)
-        val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
-            kf, InputDevice.SOURCE_KEYBOARD)
-        var ok = inject(down, displayId)
-        if (longPress) {
-            Thread.sleep(600)
-            // Fenced out while held: the key goes up cancelled, never as a long press.
-            if (!fence.admits(displayId, epoch)) { cancelKeys(displayId, listOf(down)); return@synchronized false }
-            val t = SystemClock.uptimeMillis()
-            ok = inject(KeyEvent(now, t, KeyEvent.ACTION_DOWN, code, 1, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
-                kf or KeyEvent.FLAG_LONG_PRESS, InputDevice.SOURCE_KEYBOARD), displayId) && ok
-        }
-        val up = KeyEvent(now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
-            kf, InputDevice.SOURCE_KEYBOARD)
-        inject(up, displayId) && ok
+    private fun injectKey(displayId: Int, code: Int, longPress: Boolean, epoch: Long, until: Long): InputReport {
+        val flags = keyFlags(code)
+        val downAt = SystemClock.uptimeMillis()
+        fun key(action: Int, repeat: Int = 0, more: Int = 0, waitMs: Long = 0L) = KeyRun.Key(code, action == KeyEvent.ACTION_DOWN, {
+            KeyEvent(downAt, SystemClock.uptimeMillis(), action, code, repeat, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags or more, InputDevice.SOURCE_KEYBOARD)
+        }, waitMs)
+        return sendKeys(displayId, epoch, until, confirmLast = false, listOfNotNull(
+            key(KeyEvent.ACTION_DOWN),
+            if (longPress) key(KeyEvent.ACTION_DOWN, repeat = 1, more = KeyEvent.FLAG_LONG_PRESS, waitMs = 600L) else null,
+            key(KeyEvent.ACTION_UP)))
     }
 
     /**
@@ -1369,44 +1374,38 @@ class VScreenDisplayService : Binder {
      * then the modifiers come up in reverse. Apps that read the meta state of the key and apps that track the
      * modifier keys themselves both see Ctrl+A.
      */
-    private fun injectCombo(displayId: Int, code: Int, mods: IntArray, epoch: Long): Boolean = synchronized(fence.lock(displayId)) {
-        if (!fence.admits(displayId, epoch)) return@synchronized false
+    private fun injectCombo(displayId: Int, code: Int, mods: IntArray, epoch: Long, until: Long): InputReport {
         fun metaOf(m: Int) = when (m) {
             KeyEvent.KEYCODE_CTRL_LEFT -> KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
             KeyEvent.KEYCODE_SHIFT_LEFT -> KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
             KeyEvent.KEYCODE_ALT_LEFT -> KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
             else -> 0
         }
-        val now = SystemClock.uptimeMillis()
-        fun ev(action: Int, k: Int, meta: Int) = KeyEvent(now, SystemClock.uptimeMillis(), action, k, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD)
+        val downAt = SystemClock.uptimeMillis()
+        fun key(action: Int, k: Int, meta: Int) = KeyRun.Key(k, action == KeyEvent.ACTION_DOWN, {
+            KeyEvent(downAt, SystemClock.uptimeMillis(), action, k, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD)
+        })
         var meta = 0
-        var ok = true
-        for (m in mods) { meta = meta or metaOf(m); ok = inject(ev(KeyEvent.ACTION_DOWN, m, meta), displayId) && ok }
-        ok = inject(ev(KeyEvent.ACTION_DOWN, code, meta), displayId) && ok
-        ok = inject(ev(KeyEvent.ACTION_UP, code, meta), displayId) && ok
-        for (m in mods.reversed()) { meta = meta and metaOf(m).inv(); ok = inject(ev(KeyEvent.ACTION_UP, m, meta), displayId, if (m == mods.first()) 1 else 0) && ok }
-        ok
+        return sendKeys(displayId, epoch, until, confirmLast = true, buildList {
+            for (m in mods) { meta = meta or metaOf(m); add(key(KeyEvent.ACTION_DOWN, m, meta)) }
+            add(key(KeyEvent.ACTION_DOWN, code, meta)); add(key(KeyEvent.ACTION_UP, code, meta))
+            for (m in mods.reversed()) { meta = meta and metaOf(m).inv(); add(key(KeyEvent.ACTION_UP, m, meta)) }
+        })
     }
 
     /**
      * 1.2: characters as key events on [displayId], the way the system's own `input text` makes them (the virtual
      * keyboard's character map), but sent from here with the display id set. False when a character has no key.
      */
-    private fun injectText(displayId: Int, text: String, epoch: Long): Boolean = synchronized(fence.lock(displayId)) {
-        if (text.isEmpty()) return@synchronized true
-        val events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray()) ?: return@synchronized false
-        var ok = true
-        val down = LinkedHashMap<Int, KeyEvent>()
-        for ((i, e) in events.withIndex()) {
-            // 1.4.2-beta6: asked before every key: once fenced out, the keys still down go up cancelled and the rest is dropped.
-            if (!fence.admits(displayId, epoch)) { cancelKeys(displayId, down.values); return@synchronized false }
-            val ev = KeyEvent(e.downTime, SystemClock.uptimeMillis(), e.action, e.keyCode, e.repeatCount, e.metaState,
-                KeyCharacterMap.VIRTUAL_KEYBOARD, e.scanCode, e.flags, InputDevice.SOURCE_KEYBOARD)
-            // The last event waits until it is queued, so the caller's read-back sees the whole text.
-            ok = inject(ev, displayId, if (i == events.lastIndex) 1 else 0) && ok
-            if (e.action == KeyEvent.ACTION_DOWN) down[e.keyCode] = ev else down.remove(e.keyCode)
-        }
-        ok
+    private fun injectText(displayId: Int, text: String, epoch: Long, until: Long): InputReport {
+        if (text.isEmpty()) return InputReport(Delivery.SENT)
+        val events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray()) ?: return InputReport(Delivery.NOT_SENT)
+        return sendKeys(displayId, epoch, until, confirmLast = true, events.map { e ->
+            KeyRun.Key(e.keyCode, e.action == KeyEvent.ACTION_DOWN, {
+                KeyEvent(e.downTime, SystemClock.uptimeMillis(), e.action, e.keyCode, e.repeatCount, e.metaState,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD, e.scanCode, e.flags, InputDevice.SOURCE_KEYBOARD)
+            })
+        })
     }
 
     private fun motion(downTime: Long, action: Int, x: Float, y: Float, flags: Int = 0): MotionEvent {
@@ -1423,24 +1422,25 @@ class VScreenDisplayService : Binder {
      * flinging on. Same start and end = tap (or long press with a long hold).
      * 1.2: [holdMs] < 0 = a swipe: even speed, no hold, the finger lifts while moving (lists fling).
      */
-    /** [dropped]: the system took the final event but would not deliver it (no window could get it, or its policy refused). */
-    private class DragResult(val ok: Boolean, val dropped: Boolean = false)
-
-    private fun injectDrag(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int, epoch: Long): DragResult = synchronized(fence.lock(displayId)) {
-        if (!fence.admits(displayId, epoch)) return@synchronized DragResult(false)
-        if (!mayInject(displayId)) return@synchronized DragResult(false)
+    private fun injectDrag(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int, epoch: Long, until: Long): InputReport = synchronized(fence.lock(displayId)) {
+        if (!fence.admits(displayId, epoch) || !mayInject(displayId) || SystemClock.elapsedRealtime() >= until) return@synchronized InputReport(Delivery.NOT_SENT)
         var dropped = false
         val downTime = SystemClock.uptimeMillis()
-        var ok = true
+        var sent = 0; var of = 0; var slow = 0L
+        fun counted(send: () -> Boolean): Boolean {
+            val t0 = SystemClock.elapsedRealtime()
+            of++
+            return send().also { if (it) sent++; slow = maxOf(slow, SystemClock.elapsedRealtime() - t0) }
+        }
         // 1.4.2-beta6: fenced out mid-gesture (takeover, Stop): no more events, and the finger is cancelled, not lifted.
         var fenced = false
         fun live(): Boolean { if (!fenced && !fence.admits(displayId, epoch)) fenced = true; return !fenced }
-        fun send(action: Int, x: Float, y: Float) {
+        fun send(action: Int, x: Float, y: Float): Boolean {
             val e = motion(downTime, action, x, y)
-            ok = inject(e, displayId) && ok
-            e.recycle()
+            return try { counted { inject(e, displayId) } } finally { e.recycle() }
         }
-        send(MotionEvent.ACTION_DOWN, x1.toFloat(), y1.toFloat())
+        // Refused at once: nothing is down, and nothing is there to be ended.
+        if (!send(MotionEvent.ACTION_DOWN, x1.toFloat(), y1.toFloat())) return@synchronized InputReport(Delivery.NOT_SENT)
         var lastX = x1.toFloat(); var lastY = y1.toFloat()
         try {
         if (x1 != x2 || y1 != y2) {
@@ -1474,15 +1474,20 @@ class VScreenDisplayService : Binder {
             val end = motion(downTime, if (fenced) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, lastX, lastY,
                 if (fenced) MOTION_FLAG_CANCELED else 0)
             // WAIT_FOR_RESULT answers false when InputDispatcher dropped the event (2.0.2-beta3, #48: on some ROMs the
-            // screen-off policy drops every injected touch on every display). The async retry still ends the finger.
-            val waited = runCatching { inject(end, displayId, 1) }
-            if (waited.getOrNull() == false && !fenced) dropped = true
-            val sent = waited.getOrDefault(false) ||
-                runCatching { inject(end, displayId, 0) }.getOrDefault(false)
+            // screen-off policy drops every injected touch on every display), or could not say in time: it may have got there,
+            // and an UP sent twice may be two taps. A CANCEL then ends the finger where the UP did not.
+            val ended = runCatching { inject(end, displayId, if (fenced) 0 else 1) }.getOrDefault(false)
+            counted { ended }
+            if (!ended && !fenced) {
+                dropped = true
+                val cancel = motion(downTime, MotionEvent.ACTION_CANCEL, lastX, lastY, MOTION_FLAG_CANCELED)
+                runCatching { inject(cancel, displayId, 0) }
+                cancel.recycle()
+            }
             end.recycle()
-            ok = sent && ok && !fenced
         }
-        DragResult(ok, dropped)
+        // Cut short by the user: part of it reached the app, however many events that were.
+        if (fenced) InputReport(Delivery.UNKNOWN, sent, of, slow) else InputReport.counted(sent, of, slow, dropped)
     }
 
     // ── held fingers (multi-touch across calls) ──────────────────────────────
@@ -1618,7 +1623,9 @@ class VScreenDisplayService : Binder {
 
     /** One root task as the system reports it: its display, child tasks (id, component), visibility, activity type, top activity. */
     private class Root(val displayId: Int, val children: List<Pair<Int, String?>>, val visible: Boolean, val type: Int, val top: String?,
-                       val rootId: Int = -1, val mode: Int = TaskWindows.UNDEFINED, val raw: Any? = null) {
+                       val rootId: Int = -1, val mode: Int = TaskWindows.UNDEFINED, val raw: Any? = null,
+                       /** Task id to the user it runs as. */
+                       val users: Map<Int, Int> = emptyMap()) {
         fun view() = TaskWindows.RootView(rootId, mode, type, children.map { it.first })
     }
 
@@ -1641,7 +1648,10 @@ class VScreenDisplayService : Binder {
         }
         val top = (pub(o, "topActivity") as? android.content.ComponentName)?.flattenToShortString()
         val rootId = (ownId ?: pub(o, "stackId") as? Int) ?: -1
-        return Root(disp, kids, (pub(o, "visible") as? Boolean) ?: false, type, top, rootId, modeOf(o), o)
+        val userIds = (pub(o, "childTaskUserIds") ?: pub(o, "taskUserIds")) as? IntArray
+        val user = pub(o, "userId") as? Int
+        val users = kids.mapIndexedNotNull { i, (task, _) -> (userIds?.getOrNull(i) ?: user)?.let { task to it } }.toMap()
+        return Root(disp, kids, (pub(o, "visible") as? Boolean) ?: false, type, top, rootId, modeOf(o), o, users)
     }
 
     /** The window mode of a task / root task info (TaskInfo.getWindowingMode, or its configuration's). */
@@ -2011,7 +2021,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 34
+        const val PROTOCOL = 35
         /** How long an app silenced ahead of its start may take to appear on the screen. */
         const val EXPECTED_MS = 20_000L
         /** Shizuku's reserved "destroy user service" transaction. */

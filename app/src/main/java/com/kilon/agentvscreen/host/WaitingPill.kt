@@ -52,6 +52,9 @@ object WaitingPill {
 
     fun detach() { job?.cancel(); job = null; hide() }
 
+    /** The accessibility service came or went (as [com.kilon.agentvscreen.ui.Overlay.rehost]). */
+    fun rehost() { scope.launch { view?.let { v -> val c = v.context.applicationContext; hide(); update(c) } } }
+
     private fun update(c: Context) {
         val n = waitingNow()
         if (n == 0 || AppFront.visible) hide() else show(c, n)

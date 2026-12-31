@@ -7,52 +7,10 @@ import com.kilon.agentvscreen.core.VScreenShell
 import com.kilon.agentvscreen.tr
 
 /**
- * 1.4.0-beta2: the one way to repair what Shizuku can repair. Before, turning accessibility on was written three times
- * (setup, the self-heal, `vscreen fix`), each with its own wait and its own words. Policy (when to try, how often, when
- * to stop trying) stays with the callers: A11yHeal (quietly in the background), Setup (the user tapped), fix (an agent
- * asked). The doing is here.
+ * 1.4.0-beta2: the one way to repair what Shizuku can repair, for whoever asks: Setup (the user tapped), `vscreen fix`
+ * (an agent). The accessibility service has its own ([A11y]).
  */
 object Heal {
-    private fun comp(ctx: Context) = "${ctx.packageName}/${VScreenAccessibilityService::class.java.name}"
-
-    private fun enabledList(): List<String> =
-        VScreenShell.run(arrayOf("settings", "get", "secure", "enabled_accessibility_services")).stdout.trim()
-            .split(':').filter { it.isNotBlank() && it != "null" }
-
-    private fun connected(waitMs: Long): Boolean {
-        val wait = Clock.Wait(waitMs)
-        while (true) {
-            if (VScreenAccessibilityService.getInstance() != null) return true
-            val left = wait.remainingMs(200)
-            if (left == 0L) return false
-            Thread.sleep(left)
-        }
-    }
-
-    /**
-     * Turn this app's read-only accessibility service on, keeping every other service in the list. [restart]: take it
-     * out first and put it back (re-binds a service that is on but sees nothing). Needs Shizuku.
-     */
-    fun accessibility(ctx: Context, restart: Boolean = false): Pair<Boolean, String> {
-        if (!Privileged.isReady()) {
-            val srcName = Privileged.name()
-            return false to tr(S.heal_fix_first_fix_no_privilege, srcName)
-        }
-        val me = comp(ctx)
-        val rest = enabledList().filter { it != me }
-        if (restart) {
-            if (rest.isEmpty()) VScreenShell.run(arrayOf("settings", "delete", "secure", "enabled_accessibility_services"))
-            else VScreenShell.run(arrayOf("settings", "put", "secure", "enabled_accessibility_services", rest.joinToString(":")))
-            Thread.sleep(500)
-        }
-        // Writing the list (ours last) also re-binds a crashed service.
-        val w = VScreenShell.run(arrayOf("settings", "put", "secure", "enabled_accessibility_services", (rest + me).joinToString(":")))
-        VScreenShell.run(arrayOf("settings", "put", "secure", "accessibility_enabled", "1"))
-        if (w.exitCode != 0) return false to tr(S.heal_accessibility_writing_system_settings_fa, w.combined.take(80))
-        return if (connected(4_000)) true to tr(S.heal_accessibility_turned_on_other_accessibil)
-        else false to tr(S.heal_accessibility_the_setting_was_written)
-    }
-
     /** Battery exemption and background running, as a user would grant them by hand. */
     fun power(ctx: Context): Pair<Boolean, String> = com.kilon.agentvscreen.core.VScreenPower.whitelist(ctx)
 

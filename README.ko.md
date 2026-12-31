@@ -22,7 +22,7 @@
 Agent-VScreen은 보이지 않는 가상 화면에서 다른 앱을 열고 조작하므로 메인 화면을 그대로 사용할 수 있습니다. 작은 플로팅 창에서 AI가 하는 일을 확인하고 언제든지 제어권을 가져오거나 작업을 중지할 수 있습니다. AI 모델에 관계없이 `vscreen` CLI, MCP 또는 일반 HTTP로 사용할 수 있습니다.
 
 <!-- version:start -->
-- `main` 브랜치 버전: 2.1.1 (versionCode 126) · [최신 정식 버전 APK](https://github.com/kilolonion/agent-vscreen/releases/latest) · [모든 릴리스 / 베타](https://github.com/kilolonion/agent-vscreen/releases)
+- `main` 브랜치 버전: 2.1.2-beta1 (versionCode 127) · [최신 정식 버전 APK](https://github.com/kilolonion/agent-vscreen/releases/latest) · [모든 릴리스 / 베타](https://github.com/kilolonion/agent-vscreen/releases)
 <!-- version:end -->
 - 요구 사항: Android 11 이상(arm64, Android 14 이상 권장) · 패키지 이름: `com.kilon.agentvscreen` · 필요 권한: [Shizuku](https://shizuku.rikka.app/) / 호환 포크 또는 Root
 

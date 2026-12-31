@@ -173,7 +173,7 @@ object ExecAllowlist {
             "put" -> {
                 if (argv.size != 5) return "settings put requires key and value"
                 val key = argv[3]
-                val allowed = (ns == "secure" && (key == "enabled_accessibility_services" || key == "accessibility_enabled")) ||
+                val allowed = (ns == "secure" && key == "enabled_accessibility_services") ||
                     (ns == "global" && key == "stay_on_while_plugged_in")
                 if (allowed) null else "settings put key not allowed: $ns/$key"
             }
@@ -211,6 +211,7 @@ object ExecAllowlist {
             "appops" -> checkCmdAppops(argv, ownPkg)
             "package" -> checkCmdPackage(argv)
             "game" -> checkCmdGame(argv)
+            "user" -> if (argv.size == 4 && argv[2] == "list" && argv[3] == "-v") null else "cmd user restricted to list -v"
             "deviceidle" -> {
                 if (argv.size == 6 && argv[2] == "tempwhitelist" && argv[3] == "-d" &&
                     isPositiveInt(argv[4]) && ownPkg.isNotBlank() && argv[5] == ownPkg
@@ -298,7 +299,7 @@ object ExecAllowlist {
         var hasFilter = false
         while (i < argv.size) {
             when (argv[i]) {
-                "-U" -> i++
+                "-U", "-3" -> i++
                 "--user", "--uid" -> {
                     if (i + 1 >= argv.size || !isNonNegInt(argv[i + 1])) return "invalid ${argv[i]} value"
                     i += 2
@@ -333,8 +334,12 @@ object ExecAllowlist {
         return when (argv[1]) {
             "help" -> if (argv.size == 2) null else "am help takes no arguments"
             "force-stop" -> {
-                if (argv.size != 3) return "am force-stop requires exactly 1 package"
-                val pkg = argv[2]
+                // A dual app is stopped for its own user, or the user's own copy would end with it.
+                val pkg = when {
+                    argv.size == 3 -> argv[2]
+                    argv.size == 5 && argv[2] == "--user" && isNonNegInt(argv[3]) -> argv[4]
+                    else -> return "am force-stop requires exactly 1 package"
+                }
                 if (!PackageNames.isValid(pkg)) return "invalid package for force-stop"
                 if (pkg == ownPkg || pkg in PROTECTED_STOP_PKGS) return "protected package cannot be force-stopped"
                 null
@@ -377,6 +382,7 @@ object ExecAllowlist {
 
     private fun checkAmStart(argv: Array<String>, ownPkg: String): String? {
         if (argv.size < 3) return "am start requires arguments"
+        var otherUser = false
         var displayId: Int? = null
         var component: String? = null
         var i = 2
@@ -414,9 +420,19 @@ object ExecAllowlist {
                     if (i + 2 >= argv.size) return "incomplete extra $a"
                     i += 3
                 }
-                "--user" -> return "--user not allowed in am start"
+                // #165: the copy of an app that belongs to a dual-app user. A page of it, by name, and nothing of ours.
+                "--user" -> {
+                    if (!isPositiveInt(argv.getOrNull(i + 1).orEmpty())) return "invalid --user in am start"
+                    otherUser = true
+                    i += 2
+                }
                 else -> return "disallowed am start option: $a"
             }
+        }
+        if (otherUser) {
+            if (component == null || component.substringBefore('/') == ownPkg) return "am start --user needs another app's component"
+            // On the user's own screen only as a tap on its icon would.
+            if ((displayId ?: 0) <= 0 && !argv.toList().windowed(2).contains(listOf("-c", "android.intent.category.LAUNCHER"))) return "am start --user on the main screen only by its launcher entry"
         }
         if (displayId != null && displayId > 0 && ownPkg.isNotBlank()) {
             // Its one page made for the background screen: the app list a realtime session starts on.

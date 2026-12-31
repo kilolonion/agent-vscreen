@@ -275,6 +275,11 @@ class ApiServer(private val ctx: Context) {
         )
 
     private fun startWithGateOrFallbackLocked(port: Int) {
+        // It listens where it should, and there is no Gate to get: leave it be.
+        if (running && !usingGate && boundPort == port && com.kilon.agentvscreen.host.Privileged.isReady() && gateStatus() == null) {
+            syncTailnetOwnerLocked(port, ApiConfig.tailnet, gateOwnsTail = false, gateTailAddr = null)
+            return
+        }
         closeLocalLocked()
         val wantGateTail = wantSystemTailnetInGate()
         val gateRes = bindWithGateLocked(port, wantGateTail)
@@ -311,7 +316,8 @@ class ApiServer(private val ctx: Context) {
             critical = true,
             shouldRun = { !ss.isClosed },
         ) { ctx -> acceptLoop(ss, sendAcceptAck = true, ctx = ctx) }
-        val res = configureGateLocked(port, intPort, wantTail)
+        // An answer that was lost is asked for once more: the Gate may have taken it, and setting it up twice does no harm.
+        val res = configureGateLocked(port, intPort, wantTail) ?: gateStatus()?.let { configureGateLocked(port, intPort, wantTail) }
         if (res == null || res.boundPort <= 0) {
             acceptHandle?.stop(); acceptHandle = null
             com.kilon.agentvscreen.host.quiet("ApiServer:gate-fallback") { ss.close() }
@@ -347,7 +353,6 @@ class ApiServer(private val ctx: Context) {
 
     private fun bindAny(port: Int): Boolean {
         val taken = ArrayList<String>()
-        var sawOwnGate = false
         for (p in port until port + ApiConfig.PORT_SPAN) {
             if (p > 65535) break
             if (bindLocal(p)) {
@@ -357,17 +362,13 @@ class ApiServer(private val ctx: Context) {
                 onChange?.invoke()
                 return true
             }
-            if (PortHolder.isOwnGate(p)) {
-                sawOwnGate = true
-            } else {
-                taken += holderOf(p)
-            }
+            // Our own Gate holds it for this server and is asked again shortly. Beside it, agents would find a door that leads nowhere.
+            if (PortHolder.isOwnGate(p)) { onChange?.invoke(); return false }
+            taken += holderOf(p)
         }
         bindFailures++
-        if (taken.isNotEmpty() || !sawOwnGate) {
-            portBusy = true
-            lastError = tr(S.api_server_ports_to_are_all_taken, port, port + ApiConfig.PORT_SPAN - 1, taken.distinct().joinToString("、"), taken.distinct().joinToString(", "))
-        }
+        portBusy = true
+        lastError = tr(S.api_server_ports_to_are_all_taken, port, port + ApiConfig.PORT_SPAN - 1, taken.distinct().joinToString("、"), taken.distinct().joinToString(", "))
         onChange?.invoke()
         return false
     }
@@ -396,11 +397,13 @@ class ApiServer(private val ctx: Context) {
         return true
     }
 
-    /** Every port of the span taken: try the whole span again every 30 s, quietly (no attempt counter on screen). */
+    /** No port yet: try the whole span again, soon at first and then every 30 s, quietly (no attempt counter on screen). */
     private fun retryBind(port: Int) {
         retry = Thread({
+            var pause = 2_000L
             while (!Thread.currentThread().isInterrupted && server == null) {
-                try { Thread.sleep(30_000) } catch (_: InterruptedException) { break }
+                try { Thread.sleep(pause) } catch (_: InterruptedException) { break }
+                pause = minOf(pause * 2, 30_000L)
                 synchronized(bindLock) {
                     if (server != null || wantedPort != port) return@Thread
                     val wantGateTail = wantSystemTailnetInGate()
@@ -418,63 +421,56 @@ class ApiServer(private val ctx: Context) {
         }, "vscreen-http-rebind").apply { isDaemon = true }.also { it.start() }
     }
 
-    /**
-     * Who holds 127.0.0.1:[port], in the user's words: read from the kernel's socket table through Shizuku (which app,
-     * which user: a parallel space or clone shows as its own user), else asked over the port itself.
-     */
-    private fun holderOf(port: Int): String = runCatching { PortHolder.name(ctx, port) }.getOrNull() ?: portOwner(port)
-
-    /** Who holds 127.0.0.1:[port] — asked over the port itself (not on the main thread). */
-    private fun portOwner(port: Int): String = try {
-        Socket().use { s ->
-            s.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 800)
-            s.soTimeout = 1_500
-            s.getOutputStream().write("GET /v1/ping HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n".toByteArray())
-            val buf = ByteArray(4096); var n = 0
-            val inp = s.getInputStream()
-            while (n < buf.size) { val k = inp.read(buf, n, buf.size - n); if (k <= 0) break; n += k }
-            val txt = String(buf, 0, n, Charsets.UTF_8)
-            if ("agent-vscreen" in txt) {
-                val pid = Regex("\"pid\":(\\d+)").find(txt)?.groupValues?.get(1)
-                tr(S.api_server_another_agent_vscreen_process_still, pid?.let { "（pid $it）" } ?: "", pid?.let { " (pid $it)" } ?: "")
-            } else { portBusy = true; tr(S.api_server_another_program_is_using_this) }
-        }
-    } catch (e: java.net.SocketTimeoutException) {
-        tr(S.api_server_the_process_holding_it_does)
-    } catch (e: Exception) {
-        tr(S.api_server_the_port_was_just_released)
-    }
+    /** Who holds 127.0.0.1:[port], in the user's words, read from the kernel's socket table ([PortHolder]). */
+    private fun holderOf(port: Int): String = runCatching { PortHolder.name(ctx, port) }.getOrNull() ?: tr(S.api_server_another_program_is_using_this)
 
     /**
-     * 2.0.1-beta1 (test: on demand, after an app update, agents met a refused connection on every port, even after the
-     * user opened the app; switching to Always on fixed it): "running" only said our own socket was open, not that the
-     * port agents connect to answered (behind the Gate it is another process). This asks the port itself.
+     * Whether what agents connect to is this server: its own socket, or the Gate, which then says so itself. Null: the
+     * Gate gave no answer, so nothing is known. Never asked over the port: a connection there is a request, and wakes the app.
      */
-    internal fun reachable(): Boolean {
-        if (!running) return false
-        val p = boundPort.takeIf { it > 0 } ?: return false
-        if (usingGate) {
-            // Query Gate over Binder instead of opening a TCP socket to 127.0.0.1:p,
-            // because a TCP connection to Gate's port wakes On-Demand HostService!
-            val gatePort = com.kilon.agentvscreen.core.VScreenRemoteDisplay.gateStatusIfConnected()
-                ?.let { raw -> runCatching { JSONObject(raw).optInt("port", 0) }.getOrDefault(0) } ?: 0
-            if (gatePort == p) return true
-        }
-        return runCatching {
-            Socket().use { it.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), p), 800) }
-            true
-        }.getOrDefault(false)
+    internal fun reachable(): Boolean? {
+        if (!running || acceptHandle?.alive == false) return false
+        if (!usingGate) return true
+        return (gateStatus() ?: return null).let { it.first == boundPort && it.second == internalPort }
     }
 
-    /** Bind again when nothing answers on the agents' port and no bind is under way. Not on the main thread. */
-    fun heal(why: String): Boolean {
+    /** The port the Gate listens on and the one it forwards to; null when it does not answer. */
+    private fun gateStatus(): Pair<Int, Int>? = VScreenRemoteDisplay.gateStatusIfConnected()
+        ?.let { raw -> runCatching { JSONObject(raw).let { it.optInt("port") to it.optInt("internal_port") } }.getOrNull() }
+
+    /**
+     * Bind again when agents cannot reach this server and no bind is under way. Listening without the Gate works, but
+     * nothing wakes the app when it sleeps: this is also the moment to get it back. Not on the main thread.
+     */
+    fun heal(why: String): Boolean = heal(why, false)
+    /** [known]: it is known already that agents cannot reach this server. */
+    private fun heal(why: String, known: Boolean): Boolean {
         if (com.kilon.agentvscreen.host.ThermalGuard.locked || starting) return false
-        if (reachable()) return false
-        val port = ApiConfig.port
-        AppLogger.warning(TAG, "nothing answers on ${boundPort.takeIf { it > 0 } ?: "-"} ($why): binding again on $port")
-        start(port)
+        val lost = known || reachable() == false
+        if (!lost && (usingGate || !com.kilon.agentvscreen.host.Privileged.isReady() || gateStatus() == null)) return false
+        AppLogger.warning(TAG, if (lost) "agents cannot reach ${boundPort.takeIf { it > 0 } ?: "-"} ($why): binding again" else "listening without the gate ($why): binding again")
+        start(ApiConfig.port)
         return true
     }
+
+    /**
+     * Tells the Gate that the app is alive. It answers with what it holds, so a Gate that was replaced or stopped is
+     * noticed within a second and not when the next agent fails.
+     */
+    internal fun beat() {
+        if (!usingGate || starting || !com.kilon.agentvscreen.host.Privileged.isReady()) { beatsLost = 0; return }
+        val port = boundPort; val inner = internalPort
+        val held = VScreenRemoteDisplay.gateBeat().getOrElse {
+            if (++beatsLost == BEATS_LOST) AppLogger.warning(TAG, "the gate does not take the heartbeat: ${it.techMessage()}")
+            return
+        }
+        if (beatsLost >= BEATS_LOST) AppLogger.info(TAG, "the gate takes the heartbeat again")
+        beatsLost = 0
+        if (held != port to inner && usingGate && !starting && boundPort == port && internalPort == inner) heal("the gate holds $held", true)
+    }
+    /** Heartbeats in a row the Gate did not take. */
+    @Volatile internal var beatsLost = 0; private set
+    private val BEATS_LOST = 3
 
     private val stopGeneration = AtomicInteger()
     internal val continuationGeneration: Int get() = stopGeneration.get()
@@ -1210,8 +1206,8 @@ class ApiServer(private val ctx: Context) {
                 return NativeOffloadResult(0, tr(S.api_server_recorded_you_saved_the_agent, com.kilon.agentvscreen.BuildConfig.VERSION_NAME, where.take(80)))
             }
         }
-        com.kilon.agentvscreen.host.A11yHeal.maybeHeal(ctx, "command")
         val passive = com.kilon.agentvscreen.cmd.CommandSpec.isPassiveReadOnly(argv)
+        if (passive) com.kilon.agentvscreen.host.A11y.check(ctx, "command") else com.kilon.agentvscreen.host.A11y.use(ctx)
         val joinedTurn = Turns.beginCommand(session, passive)
         try {
             // 2.0.4-beta7: between commands the newest frame can be held back for up to a second; a command starts from it.

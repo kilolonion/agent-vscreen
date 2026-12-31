@@ -85,7 +85,7 @@ internal class Gate(
     @Volatile private var stopped: Boolean = false
     @Volatile private var server: ServerSocket? = null
     @Volatile private var wantPortStart: Int = 0
-    @Volatile private var internalPort: Int = 0
+    @Volatile var internalPort: Int = 0; private set
     /** The app's key ([GateSeal]); until the app has given it, one that nobody can answer to. */
     @Volatile private var seal: ByteArray = GateSeal.key
     @Volatile private var forwardTarget = ForwardTarget(0, false, "")
@@ -640,6 +640,9 @@ internal class Gate(
 
     fun statusJson(): JSONObject = JSONObject()
         .put("port", boundPort)
+        .put("internal_port", internalPort)
+        .put("beat_stale", isBeatStale())
+        .put("beat_age_ms", if (hasBeat) (clock.nowMs() - lastBeatMs).coerceAtLeast(0L) else JSONObject.NULL)
         .put("tail_address", tailAddress ?: JSONObject.NULL)
         .put("tail_port", tailBoundPort)
         .put("public_port", pubBoundPort)

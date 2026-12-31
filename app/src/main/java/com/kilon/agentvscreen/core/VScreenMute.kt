@@ -87,9 +87,10 @@ object VScreenMute {
      * [pkg] is being opened on the background screen. Until 2.1.1-beta8 it was silenced once its picture had settled, and
      * what it played first came out of the phone. Costs the opening nothing: it runs beside it. Same rules as [sync].
      */
-    fun opening(pkg: String, mainTop: String?) {
+    fun opening(id: String, mainTop: String?) {
+        val pkg = AppId.pkg(id)
         val c = ctx ?: return
-        if (!enabled || pkg == c.packageName || pkg == mainTop || VScreenShell.isProtected(pkg) || pkg in plays()) return
+        if (!enabled || pkg == c.packageName || pkg == mainTop?.let(AppId::pkg) || VScreenShell.isProtected(pkg) || pkg in plays()) return
         Thread { runCatching { if (VScreenRemoteDisplay.soundAhead(pkg).getOrDefault(false)) synchronized(ahead) { ahead += pkg } } }
             .apply { isDaemon = true; name = "vscreen-mute-ahead" }.start()
     }
@@ -101,8 +102,10 @@ object VScreenMute {
     fun sync(displayId: Int, mainTop: String?): List<String> {
         val c = ctx ?: return emptyList()
         if (!enabled) return emptyList()
-        val here = runCatching { VScreenHandoff.tasksOn(displayId).map { it.pkg } }.getOrNull() ?: return emptyList()
-        val want = here.filter { it != c.packageName && it != mainTop && !VScreenShell.isProtected(it) && it !in plays() }.toSet()
+        val here = runCatching { VScreenHandoff.tasksOn(displayId).map { AppId.pkg(it.pkg) } }.getOrNull() ?: return emptyList()
+        // The service silences a package for every user that has it, so the copy in front of the user decides for all.
+        val front = mainTop?.let(AppId::pkg)
+        val want = here.filter { it != c.packageName && it != front && !VScreenShell.isProtected(it) && it !in plays() }.toSet()
         val held = VScreenRemoteDisplay.soundList().getOrNull()?.toSet() ?: return emptyList()
         val early = synchronized(ahead) { ahead.toSet().also { ahead.clear() } }
         val codes = want.filter { it !in held || it in early }.associateWith { VScreenRemoteDisplay.soundMute(it).getOrNull() ?: 0 }
@@ -116,7 +119,8 @@ object VScreenMute {
     }
 
     /** Give [pkg] its sound back (handed over to the main screen). */
-    fun restore(pkg: String) {
+    fun restore(id: String) {
+        val pkg = AppId.pkg(id)
         if (VScreenRemoteDisplay.isConnected()) VScreenRemoteDisplay.soundGive(pkg)
         known = known - pkg
     }
@@ -265,7 +269,8 @@ object VScreenMute {
     }
 
     /** Mute [pkg] everywhere (package and its own UID record), kept until [unmute]. */
-    fun mute(pkg: String): Change {
+    fun mute(id: String): Change {
+        val pkg = AppId.pkg(id) // every copy of it
         if (!PackageNames.isValid(pkg)) return Change(false, null, "invalid-package")
         val copies = copies(pkg).map { (user, uid) -> user to uid?.takeIf { it % 100_000 >= 10_000 } }
         val op = everywhere(copies) { user, uid -> applyArgvs(PlayAudio.silenceArgvs(user, pkg, uid), PlayAudio.readArgv(user, pkg)) { PlayAudio.took(it) } }
@@ -285,7 +290,8 @@ object VScreenMute {
     }
 
     /** Give [pkg] its sound back on both records (whoever muted it). */
-    fun unmute(pkg: String): Change {
+    fun unmute(id: String): Change {
+        val pkg = AppId.pkg(id) // every copy of it
         if (!PackageNames.isValid(pkg)) return Change(false, null, "invalid-package")
         runCatching { if (VScreenRemoteDisplay.isConnected()) VScreenRemoteDisplay.soundGive(pkg) }
         val copies = copies(pkg)
@@ -298,7 +304,8 @@ object VScreenMute {
     }
 
     /** [pkg] keeps (true) or loses (false) its sound while on the background screen. */
-    fun setPlays(pkg: String, on: Boolean) {
+    fun setPlays(id: String, on: Boolean) {
+        val pkg = AppId.pkg(id)
         if (!PackageNames.isValid(pkg)) return
         put(K_PLAYS, if (on) plays() + pkg else plays() - pkg)
         resync()

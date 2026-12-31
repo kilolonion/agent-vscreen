@@ -37,9 +37,10 @@ class InputFence {
         fun cancels(epoch: Long, pointerId: Int): Boolean = (pointerId == USER_FINGER) == (epoch == USER)
     }
 
+    /** The two belong together: read apart, an old plan could meet the new permission. */
+    private class Rule(val epoch: Long, val agentAllowed: Boolean)
     private class Gate {
-        @Volatile var epoch = UNSET
-        @Volatile var agentAllowed = true
+        @Volatile var rule = Rule(UNSET, true)
         val lock = Any()
     }
 
@@ -48,18 +49,22 @@ class InputFence {
     private fun gate(displayId: Int): Gate = synchronized(gates) { gates.getOrPut(displayId) { Gate() } }
 
     /** May an injection that carries [epoch] reach [displayId] now? Asked before every event of a long injection. */
-    fun admits(displayId: Int, epoch: Long): Boolean = gate(displayId).let { admits(it.epoch, it.agentAllowed, epoch) }
+    fun admits(displayId: Int, epoch: Long): Boolean = gate(displayId).rule.let { admits(it.epoch, it.agentAllowed, epoch) }
 
     /** The one lock all input to [displayId] runs under. */
     fun lock(displayId: Int): Any = gate(displayId).lock
 
-    /** A change of control: from now on agent input needs [epoch] or newer, and is refused while ![agentAllowed]. */
-    fun set(displayId: Int, epoch: Long, agentAllowed: Boolean) {
+    /**
+     * A change of control: from now on agent input needs [epoch] or newer, and is refused while ![agentAllowed]. One that
+     * arrives after a newer one changes nothing: a late "allow" must not undo a Stop. Returns the epoch in force; a caller
+     * whose own is older has to go beyond it and say it again.
+     */
+    fun set(displayId: Int, epoch: Long, agentAllowed: Boolean): Long {
         val g = gate(displayId)
-        // The flag first: an injection reading between the two writes sees "not allowed", never "allowed with the old epoch".
-        g.agentAllowed = false
-        g.epoch = epoch
-        g.agentAllowed = agentAllowed
+        synchronized(g) {
+            if (g.rule.epoch == UNSET || epoch >= g.rule.epoch) g.rule = Rule(epoch, agentAllowed)
+            return g.rule.epoch
+        }
     }
 
     fun forget(displayId: Int) { synchronized(gates) { gates.remove(displayId) } }

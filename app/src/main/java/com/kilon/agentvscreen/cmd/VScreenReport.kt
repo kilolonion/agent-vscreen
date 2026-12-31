@@ -1557,10 +1557,10 @@ internal fun VScreenOffloadHandler.fourBlocks(
     var extraLookMs = 0L
     val mainPkgNow = mainTop()?.substringBefore('/')
     fun collectSystemToasts(endMs: Long): List<String> {
-        val vdPkg = snap.activity?.substringBefore('/') ?: actLoud?.startPkg
+        val vdPkg = (snap.activity?.substringBefore('/') ?: actLoud?.startPkg)?.let(com.kilon.agentvscreen.core.AppId::pkg)
         if (vdPkg.isNullOrBlank()) return emptyList()
         val evs = com.kilon.agentvscreen.host.VScreenAccessibilityService.recentToasts(vdPkg, received, endMs)
-        return formatSystemToasts(evs, vdPkg, mainPkgNow, received, endMs)
+        return formatSystemToasts(evs, vdPkg, mainPkgNow?.let(com.kilon.agentvscreen.core.AppId::pkg), received, endMs)
     }
     var toastLines: List<String> = collectSystemToasts(System.currentTimeMillis())
     /** What came up after the last step was done and its condition met. */

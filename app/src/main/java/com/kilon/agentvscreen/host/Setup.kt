@@ -44,7 +44,7 @@ object Setup {
                 ShizukuManager.State.READY -> if (sh.isSui) "Sui" else "Shizuku v${sh.version}"
             }),
             Item("overlay", tr(S.settings_floating_window), Settings.canDrawOverlays(ctx), tr(S.setup_the_screen_s_small_window)),
-            Item("accessibility", tr(S.setup_accessibility_read_only), VScreenAccessibilityService.getInstance() != null, tr(S.setup_more_accurate_element_lists_and)),
+            Item("accessibility", tr(S.setup_accessibility_read_only), A11y.connected || A11y.resting(ctx), tr(if (A11y.mode(ctx) == A11y.Mode.IN_USE) S.settings_a11y_in_use else S.setup_more_accurate_element_lists_and)),
             Item("notifications", tr(S.setup_notifications), NotificationManagerCompat.from(ctx).areNotificationsEnabled(), tr(S.setup_watch_alerts_hand_back_reminders)),
             Item("battery", tr(S.setup_battery_optimization_and_background_runn), pw.ok, when {
                 pw.ok && VScreenPower.resets > 0 -> tr(S.setup_battery_optimization_exemption_and_backg, VScreenPower.resets, VScreenPower.lastResetWhat)
@@ -86,7 +86,6 @@ object Setup {
     /** Grant everything Shizuku can grant. Returns one line per step. */
     fun grantAll(ctx: Context): List<String> {
         if (!Privileged.isReady()) return listOf(tr(S.setup_is_not_ready, Privileged.name()) + Privileged.notReadyHint())
-        A11yHeal.want(ctx)
         val pkg = ctx.packageName
         val out = ArrayList<String>()
         fun step(label: String, argv: Array<String>) {
@@ -96,7 +95,7 @@ object Setup {
         if (!Settings.canDrawOverlays(ctx)) step(tr(S.settings_floating_window), arrayOf("cmd", "appops", "set", pkg, "SYSTEM_ALERT_WINDOW", "allow"))
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             step(tr(S.setup_notifications), arrayOf("pm", "grant", pkg, Manifest.permission.POST_NOTIFICATIONS))
-        if (VScreenAccessibilityService.getInstance() == null) out += Heal.accessibility(ctx).let { (ok, m) -> (if (ok) "✓ " else "✗ ") + m }
+        if (!A11y.connected && !A11y.resting(ctx)) out += A11y.repair(ctx, byUser = true).let { (ok, m) -> (if (ok) "✓ " else "✗ ") + m }
         if (!VScreenPower.check(ctx).ok) out += Heal.power(ctx).let { (ok, m) -> (if (ok) "✓ " else "✗ ") + tr(S.setup_background_exemption, m) }
         if (out.isEmpty()) out += tr(S.setup_all_set)
         AppLogger.info("Setup", out.joinToString(" | "))

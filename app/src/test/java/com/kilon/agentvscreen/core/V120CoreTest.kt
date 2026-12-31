@@ -54,9 +54,9 @@ class V120CoreTest {
     @Test fun everyGestureGoesThroughTheOneInjector() {
         val seen = ArrayList<String>()
         VScreenShell.injector = object : VScreenShell.Injector {
-            override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): Result<Boolean> { seen += "g $displayId $x1,$y1>$x2,$y2 $durationMs $holdMs"; return Result.success(true) }
-            override fun key(displayId: Int, code: Int): Result<Boolean> { seen += "k $displayId $code"; return Result.success(true) }
-            override fun text(displayId: Int, text: String): Result<Boolean> { seen += "t $displayId $text"; return Result.success(true) }
+            override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): InputReport { seen += "g $displayId $x1,$y1>$x2,$y2 $durationMs $holdMs"; return InputReport(Delivery.SENT) }
+            override fun key(displayId: Int, code: Int): InputReport { seen += "k $displayId $code"; return InputReport(Delivery.SENT) }
+            override fun text(displayId: Int, text: String): InputReport { seen += "t $displayId $text"; return InputReport(Delivery.SENT) }
             override fun pointer(displayId: Int, op: Int, pointerId: Int, x: Float, y: Float): Result<Pair<Boolean, Int>> { seen += "p $op"; return Result.success(true to 1) }
         }
         assertTrue(VScreenShell.tap(4, 10, 20).ok)
@@ -72,9 +72,9 @@ class V120CoreTest {
 
     @Test fun injectionFailureIsSaidNotSwallowed() {
         VScreenShell.injector = object : VScreenShell.Injector {
-            override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): Result<Boolean> = Result.failure(IllegalStateException("service gone"))
-            override fun key(displayId: Int, code: Int): Result<Boolean> = Result.success(false)
-            override fun text(displayId: Int, text: String): Result<Boolean> = Result.success(false)
+            override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): InputReport = InputReport(Delivery.NOT_SENT, error = IllegalStateException("service gone"))
+            override fun key(displayId: Int, code: Int): InputReport = InputReport(Delivery.NOT_SENT)
+            override fun text(displayId: Int, text: String): InputReport = InputReport(Delivery.NOT_SENT)
             override fun pointer(displayId: Int, op: Int, pointerId: Int, x: Float, y: Float): Result<Pair<Boolean, Int>> = Result.success(false to 0)
         }
         val o = VScreenShell.tap(4, 1, 1)

@@ -38,6 +38,36 @@ object Changes {
     /** Releases ordered newest first. Add a new [Release] entry whenever versionCode bumps. */
     val releases: List<Release> = listOf(
         Release(
+            versionCode = 127,
+            versionName = "2.1.2-beta1",
+            items = listOf(
+                Item(Kind.NEW, Audience.BOTH, "支持应用双开",
+                    "可在副屏打开和操作双开应用，与你自己使用的那一份互不影响。",
+                    "Dual apps",
+                    "The phone's dual apps can be opened and operated on the background screen, apart from your own copy. apps lists them as package@999; use that name wherever an app is named, or launch <app> --user 999."),
+                Item(Kind.NEW, Audience.USER, "无障碍可仅在使用副屏时开启",
+                    "任务开始时自动开启，结束后自动关闭，减少银行等应用的安全提示。可在“设置 › 无障碍”中选择。",
+                    "Accessibility only while it is needed",
+                    "Turned on when a task starts and off when it ends, so bank apps have less to warn about. Choose it in Settings > Accessibility."),
+                Item(Kind.IMPROVED, Audience.USER, "Skydive 不再停在换页后",
+                    "修复换页后画面中断、操作长时间无响应的问题。",
+                    "Skydive no longer stops after a page change",
+                    "Fixes the picture ending on a page change, which left the session without a reaction for a long time."),
+                Item(Kind.IMPROVED, Audience.BOTH, "操作不会重复执行",
+                    "结果不确定时不再自动重试，避免重复点击或输入。",
+                    "Nothing is done twice",
+                    "An input whose outcome is not known is no longer repeated or tried another way. It ends with INPUT_UNKNOWN: look at the screen before sending it again."),
+                Item(Kind.IMPROVED, Audience.BOTH, "锁屏时输入更可靠",
+                    "部分机型锁屏时每次按键要等待数秒，现在会直接写入输入框。",
+                    "Typing works better behind the lock screen",
+                    "Some phones take seconds for every key while locked. Text then goes into the box directly, and a key that stalls no longer holds up Stop or the connection."),
+                Item(Kind.IMPROVED, Audience.BOTH, "连接更稳定",
+                    "副屏服务某项操作卡住时，不再影响停止、接管与其他命令；转发服务异常时自动恢复。",
+                    "Steadier connection",
+                    "One operation that hangs in the screen service no longer blocks Stop, takeover or other commands, and a forwarding service that was lost is set up again by itself."),
+            ),
+        ),
+        Release(
             versionCode = 126,
             versionName = "2.1.1",
             items = listOf(

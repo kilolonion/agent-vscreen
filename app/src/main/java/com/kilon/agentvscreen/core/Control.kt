@@ -22,8 +22,11 @@ import java.util.concurrent.atomic.AtomicLong
  * while the user holds the screen).
  */
 object Control {
-    /** Starts at the wall clock so it keeps rising across app restarts (the screen service outlives the app). */
-    private val epochRef = AtomicLong(System.currentTimeMillis())
+    /**
+     * Starts at the time since boot, so it keeps rising across app restarts: the screen service outlives the app, but not
+     * a reboot. (The wall clock, used before, goes back when the user sets it.)
+     */
+    private val epochRef = AtomicLong(Clock.monoMs())
     val epoch: Long get() = epochRef.get()
 
     private val userSide = ThreadLocal<Boolean?>()
@@ -31,6 +34,22 @@ object Control {
 
     /** A change of control: commands planned before it may no longer change the screen. */
     internal fun bump(): Long = epochRef.incrementAndGet()
+
+    /**
+     * Say to the service who may put input on [displayId]: always what holds at this moment, never what held when somebody
+     * asked for it, so a message that was late cannot undo the change after it. The service may know a newer epoch than
+     * ours (it outlived an app that had made many changes); then ours goes beyond it, or a Stop would be refused as old.
+     */
+    internal fun say(displayId: Int): Result<Int> = runCatching {
+        var cancelled = 0
+        repeat(8) {
+            val (e, allowed) = BackgroundOperation.control()
+            val (n, known) = VScreenRemoteDisplay.fence(displayId, e, allowed).getOrThrow()
+            cancelled += n
+            if (known > e) epochRef.compareAndSet(e, known + 1) else if (epoch == e) return@runCatching cancelled
+        }
+        throw IllegalStateException("control kept changing")
+    }
 
     /** Run [block] as the user's own input (the picture, the full screen page's keys and typing). */
     fun <T> asUser(block: () -> T): T {
@@ -83,16 +102,22 @@ object Control {
 
     /**
      * Tell the screen service about the change just made, in order with the user's touches (one serial thread), so
-     * the user's first finger lands only after the agent's gesture in flight was cancelled.
+     * the user's first finger lands only after the agent's gesture in flight was cancelled. A service that did not take
+     * it is told until it does: when it wakes up, it must not go by the old permission.
      */
-    internal fun fence(displayId: Int?, e: Long, agentAllowed: Boolean, complete: ((Boolean) -> Unit)? = null) {
-        if (displayId == null) { complete?.invoke(false); return }
+    internal fun fence(displayId: Int?) {
+        if (displayId == null) return
+        val e = epoch
         UserTouch.inOrder {
-            // A control change can be enqueued late. It must never re-enable a stopped screen.
-            if (epoch != e) { complete?.invoke(false); return@inOrder }
-            val result = runCatching { VScreenRemoteDisplay.fence(displayId, e, agentAllowed).getOrThrow() }
-            result.onFailure { com.kilon.agentvscreen.host.AppLogger.warning("Control", "fence $displayId failed: ${it.techMessage()}") }
-            complete?.invoke(result.isSuccess && epoch == e)
+            if (epoch != e) return@inOrder // the newer change is right behind this one
+            val why = say(displayId).exceptionOrNull() ?: return@inOrder
+            com.kilon.agentvscreen.host.AppLogger.warning("Control", "fence $displayId failed: ${why.techMessage()}")
+            Thread({
+                while (epoch == e && VScreenRemoteDisplay.isConnected()) {
+                    Thread.sleep(1_000)
+                    if (epoch == e && say(displayId).isSuccess) break
+                }
+            }, "vscreen-fence").apply { isDaemon = true }.start()
         }
     }
 }

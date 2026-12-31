@@ -111,10 +111,10 @@ internal object VScreenMap {
     fun init(context: Context) { if (appContext == null) appContext = context.applicationContext }
 
     private fun dir(): File? = appContext?.let { File(File(it.filesDir, "vscreen"), "maps").apply { mkdirs() } }
-    private fun file(pkg: String): File? = dir()?.let { File(it, VScreenStore.safeName(pkg) + ".json") }
+    private fun file(pkg: String): File? = dir()?.let { File(it, VScreenStore.safeName(AppId.pkg(pkg)) + ".json") }
     private fun arr(o: JSONObject, k: String): List<JSONObject> = o.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
 
-    @Synchronized fun load(pkg: String): AppMap = cache[pkg] ?: read(pkg).also { cache[pkg] = it }
+    @Synchronized fun load(id: String): AppMap = AppId.pkg(id).let { pkg -> cache[pkg] ?: read(pkg).also { cache[pkg] = it } }
 
     private fun read(pkg: String): AppMap {
         val m = AppMap(pkg)
@@ -294,7 +294,7 @@ internal object VScreenMap {
      * is saved; a later `note save` that rewrites the steps leaves it older than the segment ([pictureStale]).
      */
     fun pictureFile(pkg: String, name: String): File? = appContext?.let {
-        File(File(File(it.filesDir, "vscreen"), "lessons"), VScreenStore.safeName(pkg) + "/" + VScreenStore.safeName(name) + ".jpg")
+        File(File(File(it.filesDir, "vscreen"), "lessons"), VScreenStore.safeName(AppId.pkg(pkg)) + "/" + VScreenStore.safeName(name) + ".jpg")
     }
     fun savePicture(pkg: String, name: String, bmp: android.graphics.Bitmap): File? = runCatching {
         val f = pictureFile(pkg, name) ?: return null
@@ -313,7 +313,7 @@ internal object VScreenMap {
     // ── saved visual icons ───────────────────────────────────────────
 
     fun iconFile(pkg: String, name: String): File? = appContext?.let {
-        File(File(File(it.filesDir, "vscreen"), "icons"), VScreenStore.safeName(pkg) + "/" + VScreenStore.safeName(name) + ".jpg")
+        File(File(File(it.filesDir, "vscreen"), "icons"), VScreenStore.safeName(AppId.pkg(pkg)) + "/" + VScreenStore.safeName(name) + ".jpg")
     }
 
     @Synchronized fun icons(pkg: String): List<IconMark> = load(pkg).icons.toList()

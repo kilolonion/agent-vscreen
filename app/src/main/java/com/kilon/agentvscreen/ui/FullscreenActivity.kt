@@ -266,7 +266,7 @@ class FullscreenActivity : PageActivity() {
             val id = s.displayId ?: return@LaunchedEffect
             appLabel = withContext(Dispatchers.IO) {
                 runCatching { VScreenShell.topPackage(id) }.getOrNull()?.let { pkg ->
-                    runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+                    com.kilon.agentvscreen.core.VScreenOwnership.label(this@FullscreenActivity, pkg)
                 }
             }
         }

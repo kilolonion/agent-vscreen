@@ -482,7 +482,7 @@ private fun FixCard(problems: List<Readiness.Item>, setupLeft: Boolean) {
                 when (first?.code) {
                     "no_accessibility", "accessibility_cannot_see_display" -> {
                         busy = true
-                        Thread { val (ok, msg) = com.kilon.agentvscreen.host.Heal.accessibility(ctx, restart = first.code != "no_accessibility"); host.say(msg); if (ok) app.bump(); busy = false }.start()
+                        Thread { val (ok, msg) = com.kilon.agentvscreen.host.A11y.repair(ctx, restart = first.code != "no_accessibility", byUser = true); host.say(msg); if (ok) app.bump(); busy = false }.start()
                     }
                     // 2.0.5: off the main thread (five shell calls), and the card clears once every exemption is in
                     // effect. When they cannot all be granted, the vendor's own page is the user's part: open it.
@@ -618,7 +618,7 @@ private fun NeedsGroup(staged: Boolean) {
                         Thread { val line = com.kilon.agentvscreen.core.VScreenOwnership.handBack(ctx.applicationContext, g.pkg, "app"); host.say(line) }.start()
                     },
                     tr(S.overview_open)) {
-                    ctx.packageManager.getLaunchIntentForPackage(g.pkg)?.let { MainDisplay.start(ctx, it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    openOnMain(ctx, g.pkg)
                 }
             }
             FoldedRows(queue, keep = 1) { w ->

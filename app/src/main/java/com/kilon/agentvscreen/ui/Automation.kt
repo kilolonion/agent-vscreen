@@ -403,7 +403,7 @@ internal fun LessonsList(tick: Int) {
     val labels by produceState<Map<String, String>>(emptyMap(), allPkgs) {
         value = withContext(Dispatchers.IO) {
             allPkgs.associateWith { pkg ->
-                runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+                com.kilon.agentvscreen.core.VScreenOwnership.label(ctx, pkg)
             }
         }
     }
@@ -584,7 +584,7 @@ fun AppRoutinesPage(pkg: String) {
 
     val appLabel by produceState(pkg, pkg) {
         value = withContext(Dispatchers.IO) {
-            runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+            com.kilon.agentvscreen.core.VScreenOwnership.label(ctx, pkg)
         }
     }
 

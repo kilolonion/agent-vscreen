@@ -217,7 +217,7 @@ object DiagTriage {
             lastRemoteError = VScreenDisplay.lastRemoteError,
             lastBindError = VScreenRemoteDisplay.lastBindError,
             displayConnected = VScreenRemoteDisplay.isConnected(),
-            a11yConnected = VScreenAccessibilityService.connected.value,
+            a11yConnected = VScreenAccessibilityService.connected.value || A11y.resting(ctx),
             frozenUnresolved = Liveness.frozenUnresolved(),
             screenOnFreezes = Liveness.screenOnFreezes,
             thermalLocked = ThermalGuard.locked,

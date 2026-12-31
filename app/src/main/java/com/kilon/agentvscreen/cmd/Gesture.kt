@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.SystemClock
+import com.kilon.agentvscreen.core.InputRoute
 import com.kilon.agentvscreen.core.BackgroundOperation
 import com.kilon.agentvscreen.core.BackgroundOperation.ActionError
 import com.kilon.agentvscreen.core.Change
@@ -1167,16 +1168,7 @@ internal fun VScreenOffloadHandler.closedLoop(sid: String, d: VScreenDisplay, st
     var gestureVia: String? = null
 
     fun ensureTouchReady() {
-        val reach = com.kilon.agentvscreen.core.InputReach.probe(d.displayId)
-        val wakeOn = com.kilon.agentvscreen.core.VScreenStore.phoneScreenMode.value ==
-            com.kilon.agentvscreen.core.VScreenStore.PhoneScreenMode.WAKE_WHEN_NEEDED
-        val route = com.kilon.agentvscreen.core.InputRoute.choose(
-            reach = reach,
-            kind = com.kilon.agentvscreen.core.InputRoute.Kind.POINT_OR_GESTURE,
-            hasNode = false,
-            wakeEnabled = wakeOn,
-        )
-        gestureVia = executeWakeOrRefuse(d, route)
+        gestureVia = InputRoute.open(d.displayId, InputRoute.of(d.displayId, InputRoute.Kind.POINT_OR_GESTURE))
     }
 
     try {

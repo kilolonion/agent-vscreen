@@ -444,6 +444,7 @@ object Live {
         private fun claim(on: String?) {
             try {
                 ManualScreen.wakeService(app, "live")
+                com.kilon.agentvscreen.host.A11y.use(app)
                 if (closed) return
                 if (errand == null) {
                     ManualScreen.handOver()

@@ -75,7 +75,8 @@ internal object Codes {
         Code("CREATE_FAILED", Next.USER, "The screen could not be created. status says why."),
         Code("STALE_SCREEN", Next.LOOK, "This action was meant for an older screen that has been rebuilt."),
         Code("NOT_SUPPORTED", Next.USER, "This phone cannot do this (the screen service is unavailable). See degraded in status."),
-        Code("INPUT_FAILED", Next.LOOK, "The system did not accept the injected input."),
+        Code("INPUT_FAILED", Next.LOOK, "The system did not accept the injected input; nothing was done."),
+        Code("INPUT_UNKNOWN", Next.LOOK, "The input was sent, but only part of it is known to have arrived, or no answer came back. It may have worked. Look at the screen before you decide; sending it again could do it twice."),
         Code("INPUT_BLOCKED_SCREEN_OFF", Next.USER, "While the phone screen is off, the system blocks touch input on the background display. Use text-based tap, scroll, or typing instead, or ask the user to set 'When screen is off' to 'Wake when needed' in Settings, or turn the screen on."),
         // launch / handoff / stop
         Code("APP_NOT_FOUND", Next.FIX, "No launch entry for this package."),

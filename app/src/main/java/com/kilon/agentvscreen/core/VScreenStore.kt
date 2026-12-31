@@ -103,7 +103,7 @@ internal object VScreenStore {
 
     // ── app rules ─────────────────────────────────────────────────────────
 
-    fun ruleFor(pkg: String?): Rule? = pkg?.let { _rules.value[it] }
+    fun ruleFor(pkg: String?): Rule? = pkg?.let { _rules.value[it] ?: _rules.value[AppId.pkg(it)] }
 
     /** Only the settings screen calls this: the agent cannot change its own limits. */
     fun setRule(pkg: String, rule: Rule?) {

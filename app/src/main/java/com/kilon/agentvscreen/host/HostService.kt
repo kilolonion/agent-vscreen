@@ -194,7 +194,7 @@ class HostService : Service() {
         Overlay.attach(applicationContext)
         WaitingPill.attach(applicationContext)
         Presence.start(applicationContext)
-        A11yHeal.maybeHeal(applicationContext, "service start")
+        A11y.check(applicationContext, "service start")
         Tailnet.sync(applicationContext)
         PublicAccess.sync(applicationContext)
         com.kilon.agentvscreen.core.VScreenPower.heal(applicationContext, "service start")
@@ -215,6 +215,7 @@ class HostService : Service() {
                     kotlinx.coroutines.delay(OnDemand.CHECK_EVERY_MS)
                     try {
                         sleeperDog.beat()
+                        A11y.check(applicationContext, "watch")
                         val t = Clock.monoMs()
                         if (t - lastPublicCheck >= 60_000L) {
                             lastPublicCheck = t
@@ -322,9 +323,7 @@ class HostService : Service() {
         ) { ctx ->
             while (ctx.active) {
                 ctx.beat()
-                if (Privileged.isReady() && server?.usingGate == true) {
-                    runCatching { com.kilon.agentvscreen.core.VScreenRemoteDisplay.gateBeat() }
-                }
+                quiet("gate-beat") { server?.beat() }
                 Thread.sleep(1_000L)
             }
         }
@@ -411,6 +410,7 @@ class HostService : Service() {
         watch?.cancel(); sleeper?.cancel()
         watchWatchdog?.markStopped(); watchWatchdog = null
         sleeperWatchdog?.markStopped(); sleeperWatchdog = null
+        A11y.check(applicationContext, "service stopped")
         val mode = ServiceControl.now(this)
         Tailnet.onServiceDestroyed(applicationContext, mode)
         PublicAccess.onServiceDestroyed(applicationContext)

@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoFixHigh
@@ -274,6 +275,14 @@ fun SettingsTab(bottom: Dp) {
                 startAction = { SettingsIconBadge(Icons.Outlined.Key) },
                 onSelectedIndexChange = { i -> val v = com.kilon.agentvscreen.host.Privileged.Via.entries[i]
                     if (v != pv.via) scope.launch(Dispatchers.IO) { com.kilon.agentvscreen.host.Privileged.choose(ctx, v) } },
+            )
+            val a11yMode by com.kilon.agentvscreen.host.A11y.modeState.collectAsState()
+            OverlayDropdownPreference(
+                items = listOf(tr(S.settings_a11y_off), tr(S.settings_a11y_in_use), tr(S.settings_a11y_always)),
+                selectedIndex = (a11yMode ?: com.kilon.agentvscreen.host.A11y.mode(ctx)).ordinal,
+                title = tr(S.settings_a11y),
+                startAction = { SettingsIconBadge(Icons.Outlined.AccessibilityNew) },
+                onSelectedIndexChange = { i -> com.kilon.agentvscreen.host.A11y.choose(ctx, com.kilon.agentvscreen.host.A11y.Mode.entries[i]) },
             )
             ArrowPreference(
                 title = LANGUAGE,

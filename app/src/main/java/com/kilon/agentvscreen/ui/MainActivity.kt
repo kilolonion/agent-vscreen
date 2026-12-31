@@ -13,7 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import com.kilon.agentvscreen.BuildConfig
 import com.kilon.agentvscreen.api.ApiConfig
 import com.kilon.agentvscreen.core.BackgroundOperation
-import com.kilon.agentvscreen.host.A11yHeal
+import com.kilon.agentvscreen.host.A11y
 import com.kilon.agentvscreen.host.HostService
 import com.kilon.agentvscreen.host.Prefs
 import com.kilon.agentvscreen.host.Setup
@@ -175,7 +175,7 @@ class MainActivity : ComponentActivity(), AppHost {
         val appSections = buildList {
             // 2.0.4: the setup list in full for the copy; the summary names only what is missing.
             add(com.kilon.agentvscreen.host.DiagSection("setup", "setup",
-                full = items.joinToString("\n") { "${if (it.ok) "✓" else "✗"} ${it.key}: ${it.detail}" } + "\naccessibility self-heal: ${A11yHeal.lastResult ?: "-"}",
+                full = items.joinToString("\n") { "${if (it.ok) "✓" else "✗"} ${it.key}: ${it.detail}" } + "\naccessibility: ${A11y.mode(this@MainActivity)} (${A11y.lastResult ?: "-"})",
                 brief = items.filter { !it.ok }.joinToString("\n") { "✗ ${it.key}: ${it.detail}" }.ifEmpty { "all ${items.size} ok" }))
             if (request.includes(setOf(com.kilon.agentvscreen.host.FeedbackTopic.CONNECT))) {
                 add(com.kilon.agentvscreen.host.Readiness.connectionDiagnostic(this@MainActivity))

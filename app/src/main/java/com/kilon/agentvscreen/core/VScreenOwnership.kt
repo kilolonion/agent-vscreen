@@ -52,7 +52,7 @@ object VScreenOwnership {
     @Volatile private var lastOnScreen: Map<Int, String> = emptyMap()
 
     fun label(ctx: Context, pkg: String): String =
-        runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+        runCatching { AppId.named(ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(AppId.pkg(pkg), 0)).toString(), pkg) }.getOrDefault(pkg)
 
     /** The entry that blocks [session]'s actions now: an app of its that the user has, and it has not moved on. */
     fun blocking(session: String?): Given? = session?.let { s -> _given.value.values.firstOrNull { it.session == s && !it.agentMovedOn } }

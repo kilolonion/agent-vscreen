@@ -2,6 +2,8 @@ package com.kilon.agentvscreen.live
 
 import com.kilon.agentvscreen.core.BackgroundOperation as BO
 import com.kilon.agentvscreen.core.Control
+import com.kilon.agentvscreen.core.Delivery
+import com.kilon.agentvscreen.core.InputReport
 import com.kilon.agentvscreen.core.VScreenShell
 import org.junit.After
 import org.junit.Assert.*
@@ -19,9 +21,9 @@ class LiveEndTest {
     @Test fun manualEndHidesBeforePageDisposalAndRevokesAnInputAlreadyReadingAhead() {
         var injections = 0
         VScreenShell.injector = object : VScreenShell.Injector by injector {
-            override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): Result<Boolean> {
+            override fun gesture(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int, holdMs: Int): InputReport {
                 injections++
-                return Result.success(true)
+                return InputReport(Delivery.SENT)
             }
         }
         val plan = Control.epoch
