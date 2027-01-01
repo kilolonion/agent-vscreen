@@ -97,7 +97,7 @@ class V204DiagTest {
         val p = LogDigest.problems(line)
         assertEquals(1, p.size)
         val formatted = LogDigest.formatProblems(p, 5)
-        assertTrue(formatted, formatted.contains("Timed out waiting for Shizuku to start the screen service"))
+        assertTrue(formatted, formatted.contains("Timed out waiting for Shizuku to start the background screen service"))
         assertFalse(formatted, formatted.contains("<text "))
 
         val userLine = LogDigest.scrub("tap 张三 failed in com.tencent.mm")

@@ -63,7 +63,7 @@ class V200Beta9Test {
         assertEquals("operate", Policy.scopeOf(Policy.PRESETS.getValue(Tokens.FREE)))
         assertEquals("system", Policy.scopeOf(Policy.PRESETS.getValue(Tokens.FREE_SYSTEM)))
         // Display names (rainbow 00:52).
-        assertEquals(listOf("只看", "稳妥", "省心", "全权", "自定义"), Tokens.LEVELS.map { Policy.levelTitle(it) })
+        assertEquals(listOf("仅查看", "稳妥", "省心", "全权", "自定义"), Tokens.LEVELS.map { Policy.levelTitle(it) })
     }
 
     @Test fun widenedListsOnlyRowsThatAllowMore() {

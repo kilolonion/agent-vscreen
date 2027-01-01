@@ -69,6 +69,6 @@ class V200Beta11NgrokTest {
         val base = "https://name.ngrok-free.app"
         assertEquals(TunnelSelfTest.Ok, Ngrok.judge(base, 200, """{"resource":"$base/mcp"}"""))
         assertTrue((Ngrok.judge(base, 404, "ERR_NGROK_3200") as TunnelSelfTest.Failed).title.contains("离线"))
-        assertTrue((Ngrok.judge(base, 502, "ERR_NGROK_8012") as TunnelSelfTest.Failed).title.contains("转不到"))
+        assertTrue((Ngrok.judge(base, 502, "ERR_NGROK_8012") as TunnelSelfTest.Failed).title.contains("无法转发"))
     }
 }

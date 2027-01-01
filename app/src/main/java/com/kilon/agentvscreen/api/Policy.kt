@@ -9,7 +9,7 @@ import org.json.JSONObject
  * 2.0.0-beta8 (feedback 2–4, rainbow 00:52): what an agent may do, as one table per agent.
  *
  * Each row is a class of action, each cell how it is handled: allowed, asked on the phone, or not allowed. A level is
- * a preset of that table (只看 / 稳妥 / 省心 / 全权); the user can change any row of a preset for one agent (the page
+ * a preset of that table (仅查看 / 稳妥 / 省心 / 全权); the user can change any row of a preset for one agent (the page
  * marks the changed rows and can restore the preset) or start from 自定义. Widening a row takes a fingerprint,
  * narrowing applies at once. Per-app rules ("confirm every time" / read-only / blocked) stay separate: they are about apps,
  * not agents.

@@ -65,7 +65,7 @@ class StringsTest {
 
     @Test fun valuesFillInOrderAndLanguagesMayReorderThem() {
         I18n.choice = I18n.Lang.ZH
-        assertEquals("在天气里操作了 3 步", tr(S.tasks_in, "天气", 3, steps(3)))
+        assertEquals("在天气中操作了 3 步", tr(S.tasks_in, "天气", 3, steps(3)))
         I18n.choice = I18n.Lang.EN
         assertEquals("3 steps in Weather", tr(S.tasks_in, "Weather", 3, steps(3)))
         assertEquals("1 step", steps(1))

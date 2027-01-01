@@ -21,8 +21,8 @@ class DiagTriageTest {
     @Test fun issue146XiaomiShizukuTimeoutIsDetectedWithActionableHint() {
         val problems = LogDigest.problems(
             """
-            12-21 16:51:57.000 W/VScreenRemoteDisplay: remote create failed: Timed out waiting for Shizuku to start the screen service
-            12-21 16:51:57.010 W/VScreenDisplay: shell display unavailable (Timed out waiting for Shizuku to start the screen service); falling back to an app-owned display
+            12-21 16:51:57.000 W/VScreenRemoteDisplay: remote create failed: Timed out waiting for Shizuku to start the background screen service
+            12-21 16:51:57.010 W/VScreenDisplay: shell display unavailable (Timed out waiting for Shizuku to start the background screen service); falling back to an app-owned display
             """.trimIndent(),
         )
         val findings = DiagTriage.diagnose(
@@ -55,7 +55,7 @@ class DiagTriageTest {
         assertTrue(DiagTriage.diagnose(facts).isEmpty())
         assertTrue(DiagTriage.diagnose(facts.copy(lastBindError = "Display service disconnected")).isEmpty())
         assertTrue(DiagTriage.diagnose(facts.copy(privilegeVia = "root",
-            lastBindError = "Timed out waiting for Shizuku to start the screen service")).isEmpty())
+            lastBindError = "Timed out waiting for Shizuku to start the background screen service")).isEmpty())
     }
 
     @Test fun healthyStateProducesZeroTriageNoise() {
