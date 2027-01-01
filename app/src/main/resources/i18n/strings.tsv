@@ -118,6 +118,7 @@ app_back	ui	返回	Back	戻る	Atrás	返回	뒤로	Retour	Voltar	Назад	Kem
 app_collapse	ui	收起	Collapse	折りたたむ	Contraer	收合	접기	Réduire	Recolher	Свернуть	Ciutkan
 app_connect	ui	接入	Connect	接続	Conectar	連線	연결	Connexion	Conectar	Подключение	Hubungkan
 app_id_dual	ui	{0}（双开）	{0} (dual app)	{0}（デュアルアプリ）	{0} (app dual)	{0}（雙開）	{0}(듀얼 앱)	{0} (app double)	{0} (app duplicado)	{0} (клон)	{0} (aplikasi ganda)
+app_id_no_such_copy	agent	没有用户 {1} 的“{0}”：apps {0} 会列出它的双开（包名@用户）	There is no "{0}" of user {1}: apps {0} lists its dual apps (package@user)
 app_improved	ui	改进	Improved	改善	Mejorado	改善	개선	Amélioration	Melhorado	Улучшения	Ditingkatkan
 app_more	ui	还有 {0} 个	{0} more	ほか{0}件	{0} más	還有 {0} 個	외 {0}개	{0} de plus	Mais {0}	Ещё {0}	{0} lagi
 app_new	ui	新功能	New	新規	Nuevo	新功能	새 기능	Nouveauté	Novo	Новое	Baru

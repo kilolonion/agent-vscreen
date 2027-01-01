@@ -4,7 +4,7 @@
 
 ## Commands
 
-### `launch <app name|package> [--landscape] [--portrait] [--restart] [--user <<id>>] [--asked] [--keep] [--async]`
+### `launch <app name|package> [--landscape] [--portrait] [--restart] [--user <id>] [--asked] [--keep] [--async]`
 
 open an app (if not found, apps <keyword>). By default the screen fits the app; --keep switches to the existing page without rebuilding.
 Returns four blocks; [Done] also lists the notes, saved segments, saved icons and before/after steps kept for this app.
@@ -12,7 +12,7 @@ Returns four blocks; [Done] also lists the notes, saved segments, saved icons an
 - `--landscape` build the screen in landscape
 - `--portrait` build the screen in portrait
 - `--restart` cold start (stops the app first)
-- `--user <<id>>` the copy of a dual app, as apps lists it (com.example@999: --user 999, or that whole name)
+- `--user <id>` the copy of a dual app, as apps lists it (com.example@999: --user 999, or that whole name)
 - `--asked` the user is using this app on the main screen and has agreed when asked
 - `--keep` keep the screen's orientation and size as they are: no rebuild and no fitting it to the app (also when the app is not on it yet); an existing page of it is brought back. Not with --landscape/--portrait/--restart
 - `--async` do not wait for it: returns a task id at once, fetch the result later with task <id> (for long operations or short connection timeouts)

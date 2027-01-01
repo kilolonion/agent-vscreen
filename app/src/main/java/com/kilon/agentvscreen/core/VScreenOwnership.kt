@@ -177,8 +177,12 @@ object VScreenOwnership {
 
     // ── stretches: the one place that decides who moved an app between the screens ─────────────────────────────
 
-    /** An agent command that may move things (launch, act, stop, release): moves seen while it runs are ours. */
-    private class Stretch(val session: String, val pkgs: Set<String>, val at: Long = Clock.monoMs())
+    /** An agent command that may move things (launch, act, stop, release): moves seen while it runs are ours, for an
+     *  `act` ([sinceInput]) from its first input on: what the screens do before that is not its doing. */
+    private class Stretch(val session: String, val pkgs: Set<String>, val sinceInput: Boolean, val at: Long = Clock.monoMs()) {
+        private val admitted = Control.admitted
+        val acted: Boolean get() = !sinceInput || Control.admitted != admitted
+    }
     private val open = HashMap<Long, Stretch>()
     private var nextToken = 1L
     /** The last stretch that ended and when: an app that opens a page a moment after the last tap is still ours. */
@@ -188,22 +192,24 @@ object VScreenOwnership {
     private val leaks = HashMap<String, MutableList<String>>()
 
     /** A command of [session] that may touch apps [pkgs] starts. Returns the token for [stretchEnd]. */
-    fun stretchBegin(ctx: Context, session: String, pkgs: Collection<String?>): Long {
+    fun stretchBegin(ctx: Context, session: String, pkgs: Collection<String?>, sinceInput: Boolean = false): Long {
         val known = pkgs.filterNotNull().filter { it != ctx.packageName }.toSet()
         runCatching { tick(ctx) } // the baseline: what moved before this stretch is not ours
         // A session runs one command at a time: a stretch of it still open was left by a command that threw.
-        return synchronized(this) { open.values.removeAll { it.session == session }; val t = nextToken++; open[t] = Stretch(session, known); t }
+        return synchronized(this) { open.values.removeAll { it.session == session }; val t = nextToken++; open[t] = Stretch(session, known, sinceInput); t }
     }
 
     /** The stretch ends: one last look, then what of ours reached the main screen during it (null when nothing). */
     fun stretchEnd(ctx: Context, token: Long): String? {
-        val st = synchronized(this) { open.remove(token)?.also { lastEnded = it to Clock.monoMs() } } ?: return null
+        val st = synchronized(this) { open.remove(token)?.also { if (it.acted) lastEnded = it to Clock.monoMs() } } ?: return null
         runCatching { tick(ctx) }
         return synchronized(leaks) { leaks.remove(st.session) }?.distinct()?.joinToString(tr(S.agent_guide_sep))
     }
 
-    /** The stretch a move seen now belongs to: one running, or one that ended within [GRACE_MS]. */
-    @Synchronized private fun stretchNow(): Stretch? = open.values.also { v -> v.removeAll { Clock.monoMs() - it.at > 10 * 60_000L } }.lastOrNull()
+    @Synchronized private fun stretchRunning(): Stretch? = open.values.also { v -> v.removeAll { Clock.monoMs() - it.at > 10 * 60_000L } }.lastOrNull()
+
+    /** The stretch a move seen now belongs to: the one running, or one that ended within [GRACE_MS]; only one that has done something. */
+    @Synchronized private fun stretchNow(running: Stretch?): Stretch? = running?.takeIf { it.acted }
         ?: lastEnded?.takeIf { Clock.monoMs() - it.second < GRACE_MS }?.first
 
     private fun leak(session: String, ctx: Context, pkg: String, frontBefore: String?, frontNow: String?) {
@@ -267,8 +273,9 @@ object VScreenOwnership {
     @Synchronized private fun tick(ctx: Context) {
         val st = BackgroundOperation.state.value
         val vs = st.displayId
-        val stretch = stretchNow()
-        val session = st.ownerSessionId ?: stretch?.session
+        val running = stretchRunning()
+        val stretch = stretchNow(running)
+        val session = st.ownerSessionId ?: running?.session
         val readAt = android.os.SystemClock.elapsedRealtime()
         val main = VScreenHandoff.tasksOrNull(0) ?: return
         val onScreenTasks = if (vs == null) emptyList<VScreenHandoff.TaskRef>() else (VScreenHandoff.tasksOrNull(vs) ?: return)
@@ -279,7 +286,7 @@ object VScreenOwnership {
         val front = main.firstOrNull { it.visible }
         val frontBefore = lastFront
         if (session != null) {
-            val seen = see(lastOnScreen, onScreen, mainIds, lastMain, front, stretch?.pkgs.orEmpty(), _given.value.keys)
+            val seen = see(lastOnScreen, onScreen, mainIds, lastMain, front, running?.pkgs.orEmpty(), _given.value.keys)
             for ((id, pkg) in seen.moved) {
                 if (stretch != null) leak(session, ctx, pkg, frontBefore, front?.pkg)
                 record(ctx, Given(pkg, id, session, System.currentTimeMillis(), if (stretch != null) "ours" else "user",

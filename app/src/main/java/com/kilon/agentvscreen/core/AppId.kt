@@ -13,9 +13,6 @@ import com.kilon.agentvscreen.tr
  * command is built.
  */
 object AppId {
-    /** The users of dual apps by maker: Xiaomi, OPPO, OnePlus, vivo; Huawei and Honor; Samsung. */
-    private val DUAL_USERS = setOf(999, 128, 95)
-
     /** The user this app runs as: its apps carry no mark. */
     val ownUser: Int = runCatching { android.os.Process.myUid() / 100_000 }.getOrDefault(0)
 
@@ -37,41 +34,77 @@ object AppId {
     fun named(name: String, id: String): String = if (user(id) == null) name else tr(S.app_id_dual, name)
 
     /**
-     * The users that hold dual apps, from `cmd user list -v` (or `pm list users`). A work profile, a second space, a secure
-     * folder and Android's private space are users too, and nobody's business: only what is known to be a dual-app user counts,
-     * and a number a maker uses for that says nothing where the system calls the user something else.
+     * The users that hold dual apps and are running, from `cmd user list -v` (or `pm list users`, which has no types). A work
+     * profile, a second space, a secure folder and a private space are users too, and nobody's business. The system says what
+     * a user is in up to three ways, and they are asked from the clearest to the vaguest:
+     *  1. by name: Android's clone profile, or a maker's flag for it;
+     *  2. by number: a maker that keeps one for its dual apps takes it far above those Android hands out (10, 11, …). A full
+     *     user has to carry a maker's mark as well (Honor, ColorOS), or it is somebody's own space;
+     *  3. by Huawei's mark alone, on a user that is neither a profile nor a full one (EMUI on Android 7 used number 10).
+     * The bits alone prove nothing: the same one is a dual app at Huawei and OPPO, and a container's encryption at Samsung.
      */
     internal fun dualUsers(out: String): List<Int> = out.lineSequence().mapNotNull { l ->
-        val id = (Regex("\\bid=(\\d+)").find(l) ?: Regex("UserInfo\\{(\\d+):").find(l))?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
-        val type = Regex("\\btype=([\\w.]+)").find(l)?.groupValues?.get(1)
-        val full = Regex("UserInfo\\{.*:([0-9a-fA-F]+)\\}").find(l)?.groupValues?.get(1)?.toLongOrNull(16)?.let { it and FLAG_FULL != 0L } == true
-        val dual = if (type != null) type.endsWith("profile.CLONE") || id in DUAL_USERS && "profile." in type && !type.endsWith("PRIVATE") else id in DUAL_USERS && !full
-        id.takeIf { it != ownUser && "running" in l && dual }
+        // The name between the number and the rest is free text: what follows it is read from the end.
+        val brief = Regex("UserInfo\\{(\\d+):.*:([0-9a-fA-F]+)\\}( running)?").find(l)?.groupValues
+        val id = (brief?.get(1) ?: Regex("\\bid=(\\d+)").find(l)?.groupValues?.get(1))?.toIntOrNull() ?: return@mapNotNull null
+        fun last(re: String) = Regex(re).findAll(l).lastOrNull()?.groupValues?.get(1)
+        val type = if (brief == null) last("\\btype=([\\w.]+)").orEmpty().removePrefix("android.os.usertype.") else ""
+        val flags = if (brief == null) last("\\bflags=([0-9A-Za-z_|]+)").orEmpty().split('|') else listOf(brief[2])
+        val bits = flags.fold(0L) { b, n -> b or (BITS[n] ?: n.toLongOrNull(16) ?: 0L) }
+        val running = if (brief != null) brief[3].isNotEmpty() else "(running)" in l.substringAfterLast("flags=")
+        val othersOwn = last("\\(parentId=(\\d+)\\)")?.toIntOrNull()?.let { it != ownUser } == true || "(profile-owner)" in l
+        val other = othersOwn || bits and (GUEST or ASIDE) != 0L || type.substringAfter('.') in NOT_DUAL
+        id.takeIf {
+            it != ownUser && running && !other && (type == "profile.CLONE" || flags.any(DUAL_FLAGS::contains) ||
+                it in MAKER_USERS && (bits and FULL == 0L && !type.startsWith("full.") || bits and MARKS != 0L) ||
+                bits and CLONED != 0L && bits and (FULL or PROFILE or MANAGED) == 0L)
+        }
     }.distinct().toList()
 
-    /** UserInfo.FLAG_FULL: somebody's own space, not a profile beside it. */
-    private const val FLAG_FULL = 0x400L
+    /** Kept for dual apps by: Samsung 95–99 and LG 97; Huawei, Honor; Motorola (one user for each further copy); Xiaomi, OPPO, OnePlus, vivo, Meizu and others; Asus. */
+    private val MAKER_USERS = (95..99) + 128 + (900..904) + 999 + 2357
+    private val DUAL_FLAGS = setOf("CLONED_PROFILE", "DUALAPP_PROFILE", "XSPACE_PROFILE", "MULTI_APP")
+    private val NOT_DUAL = setOf("PRIVATE", "GUEST", "DEMO", "SYSTEM", "HEADLESS")
 
-    /** Whether [id] is the user's own copy or a dual app there is. Another user's app is not to be started or stopped by its name. */
-    fun known(id: String): Boolean = user(id) == null || id in copies()
+    // UserInfo's flags; the last three are the makers'.
+    private const val GUEST = 0x4L
+    private const val MANAGED = 0x20L
+    /** Disabled or paused: nothing in it starts. */
+    private const val ASIDE = 0x40L or 0x80L
+    private const val FULL = 0x400L
+    private const val PROFILE = 0x1000L
+    private const val CLONED = 0x4000000L
+    private const val MARKS = CLONED or 0x800000L or 0x20000000L
+    private val BITS = mapOf("GUEST" to GUEST, "MANAGED_PROFILE" to MANAGED, "DISABLED" to 0x40L, "QUIET_MODE" to 0x80L, "FULL" to FULL, "PROFILE" to PROFILE)
 
-    @Volatile private var read: Pair<Long, List<String>>? = null
+    /**
+     * Whether [id] is the user's own copy or a dual app there is. Another user's app is not to be started or stopped by its
+     * name. Wider than [copies]: an app that came with the phone can have a copy too, but so does what the copies need to run.
+     */
+    fun known(id: String): Boolean = user(id) == null || id in read().all
 
-    /** Every dual app there is. Asks the system, at most once a minute; nothing without the privileged connection. Off the main thread. */
-    fun copies(): List<String> {
-        read?.takeIf { Clock.monoMs() - it.first < 60_000L }?.let { return it.second }
-        if (!com.kilon.agentvscreen.host.Privileged.isReady()) return emptyList()
-        val list = runCatching {
-            val users = VScreenShell.run(arrayOf("cmd", "user", "list", "-v"), 4_000L).takeIf { it.exitCode == 0 && "id=" in it.stdout }
-                ?: VScreenShell.run(arrayOf("pm", "list", "users"), 4_000L)
-            dualUsers(users.stdout).flatMap { u ->
-                PlayAudio.parsePackages(VScreenShell.run(arrayOf("pm", "list", "packages", "-3", "--user", u.toString()), 6_000L).stdout).map { of(it.first, u) }
-            }
-        }.getOrElse { return emptyList() }
-        read = Clock.monoMs() to list
-        return list
+    /** [whole]: every question was answered. */
+    internal class Found(val shown: List<String>, val all: Set<String>, val whole: Boolean, val at: Long = Clock.monoMs())
+    @Volatile private var found: Found? = null
+
+    /** Every dual app to be listed. */
+    fun copies(): List<String> = read().shown
+
+    /** Asks the system, at most once a minute; nothing without the privileged connection. Off the main thread. */
+    private fun read(): Found = found?.takeIf { Clock.monoMs() - it.at < 60_000L }
+        ?: if (com.kilon.agentvscreen.host.Privileged.isReady()) ask().also { if (it.whole) found = it } else Found(emptyList(), emptySet(), false)
+
+    /** A user that may not be looked at just has nothing to show. */
+    internal fun ask(): Found {
+        var whole = true
+        fun sh(vararg argv: String) = runCatching { VScreenShell.run(arrayOf(*argv), 6_000L) }.getOrElse { whole = false; null }
+        val users = sh("cmd", "user", "list", "-v")?.takeIf { it.exitCode == 0 && "id=" in it.stdout }
+            ?: sh("pm", "list", "users")?.also { if (it.exitCode != 0) whole = false }
+        fun packages(user: Int, vararg only: String) = PlayAudio.parsePackages(sh("pm", "list", "packages", *only, "--user", user.toString())?.stdout.orEmpty()).map { of(it.first, user) }
+        val dual = dualUsers(users?.stdout.orEmpty())
+        return Found(dual.flatMap { packages(it, "-3") }, dual.flatMap { packages(it) }.toSet(), whole)
     }
 
-    internal fun resetForTest() { read = null }
-    internal fun copiesForTest(vararg ids: String) { read = Clock.monoMs() to ids.toList() }
+    internal fun resetForTest() { found = null }
+    internal fun copiesForTest(vararg ids: String) { found = Found(ids.toList(), ids.toSet(), true) }
 }

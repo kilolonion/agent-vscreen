@@ -32,6 +32,10 @@ object Control {
     private val userSide = ThreadLocal<Boolean?>()
     private val plan = ThreadLocal<Long?>()
 
+    /** How many times the agent was let through to the screen ([admitInput]): whether anything of a command has gone out yet. */
+    private val admittedRef = AtomicLong()
+    internal val admitted: Long get() = admittedRef.get()
+
     /** A change of control: commands planned before it may no longer change the screen. */
     internal fun bump(): Long = epochRef.incrementAndGet()
 
@@ -89,7 +93,7 @@ object Control {
         if (com.kilon.agentvscreen.host.ThermalGuard.locked) com.kilon.agentvscreen.host.ThermalGuard.throwStopped()
         if (isUser()) return
         val s = BackgroundOperation.state.value
-        val code = refusal(s.userStopped, s.takeoverSessionId != null, if (checkPlan) planned() else Long.MAX_VALUE, epoch) ?: return
+        val code = refusal(s.userStopped, s.takeoverSessionId != null, if (checkPlan) planned() else Long.MAX_VALUE, epoch) ?: run { admittedRef.incrementAndGet(); return }
         throw ActionError(code, message(code))
     }
 

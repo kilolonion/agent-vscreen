@@ -8,7 +8,7 @@ A test version. It rebuilds how input, connections and accessibility are managed
 
 ### New
 
-- **Dual apps**: `apps` lists them (for example `com.example@999`); `launch`, `stop`, `handoff` and the other commands take that name, or use `launch <app> --user 999`. The app in front, handing over and task records tell the two copies apart, and the user's rule for an app holds for both, while a force stop ends only the one named. Work profiles, second spaces and private spaces are not listed (#165).
+- **Dual apps**: `apps` lists them (for example `com.example@999`); `launch`, `stop`, `handoff` and the other commands take that name, or use `launch <app> --user 999`. The app in front, handing over and task records tell the two copies apart, and the user's rule for an app holds for both, while a force stop ends only the one named. The dual apps of Xiaomi, OPPO, realme, OnePlus, vivo, Honor, Huawei, Samsung, Motorola (up to five copies), Meizu, Asus, LG, Nothing and stock Android are recognised, going by public material. Work profiles, second spaces and private spaces are not listed (#165).
 - **When accessibility is on**: not turned on automatically, on while the background screen is in use, or always. In use, it is turned on when a task starts and off when it ends (#164).
 
 ### Input
@@ -16,6 +16,7 @@ A test version. It rebuilds how input, connections and accessibility are managed
 - An input is reported as done, not done, or unknown. An unknown one is no longer repeated or tried another way; it returns `INPUT_UNKNOWN`, and the agent decides after a look at the screen.
 - The way an input takes is chosen before it is sent, by the same rule for `act` and Skydive: where touches do not get through, the control's own action first, then the phone is lit if the setting allows it.
 - Some phones take about 5 s for every key event while locked. Further keys are now held back at once, text is written into the box directly, and the reply gives the number of events that went in (#164).
+- `scroll` starts on its target and no longer lands on a tab bar below it, which switched the page.
 - `key esc` that does nothing is no longer followed by Back; the reply says so instead.
 - With human pacing on, pages whose input box cannot be read no longer receive only the first few characters.
 

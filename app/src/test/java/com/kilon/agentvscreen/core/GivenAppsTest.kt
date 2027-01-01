@@ -59,6 +59,21 @@ class GivenAppsTest {
         assertNotNull("there, with nothing to show just now", VScreenOwnership.givenFor("example.shop"))
     }
 
+    /** The user opened the app on the main screen while an `act` was starting: nothing had been sent, yet "your last step" was blamed. */
+    @Test fun whatMovedBeforeTheFirstInputIsTheUsers() = withTestDisplay("s") {
+        fun moved(act: () -> Unit): String? {
+            VScreenOwnership.clear(ctx, "test"); pass(5_000)
+            main = emptyList(); ours = listOf(task(9, "example.shop/.Main")); look()
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(2)) // past the grace of that look
+            val t = VScreenOwnership.stretchBegin(ctx, "s", emptyList(), sinceInput = true)
+            act()
+            main = ours; ours = emptyList()
+            return VScreenOwnership.stretchEnd(ctx, t)
+        }
+        assertNull(moved {}); assertEquals("user", VScreenOwnership.givenFor("example.shop")?.why)
+        assertNotNull(moved { Control.admitInput() }); assertEquals("ours", VScreenOwnership.givenFor("example.shop")?.why)
+    }
+
     private val held get() = BackgroundOperation.state.value.takeoverSessionId
     private fun soon(what: String, test: () -> Boolean) { for (i in 0 until 100) { if (test()) return; Thread.sleep(20) }; org.junit.Assert.fail(what) }
 

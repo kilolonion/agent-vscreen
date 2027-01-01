@@ -979,7 +979,7 @@ internal fun VScreenOffloadHandler.runSegment(
     val lines = ArrayList<String>()
     val outs = ArrayList<StepOut>()
     val notes = Notes()
-    val main0 = mainWatch(sid)
+    val main0 = mainWatch(sid, sinceInput = true)
     (BackgroundOperation.takeAwakeNote(d.displayId) ?: VScreenAwake.ensure(d))?.let { notes += it }
     BackgroundOperation.takeWakeNote(d.displayId)?.let { notes.add("SCREEN_RESUMED", it) }
     VScreenAwake.kick("act")
@@ -2758,14 +2758,12 @@ private fun VScreenOffloadHandler.doAction(
                 } else {
                     ready()
                     val vertical = dir == "up" || dir == "down"
-                    val span = ((if (vertical) dd.height else dd.width) * (if (hu != null) 0.3 * (0.85 + Math.random() * 0.3) else 0.3)).toInt()
-                    // "down" = see what is below: the finger moves up.
-                    val (x1, y1, x2, y2) = when (dir) {
-                        "down" -> listOf(c.first, (c.second + span).coerceAtMost(dd.height - 2), c.first, (c.second - span).coerceAtLeast(1))
-                        "up" -> listOf(c.first, (c.second - span).coerceAtLeast(1), c.first, (c.second + span).coerceAtMost(dd.height - 2))
-                        "right" -> listOf((c.first + span).coerceAtMost(dd.width - 2), c.second, (c.first - span).coerceAtLeast(1), c.second)
-                        else -> listOf((c.first - span).coerceAtLeast(1), c.second, (c.first + span).coerceAtMost(dd.width - 2), c.second)
-                    }
+                    val way = ((if (vertical) dd.height else dd.width) * (if (hu != null) 0.6 * (0.85 + Math.random() * 0.3) else 0.6)).toInt()
+                    // "down" = see what is below: the finger moves up. It goes down on the target itself, or as near to it as
+                    // the way allows: above or below it may be something else (a tab bar that follows the finger).
+                    val by = if (dir == "down" || dir == "right") way else -way
+                    val (x1, x2) = if (vertical) c.first to c.first else com.kilon.agentvscreen.live.sweep(c.first, by, dd.width, 0)
+                    val (y1, y2) = if (vertical) com.kilon.agentvscreen.live.sweep(c.second, by, dd.height, 0) else c.second to c.second
                     payGuardPath(sid, dd, listOf(x1 to y1, x2 to y2))
                     // A drag (eased, still at the end), not a fling: the list moves by what was dragged, every time.
                     val px = (minOf(dd.width, dd.height) * 0.02).toInt().coerceAtLeast(2)
@@ -2947,9 +2945,9 @@ private fun drag(d: VScreenDisplay, pts: List<Pair<Int, Int>>, ms: Int) {
  */
 internal class MainWatch(val token: Long)
 
-internal fun VScreenOffloadHandler.mainWatch(sid: String?, vararg extra: String?): MainWatch {
+internal fun VScreenOffloadHandler.mainWatch(sid: String?, vararg extra: String?, sinceInput: Boolean = false): MainWatch {
     val s = sid ?: return MainWatch(0L)
-    return MainWatch(com.kilon.agentvscreen.core.VScreenOwnership.stretchBegin(context, s, extra.toList() + listOfNotNull(VScreenKnowledge.journey(s))))
+    return MainWatch(com.kilon.agentvscreen.core.VScreenOwnership.stretchBegin(context, s, extra.toList() + listOfNotNull(VScreenKnowledge.journey(s)), sinceInput))
 }
 
 /** 1.3: silence what is on the background screen (VScreenMute); a line for the notes when an app was just muted. */
@@ -3179,7 +3177,7 @@ internal fun formatLaunchMapLines(m: VScreenMap.AppMap): List<String> {
 internal fun VScreenOffloadHandler.launchCmd(sid: String?, args: OffloadArgs): NativeOffloadResult {
     val s = sid ?: throw ActionError("NO_SESSION", tr(S.vscreen_act_no_session_header_x_vscreen))
     val q = args.positional.joinToString(" ").trim().ifEmpty { throw ActionError("INVALID_ARGS", tr(S.vscreen_act_launch_app_name_or_package)) }
-    val pkg = VScreenKnowledge.resolveApp(args.get("user")?.let { "$q@$it" } ?: q) ?: throw ActionError("APP_NOT_FOUND", tr(S.vscreen_act_not_found_apps_lists_installed, q))
+    val pkg = named(args.get("user")?.let { "$q@$it" } ?: q, anyPackage = false)
     // 2.0.0-beta6 (6.1 L3 / 6.10 #3): single gate refusing our own package on the background screen -> PROTECTED_APP.
     requireNotOwnPackage(pkg)
     val keep = args.hasFlag("keep")

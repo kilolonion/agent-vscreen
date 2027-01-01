@@ -112,7 +112,7 @@ internal object CommandSpec {
                 Opt("landscape", Kind.SWITCH, null, "build the screen in landscape"),
                 Opt("portrait", Kind.SWITCH, null, "build the screen in portrait"),
                 Opt("restart", Kind.SWITCH, null, "cold start (stops the app first)"),
-                Opt("user", Kind.VALUE, "<id>", "the copy of a dual app, as apps lists it (com.example@999: --user 999, or that whole name)"),
+                Opt("user", Kind.VALUE, "id", "the copy of a dual app, as apps lists it (com.example@999: --user 999, or that whole name)"),
                 Opt("asked", Kind.SWITCH, null, "the user is using this app on the main screen and has agreed when asked"),
                 Opt("keep", Kind.SWITCH, null, "keep the screen's orientation and size as they are: no rebuild and no fitting it to the app (also when the app is not on it yet); an existing page of it is brought back. Not with --landscape/--portrait/--restart"),
             ),

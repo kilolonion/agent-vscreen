@@ -282,9 +282,15 @@ internal fun VScreenOffloadHandler.tasksCmd(sid: String?): NativeOffloadResult {
     return NativeOffloadResult(0, head + (if (list.isEmpty()) "" else "\n" + rows) + "\n", "OK", data)
 }
 
-/** The app [q] names, or [q] as it is: it may be a package that is only on the screen. A copy (`@user`) has to be there. */
-private fun named(q: String): String = VScreenKnowledge.resolveApp(q)
-    ?: if ('@' in q) throw ActionError("APP_NOT_FOUND", tr(S.vscreen_act_not_found_apps_lists_installed, q)) else q
+/** The app [q] names, or with [anyPackage] [q] as it is: it may be a package that is only on the screen. A copy (`@user`) has to be there. */
+internal fun named(q: String, anyPackage: Boolean = true): String = VScreenKnowledge.resolveApp(q) ?: run {
+    val app = q.substringBeforeLast('@')
+    when {
+        app != q && VScreenKnowledge.resolveApp(app) != null -> throw ActionError("APP_NOT_FOUND", tr(S.app_id_no_such_copy, app, q.substringAfterLast('@')))
+        anyPackage && app == q -> q
+        else -> throw ActionError("APP_NOT_FOUND", tr(S.vscreen_act_not_found_apps_lists_installed, app))
+    }
+}
 
 /** `handoff in [包名]` (take the user's app, return the four blocks) | `handoff out [包名] [--note 说明]` (give it back). */
 internal fun VScreenOffloadHandler.handoffCmd(sid: String?, args: OffloadArgs): NativeOffloadResult {
