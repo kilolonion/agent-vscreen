@@ -345,7 +345,7 @@ scope: `look`
 | `APP_READ_ONLY` | `ask_user` | The user set this app to read-only: you may look, scroll and go back, not tap / type / swipe. |
 | `USER_TAKEOVER` | `ask_user` | The user is operating the screen. Stop, tell the user, and wait for the hand-back (events --wait for handback); the screen and its page stay, don't release or launch again. |
 | `THERMAL_STOP` | `ask_user` | Overheating stopped background work. Do not retry; it resumes by itself after cooling, see thermal.retry_after_s or check status later. |
-| `USER_STOPPED` | `ask_user` | The user pressed "Stop AI". Everything is refused and only the user can lift it; pass on the line that says how. |
+| `USER_STOPPED` | `ask_user` | The user pressed "Stop agent". Everything is refused and only the user can lift it; pass on the line that says how. |
 | `CONTROL_CHANGED` | `look` | The user took over, stopped or handed back the screen after this command arrived: the screen it was planned for may be gone, and the rest of its actions were not done. Look with act (no steps), then send what is needed for what you see. |
 | `REREAD_REQUIRED` | `look` | The user just had the screen and the page may have changed; this was not done. Refused only this once: look with act (no steps), then send it again. |
 | `HOST_RESTARTED` | `look` | The Agent-VScreen process restarted and the last task was cut off. This reply is the screen now; don't assume earlier steps completed. |

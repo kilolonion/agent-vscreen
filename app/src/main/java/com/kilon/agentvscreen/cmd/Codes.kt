@@ -54,7 +54,7 @@ internal object Codes {
         Code("APP_READ_ONLY", Next.USER, "The user set this app to read-only: you may look, scroll and go back, not tap / type / swipe."),
         Code("USER_TAKEOVER", Next.USER, "The user is operating the screen. Stop, tell the user, and wait for the hand-back (events --wait for handback); the screen and its page stay, don't release or launch again."),
         Code("THERMAL_STOP", Next.USER, "Overheating stopped background work. Do not retry; it resumes by itself after cooling, see thermal.retry_after_s or check status later."),
-        Code("USER_STOPPED", Next.USER, "The user pressed \"Stop AI\". Everything is refused and only the user can lift it; pass on the line that says how."),
+        Code("USER_STOPPED", Next.USER, "The user pressed \"Stop agent\". Everything is refused and only the user can lift it; pass on the line that says how."),
         Code("CONTROL_CHANGED", Next.LOOK, "The user took over, stopped or handed back the screen after this command arrived: the screen it was planned for may be gone, and the rest of its actions were not done. Look with act (no steps), then send what is needed for what you see."),
         Code("REREAD_REQUIRED", Next.LOOK, "The user just had the screen and the page may have changed; this was not done. Refused only this once: look with act (no steps), then send it again."),
         Code("HOST_RESTARTED", Next.LOOK, "The Agent-VScreen process restarted and the last task was cut off. This reply is the screen now; don't assume earlier steps completed."),
