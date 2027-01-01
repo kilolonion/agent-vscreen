@@ -276,7 +276,7 @@ class ApiServer(private val ctx: Context) {
 
     private fun startWithGateOrFallbackLocked(port: Int) {
         // It listens where it should, and there is no Gate to get: leave it be.
-        if (running && !usingGate && boundPort == port && com.kilon.agentvscreen.host.Privileged.isReady() && gateStatus() == null) {
+        if (running && !usingGate && boundPort == port && com.kilon.agentvscreen.host.Privileged.isReady() && !gateThere()) {
             syncTailnetOwnerLocked(port, ApiConfig.tailnet, gateOwnsTail = false, gateTailAddr = null)
             return
         }
@@ -434,7 +434,13 @@ class ApiServer(private val ctx: Context) {
         return (gateStatus() ?: return null).let { it.first == boundPort && it.second == internalPort }
     }
 
-    /** The port the Gate listens on and the one it forwards to; null when it does not answer. */
+    /**
+     * Whether there is a Gate to be had. Binds the screen service if nobody has yet, while this server goes on listening:
+     * right after Shizuku is granted nobody has, and that is no sign of a service that does not answer.
+     */
+    private fun gateThere(): Boolean = VScreenRemoteDisplay.gateStatus().isSuccess
+
+    /** The port the Gate listens on and the one it forwards to; null when it does not answer, or is not connected. */
     private fun gateStatus(): Pair<Int, Int>? = VScreenRemoteDisplay.gateStatusIfConnected()
         ?.let { raw -> runCatching { JSONObject(raw).let { it.optInt("port") to it.optInt("internal_port") } }.getOrNull() }
 
@@ -447,7 +453,7 @@ class ApiServer(private val ctx: Context) {
     private fun heal(why: String, known: Boolean): Boolean {
         if (com.kilon.agentvscreen.host.ThermalGuard.locked || starting) return false
         val lost = known || reachable() == false
-        if (!lost && (usingGate || !com.kilon.agentvscreen.host.Privileged.isReady() || gateStatus() == null)) return false
+        if (!lost && (usingGate || !com.kilon.agentvscreen.host.Privileged.isReady() || !gateThere())) return false
         AppLogger.warning(TAG, if (lost) "agents cannot reach ${boundPort.takeIf { it > 0 } ?: "-"} ($why): binding again" else "listening without the gate ($why): binding again")
         start(ApiConfig.port)
         return true

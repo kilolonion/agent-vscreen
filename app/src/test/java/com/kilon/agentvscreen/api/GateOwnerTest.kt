@@ -55,6 +55,25 @@ class GateOwnerTest {
 
     private fun start() = java.net.ServerSocket(0).use { it.localPort }.also { p -> Thread { server.start(p) }.apply { start(); join(10_000) } }
 
+    /**
+     * The service was up before the permission was granted, and listens by itself. (By way of root, whose service is there at
+     * once. With Shizuku it has yet to be bound, which only a phone can show: gate.py and confirm_attack.py grant it that late.)
+     */
+    @Test fun permissionGrantedLaterStillGetsTheGate() {
+        ApiConfig.init(RuntimeEnvironment.getApplication())
+        val early = ApiServer(RuntimeEnvironment.getApplication())
+        try {
+            val p = java.net.ServerSocket(0).use { it.localPort }
+            Thread { early.start(p) }.apply { start(); join(10_000) }
+            assertFalse(early.usingGate); assertEquals(p, early.boundPort)
+            RootBackend.onBinder(gate, 2000, VScreenDisplayService.PROTOCOL)
+            Privileged.setViaForTest(Privileged.Via.ROOT)
+            assertTrue(Privileged.isReady())
+            Thread { early.start(p) }.apply { start(); join(10_000) }
+            assertTrue("behind the gate now", early.usingGate); assertEquals(p, early.boundPort)
+        } finally { early.stop() }
+    }
+
     @Test fun aHeartbeatFindsAGateThatServesSomebodyElse() {
         val p = start()
         assertTrue(server.usingGate); assertEquals(p, server.boundPort)
