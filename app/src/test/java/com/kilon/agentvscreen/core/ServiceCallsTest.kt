@@ -78,4 +78,10 @@ class ServiceCallsTest {
         closed.join(5_000); assertFalse(closed.isAlive)
         assertEquals("first line" to true, text.text(5_000))
     }
+
+    /** The next call came before the thread of the last one was waiting again, and was refused as if the lane were taken. */
+    @Test fun aLaneIsFreeAsSoonAsItsCallHasAnswered() {
+        val calls = ServiceCalls()
+        repeat(2_000) { n -> assertEquals(n, calls.run("beat", 1_000, ServiceCalls.Lane.BEAT, null) { n }) }
+    }
 }

@@ -3,7 +3,6 @@ package com.kilon.agentvscreen.core
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -32,8 +31,10 @@ internal class ServiceCalls(private val now: () -> Long = { android.os.SystemClo
 
     private class Open(val target: Any, val began: Long, val deadline: Long)
     private val open = ConcurrentHashMap.newKeySet<Open>()
+    /** A place is given back by the call itself, before its answer is: a thread that has just answered may not be waiting for the next call yet. */
+    private val places = Lane.entries.associateWith { java.util.concurrent.Semaphore(it.threads) }
     private val pools = Lane.entries.associateWith { lane ->
-        ThreadPoolExecutor(0, lane.threads, 30L, TimeUnit.SECONDS, SynchronousQueue()) { r ->
+        ThreadPoolExecutor(0, Int.MAX_VALUE, 30L, TimeUnit.SECONDS, SynchronousQueue()) { r ->
             Executors.defaultThreadFactory().newThread(r).apply { isDaemon = true; name = "vscreen-${lane.name.lowercase()}" }
         }
     }
@@ -52,14 +53,16 @@ internal class ServiceCalls(private val now: () -> Long = { android.os.SystemClo
         if (ms <= 0L) throw Busy(0L)
         val t0 = now()
         if (lane == Lane.WORK && target != null) hangs(target)?.let { throw Busy(it) }
+        val place = places.getValue(lane)
+        if (!place.tryAcquire()) throw Busy(0L)
         val mine = target?.let { Open(it, t0, t0 + ms) }
         // In the list before it can end: what is added after the call has come back would stay for good.
         if (mine != null && lane == Lane.WORK) open += mine
         val f = try {
-            pools.getValue(lane).submit<T> { try { block(t0 + ms) } finally { mine?.let(open::remove) } }
-        } catch (_: RejectedExecutionException) {
-            mine?.let(open::remove)
-            throw Busy(0L)
+            pools.getValue(lane).submit<T> { try { block(t0 + ms) } finally { mine?.let(open::remove); place.release() } }
+        } catch (e: Throwable) { // no thread to be had
+            mine?.let(open::remove); place.release()
+            throw e
         }
         return try { f.get(ms, TimeUnit.MILLISECONDS) }
         catch (_: TimeoutException) { throw Late(what, ms) }
