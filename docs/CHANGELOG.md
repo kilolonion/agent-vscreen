@@ -17,7 +17,7 @@ A test version. It rebuilds how input, connections and accessibility are managed
 - An input is reported as done, not done, or unknown. An unknown one is no longer repeated or tried another way; it returns `INPUT_UNKNOWN`, and the agent decides after a look at the screen.
 - The way an input takes is chosen before it is sent, by the same rule for `act` and Skydive: where touches do not get through, the control's own action first, then the phone is lit if the setting allows it.
 - Some phones take about 5 s for every key event while locked. Further keys are now held back at once, text is written into the box directly, and the reply gives the number of events that went in (#164).
-- `scroll` starts on its target and no longer lands on a tab bar below it, which switched the page.
+- `scroll` starts inside the list it is meant for, or near its target when the list cannot be read. It no longer lands on a tab bar, which switched the page.
 - `key esc` that does nothing is no longer followed by Back; the reply says so instead.
 - With human pacing on, pages whose input box cannot be read no longer receive only the first few characters.
 
@@ -30,6 +30,11 @@ A test version. It rebuilds how input, connections and accessibility are managed
 ### Skydive
 
 - Fixes the picture ending after a page change on some systems, which left the session without a reaction for a long time.
+
+### Wording
+
+- The interface and the in-app update history use one written style in all ten languages, and one name for each feature.
+- What an agent passes on after a Stop names the buttons as the notification and the home page do.
 
 ## 2.1.1 (versionCode 126)
 
