@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PowerSettingsNew
@@ -850,6 +851,13 @@ fun FloatingWindowPage() {
                 onCheckedChange = { BackgroundOperation.setShowPreview(it); if (it) Overlay.refresh() },
                 title = tr(S.settings_show_floating_window),
                 startAction = { SettingsIconBadge(Icons.Outlined.PictureInPictureAlt) },
+            )
+            OverlayDropdownPreference(
+                items = listOf(tr(S.settings_opens_as_mini), tr(S.settings_opens_as_tab), tr(S.settings_opens_as_last)),
+                selectedIndex = s.windowOpensAs.ordinal,
+                title = tr(S.settings_opens_as),
+                startAction = { SettingsIconBadge(Icons.AutoMirrored.Outlined.ViewSidebar) },
+                onSelectedIndexChange = { BackgroundOperation.setWindowOpensAs(BackgroundOperation.WindowForm.entries[it]) },
             )
             SwitchPreference(
                 checked = s.miniShowControls,

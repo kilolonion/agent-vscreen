@@ -16,6 +16,7 @@ import com.kilon.agentvscreen.api.ApiServer
 import com.kilon.agentvscreen.api.PublicOAuth
 import com.kilon.agentvscreen.api.PublicServer
 import com.kilon.agentvscreen.api.Tokens
+import com.kilon.agentvscreen.core.BackgroundOperation
 import com.kilon.agentvscreen.core.Gate
 import com.kilon.agentvscreen.core.OnnxRuntime
 import com.kilon.agentvscreen.core.VScreenDetector
@@ -741,6 +742,17 @@ class V200Beta8Test {
         assertTrue(WindowSizes.inMiniCorner(2350f, 80f, area, zone = 330f))
         assertFalse("below 25% height cap must NOT trigger mini corner", WindowSizes.inMiniCorner(2350f, 350f, area, zone = 330f))
         assertFalse("away from right edge must NOT trigger mini corner", WindowSizes.inMiniCorner(2000f, 80f, area, zone = 330f))
+    }
+
+    /** #166: the tab for who asks for it, and the last form for who wants that; a window left as a tab is one again. */
+    @Test
+    fun aNewScreenOpensTheWindowAsTheUserChose() {
+        fun form(f: BackgroundOperation.WindowForm, tab: Boolean, small: Boolean) = com.kilon.agentvscreen.ui.Overlay.formOf(f, tab, small)
+        for (tab in listOf(true, false)) for (small in listOf(true, false)) {
+            assertEquals(false to true, form(BackgroundOperation.WindowForm.MINI, tab, small))
+            assertEquals(true to true, form(BackgroundOperation.WindowForm.TAB, tab, small))
+            assertEquals(tab to small, form(BackgroundOperation.WindowForm.LAST, tab, small))
+        }
     }
 
     // ── H: Changelog selection, audience filtering, Route mapping, and shared AgentNews source ──

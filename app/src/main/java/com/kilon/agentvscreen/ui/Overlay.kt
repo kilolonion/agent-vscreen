@@ -416,15 +416,17 @@ object Overlay {
         shownLandscape = aspect() > 1f
         widthPx.floatValue = clampWidth(p.getFloat(widthKey(shownLandscape), defaultWidth(shownLandscape)))
         // 2.0.0-beta11 (rainbow: whether it opened large or small depended on how it was left last time; use a built-in
-        // rule). A new background screen always opens as the small window in the top right corner: the agent works on
-        // its own and the user's view stays free; a tap opens it large. While the same screen is up, coming back after
-        // a full-screen page or a host change keeps what the user made of it (size, small, folded to the edge).
+        // rule). A new background screen opens as the small window in the top right corner, unless the user chose the tab
+        // or "as it was left" (#166): the agent works on its own and the user's view stays free; a tap opens it large.
+        // While the same screen is up, coming back after a full-screen page or a host change keeps what the user made of
+        // it (size, small, folded to the edge).
         val disp = BackgroundOperation.state.value.displayId
-        val fresh = disp != openedFor
+        val (tab, small) = formOf(if (disp != openedFor) BackgroundOperation.state.value.windowOpensAs else BackgroundOperation.WindowForm.LAST,
+            p.getBoolean("docked", false), p.getBoolean("mini", true))
         openedFor = disp
-        docked.value = if (fresh) false else p.getBoolean("docked", false)
+        docked.value = tab
         dockRight.value = p.getBoolean("dock_right", true)
-        mini.value = if (fresh) true else p.getBoolean("mini", false)
+        mini.value = small
         fullWidth = widthPx.floatValue
         if (mini.value) widthPx.floatValue = miniWidth()
         val l = WindowManager.LayoutParams(
@@ -441,7 +443,7 @@ object Overlay {
         }
         if (docked.value) {
             l.x = if (dockRight.value) area.right - dp(TAB_W).toInt() else area.left
-            l.y = l.y.clampIn(area.top, (area.bottom - dp(TAB_H).toInt()).coerceAtLeast(area.top))
+            l.y = p.getInt("tab_y", l.y).clampIn(area.top, (area.bottom - dp(TAB_H).toInt()).coerceAtLeast(area.top))
         } else if (mini.value) {
             val (mx, my) = miniPlace(widthPx.floatValue); l.x = mx; l.y = my
         } else {
@@ -567,11 +569,20 @@ object Overlay {
         if (!placeQueued) { placeQueued = true; v.postOnAnimation(applyPlace) }
     }
 
+    /** Folded to the tab, and small, for a window that opens as [form]. A tab nobody folded opens to the small window. */
+    internal fun formOf(form: BackgroundOperation.WindowForm, lastTab: Boolean, lastSmall: Boolean): Pair<Boolean, Boolean> = when (form) {
+        BackgroundOperation.WindowForm.MINI -> false to true
+        BackgroundOperation.WindowForm.TAB -> true to true
+        BackgroundOperation.WindowForm.LAST -> lastTab to lastSmall
+    }
+
     internal fun save() {
         val l = lp ?: return
+        if (root == null) return // closed meanwhile: what it is now is not what the user left
         // While small, the orientation's width key keeps the width it had before (the small size is derived).
         prefs().edit().putFloat(widthKey(shownLandscape), if (mini.value) fullWidth else widthPx.floatValue).putInt("x", l.x).putInt("y", l.y)
-            .putBoolean("docked", docked.value).putBoolean("dock_right", dockRight.value).putBoolean("mini", mini.value).apply()
+            .putBoolean("docked", docked.value).putBoolean("dock_right", dockRight.value).putBoolean("mini", mini.value)
+            .apply { if (docked.value) putInt("tab_y", l.y) }.apply()
     }
 
     // ---- Where the window comes to rest (release, fling, rotation). ----
