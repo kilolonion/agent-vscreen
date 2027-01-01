@@ -50,4 +50,7 @@ class A11yModeShotTest {
     @Config(application = android.app.Application::class, qualifiers = "es-w360dp-h1600dp-xhdpi") @Test fun spanish() = shot("es")
     @Config(application = android.app.Application::class, qualifiers = "zh-rCN-w411dp-h700dp-xhdpi") @Test fun windowChinese() = shot("window-zh") { FloatingWindowPage() }
     @Config(application = android.app.Application::class, qualifiers = "ru-w360dp-h700dp-xhdpi") @Test fun windowRussian() = shot("window-ru") { FloatingWindowPage() }
+    @Config(application = android.app.Application::class, qualifiers = "en-rUS-w360dp-h1600dp-xhdpi") @Test fun settingsEnglish() = shot("en")
+    @Config(application = android.app.Application::class, qualifiers = "ja-w360dp-h1600dp-xhdpi") @Test fun settingsJapanese() = shot("ja")
+    @Config(application = android.app.Application::class, qualifiers = "fr-w360dp-h1600dp-xhdpi") @Test fun settingsFrench() = shot("fr")
 }
