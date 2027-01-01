@@ -35,6 +35,22 @@ import kotlin.math.sqrt
  * All threshold constants live here with exact spec names so tuning or auditing has a single source.
  */
 internal object Gesture {
+    /**
+     * The finger's way along one axis for a scroll by [by] (positive: shows what is further along) from around [from]. What
+     * scrolls is decided by where the finger goes down, so that is inside [area], the list as the app gives it; unknown, it
+     * is near the target when there is one ([aimed]): beside it may be something else, like a tab bar that follows the
+     * finger. Where it lifts does not matter, so a shorter way is taken rather than another start.
+     */
+    fun scrollWay(from: Int, by: Int, size: Int, area: IntRange?, aimed: Boolean): Pair<Int, Int> {
+        val (a, b) = com.kilon.agentvscreen.live.sweep(from, by, size, 0)
+        val near = size * 15 / 100
+        val keep = area?.takeIf { it.last - it.first > size / 20 }?.let { r -> ((r.last - r.first) / 20).let { r.first + it..r.last - it } }
+            ?: if (aimed) from - near..from + near else return a to b
+        val start = a.coerceIn(keep).coerceIn(1, size - 2)
+        val least = kotlin.math.abs(by) / 4 // a list at the very edge: still a scroll, not a tap
+        return start to (if (by > 0) minOf(b, start - least) else maxOf(b, start + least)).coerceIn(1, size - 2)
+    }
+
     // 4.3 closed-loop execution constants
     const val HOLD_POLL_MS = 50L
     const val HOLD_KEEPALIVE_MS = 500L

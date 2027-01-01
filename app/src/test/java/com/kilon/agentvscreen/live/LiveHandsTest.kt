@@ -27,6 +27,21 @@ class LiveHandsTest {
         assertEquals(1200 to 1200, sweep(1200, 0, 2400, 20))
     }
 
+    /** On a 2800 px clock page: time wheels above, a list from 1300 to 2560, a tab bar below it. */
+    @Test fun aScrollStartsInTheListItIsMeantFor() {
+        fun way(from: Int, by: Int, area: IntRange?, aimed: Boolean) = com.kilon.agentvscreen.cmd.Gesture.scrollWay(from, by, 2800, area, aimed)
+        val list = 1300..2560
+        for (from in listOf(1400, 1759, 2373)) for (by in listOf(1680, -1680)) for (aimed in listOf(true, false)) {
+            val (a, b) = way(from, by, list, aimed)
+            assertTrue("$from $by -> $a", a in list); assertTrue("$a..$b", if (by > 0) a - b >= 420 else b - a >= 420)
+        }
+        val (a, b) = way(1759, -1680, null, aimed = true)
+        assertTrue("without the list: near the target, $a", a in 1339..2179); assertEquals(2520, b)
+        assertEquals("nothing known: the middle of the page", sweep(1400, 1680, 2800, 0), way(1400, 1680, null, false))
+        val (c, d) = way(150, 1680, 100..260, aimed = true)
+        assertTrue("at the very top: $c..$d", c in 100..260 && d in 1 until c)
+    }
+
     @Test fun aSweepStaysClearOfTheEdgesWhereverItStartsAndHoweverLongItIs() {
         for (from in listOf(0, 100, 1200, 2399)) for (by in listOf(-9000, -700, 700, 9000)) {
             val (a, b) = sweep(from, by, 2400, 20)

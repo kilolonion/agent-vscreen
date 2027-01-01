@@ -2751,19 +2751,23 @@ private fun VScreenOffloadHandler.doAction(
                 val c = step.target?.let { val t = target(sid, dd, it, ctx); t.x to t.y } ?: (dd.width / 2 to dd.height / 2)
                 val dir = step.text!!
                 val atPt = if (step.target != null) c else null
-                val snap = if (reach != InputReach.Reach.OK) com.kilon.agentvscreen.core.A11yTree.snapshot(dd.displayId) else null
-                val hasNode = snap?.findScrollable(dir, atPt, dd::toFrame) != null
-                if (route(InputRoute.Kind.SCROLL, hasNode) == InputRoute.Route.A11Y && byNode(snap!!.scroll(dir, atPt, dd::toFrame))) {
+                // Nothing is in it without accessibility.
+                val snap = com.kilon.agentvscreen.core.A11yTree.snapshot(dd.displayId)
+                val list = snap.findScrollable(dir, atPt, dd::toFrame)
+                if (route(InputRoute.Kind.SCROLL, list != null) == InputRoute.Route.A11Y && byNode(snap.scroll(dir, atPt, dd::toFrame))) {
                     tr(S.vscreen_act_scrolled, dir) + viaTag(actionVia)
                 } else {
                     ready()
                     val vertical = dir == "up" || dir == "down"
                     val way = ((if (vertical) dd.height else dd.width) * (if (hu != null) 0.6 * (0.85 + Math.random() * 0.3) else 0.6)).toInt()
-                    // "down" = see what is below: the finger moves up. It goes down on the target itself, or as near to it as
-                    // the way allows: above or below it may be something else (a tab bar that follows the finger).
+                    // "down" = see what is below: the finger moves up.
                     val by = if (dir == "down" || dir == "right") way else -way
-                    val (x1, x2) = if (vertical) c.first to c.first else com.kilon.agentvscreen.live.sweep(c.first, by, dd.width, 0)
-                    val (y1, y2) = if (vertical) com.kilon.agentvscreen.live.sweep(c.second, by, dd.height, 0) else c.second to c.second
+                    val area = list?.let { dd.toFrame(it.box) }?.takeIf { atPt == null || it.contains(c.first, c.second) }
+                    fun across(at: Int, lo: Int?, hi: Int?) = if (lo == null || hi == null || hi - lo < 2 || at in lo until hi) at else (lo + hi) / 2
+                    val (x1, x2) = if (vertical) across(c.first, area?.left, area?.right).let { it to it }
+                        else Gesture.scrollWay(c.first, by, dd.width, area?.let { it.left until it.right }, atPt != null)
+                    val (y1, y2) = if (vertical) Gesture.scrollWay(c.second, by, dd.height, area?.let { it.top until it.bottom }, atPt != null)
+                        else across(c.second, area?.top, area?.bottom).let { it to it }
                     payGuardPath(sid, dd, listOf(x1 to y1, x2 to y2))
                     // A drag (eased, still at the end), not a fling: the list moves by what was dragged, every time.
                     val px = (minOf(dd.width, dd.height) * 0.02).toInt().coerceAtLeast(2)
