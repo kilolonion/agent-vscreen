@@ -129,9 +129,9 @@ fun SoundPage() {
                 l.isEmpty() -> BasicComponent(title = tr(S.sound_page_none))
                 else -> l.forEach { h ->
                     val why = when {
+                        h.user == 0 && h.pkg in VScreenMute.manual() -> tr(S.sound_page_muted_by_hand)
+                        com.kilon.agentvscreen.core.AppId.of(h.pkg, h.user) in VScreenMute.mutedNow() -> tr(S.sound_page_on_the_screen_back_when)
                         h.user != 0 -> tr(S.sound_page_clone)
-                        h.pkg in VScreenMute.manual() -> tr(S.sound_page_muted_by_hand)
-                        h.pkg in VScreenMute.mutedNow() -> tr(S.sound_page_on_the_screen_back_when)
                         else -> tr(S.sound_page_left_silent)
                     }
                     val key = "${h.user}/${h.pkg}"

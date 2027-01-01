@@ -87,10 +87,9 @@ object VScreenMute {
      * [pkg] is being opened on the background screen. Until 2.1.1-beta8 it was silenced once its picture had settled, and
      * what it played first came out of the phone. Costs the opening nothing: it runs beside it. Same rules as [sync].
      */
-    fun opening(id: String, mainTop: String?) {
-        val pkg = AppId.pkg(id)
+    fun opening(pkg: String, mainTop: String?) {
         val c = ctx ?: return
-        if (!enabled || pkg == c.packageName || pkg == mainTop?.let(AppId::pkg) || VScreenShell.isProtected(pkg) || pkg in plays()) return
+        if (!enabled || pkg == c.packageName || pkg == mainTop || VScreenShell.isProtected(pkg) || AppId.pkg(pkg) in plays()) return
         Thread { runCatching { if (VScreenRemoteDisplay.soundAhead(pkg).getOrDefault(false)) synchronized(ahead) { ahead += pkg } } }
             .apply { isDaemon = true; name = "vscreen-mute-ahead" }.start()
     }
@@ -102,10 +101,9 @@ object VScreenMute {
     fun sync(displayId: Int, mainTop: String?): List<String> {
         val c = ctx ?: return emptyList()
         if (!enabled) return emptyList()
-        val here = runCatching { VScreenHandoff.tasksOn(displayId).map { AppId.pkg(it.pkg) } }.getOrNull() ?: return emptyList()
-        // The service silences a package for every user that has it, so the copy in front of the user decides for all.
-        val front = mainTop?.let(AppId::pkg)
-        val want = here.filter { it != c.packageName && it != front && !VScreenShell.isProtected(it) && it !in plays() }.toSet()
+        val here = runCatching { VScreenHandoff.tasksOn(displayId).map { it.pkg } }.getOrNull() ?: return emptyList()
+        // By copy: a dual app on our screen is silenced, and the user's own goes on ringing, playing and talking.
+        val want = here.filter { it != c.packageName && it != mainTop && !VScreenShell.isProtected(it) && AppId.pkg(it) !in plays() }.toSet()
         val held = VScreenRemoteDisplay.soundList().getOrNull()?.toSet() ?: return emptyList()
         val early = synchronized(ahead) { ahead.toSet().also { ahead.clear() } }
         val codes = want.filter { it !in held || it in early }.associateWith { VScreenRemoteDisplay.soundMute(it).getOrNull() ?: 0 }
@@ -119,8 +117,7 @@ object VScreenMute {
     }
 
     /** Give [pkg] its sound back (handed over to the main screen). */
-    fun restore(id: String) {
-        val pkg = AppId.pkg(id)
+    fun restore(pkg: String) {
         if (VScreenRemoteDisplay.isConnected()) VScreenRemoteDisplay.soundGive(pkg)
         known = known - pkg
     }
@@ -176,9 +173,10 @@ object VScreenMute {
      */
     fun repair(keepIntended: Boolean = false): Repair? {
         // [keepIntended] (fix): leave the apps muted by hand and the ones on the screen now; only leftovers go back.
-        val keep = if (keepIntended) manual() + known else emptySet()
+        val byHand = if (keepIntended) manual() else emptySet()
+        val onScreen = if (keepIntended) known else emptySet()
         if (!keepIntended) { runCatching { VScreenRemoteDisplay.soundGiveAll() }; known = emptySet() }
-        val bad = silenced()?.filterNot { it.user == 0 && it.pkg in keep } ?: return null
+        val bad = silenced()?.filterNot { it.pkg in byHand || AppId.of(it.pkg, it.user) in onScreen } ?: return null
         if (bad.isEmpty()) return Repair(emptyList(), emptyList(), false)
         val ok = ArrayList<PlayAudio.Hit>()
         val no = ArrayList<PlayAudio.Hit>()
@@ -293,7 +291,7 @@ object VScreenMute {
     fun unmute(id: String): Change {
         val pkg = AppId.pkg(id) // every copy of it
         if (!PackageNames.isValid(pkg)) return Change(false, null, "invalid-package")
-        runCatching { if (VScreenRemoteDisplay.isConnected()) VScreenRemoteDisplay.soundGive(pkg) }
+        runCatching { if (VScreenRemoteDisplay.isConnected()) VScreenRemoteDisplay.soundList().getOrNull().orEmpty().filter { AppId.pkg(it) == pkg }.forEach(VScreenRemoteDisplay::soundGive) }
         val copies = copies(pkg)
         if (pkg in held()) {
             if (copies.any { (_, uid) -> uid != null && !VScreenRemoteDisplay.soundHand(uid, false).getOrDefault(false) }) return Change(false, null, "no-shizuku")

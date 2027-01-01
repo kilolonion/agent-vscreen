@@ -36,9 +36,9 @@ internal fun VScreenOffloadHandler.soundCmd(args: OffloadArgs): NativeOffloadRes
                 arr.put(JSONObject().put("package", h.pkg).put("name", name(h.pkg)).put("user", h.user).put("package_mode", h.modes.pkg ?: JSONObject.NULL).put("uid_mode", h.modes.uid ?: JSONObject.NULL)
                     .put("by", if (h.routed) "route" else "app_op")
                     .put("why", when {
+                        h.user == 0 && h.pkg in VScreenMute.manual() -> "muted_by_hand"
+                        com.kilon.agentvscreen.core.AppId.of(h.pkg, h.user) in VScreenMute.mutedNow() -> "on_screen"
                         h.user != 0 -> "clone"
-                        h.pkg in VScreenMute.manual() -> "muted_by_hand"
-                        h.pkg in VScreenMute.mutedNow() -> "on_screen"
                         else -> "left_silent"
                     }))
             }

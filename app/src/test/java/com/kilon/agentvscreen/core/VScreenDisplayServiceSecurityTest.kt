@@ -275,19 +275,21 @@ class VScreenDisplayServiceSecurityTest {
             callingUidFn = { 10123 }
         }
         // SOUND op 0 with shell metacharacters returns 0 without spawning anything.
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        try {
-            data.writeInterfaceToken(VScreenDisplayService.DESCRIPTOR)
-            data.writeInt(0)
-            data.writeString("com.example.app; id")
-            assertTrue(svc.transact(VScreenDisplayService.SOUND, data, reply, 0))
-            reply.setDataPosition(0)
-            assertEquals(0, reply.readInt())
-            assertEquals(0, reply.readInt())
-        } finally {
-            data.recycle()
-            reply.recycle()
+        for (bad in listOf("com.example.app; id", "com.example.app@128; id", "com.example.app@-1", "com.example.app@128@0")) {
+            val data = Parcel.obtain()
+            val reply = Parcel.obtain()
+            try {
+                data.writeInterfaceToken(VScreenDisplayService.DESCRIPTOR)
+                data.writeInt(0)
+                data.writeString(bad)
+                assertTrue(svc.transact(VScreenDisplayService.SOUND, data, reply, 0))
+                reply.setDataPosition(0)
+                assertEquals(0, reply.readInt())
+                assertEquals(0, reply.readInt())
+            } finally {
+                data.recycle()
+                reply.recycle()
+            }
         }
 
         // HIDE_IME and RESTORE_MAIN_FOCUS refuse display 0.

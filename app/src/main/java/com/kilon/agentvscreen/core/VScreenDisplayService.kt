@@ -242,6 +242,7 @@ class VScreenDisplayService : Binder {
         )
     }
 
+    /** Apps go by [AppId] here: what is silenced for being on our screen is that copy, and the user's other one keeps its sound. */
     private inner class Sound {
         private val muted = LinkedHashMap<String, String>()
         /** Silenced before the app was opened ([ahead]): until when it may be missing from our screens. */
@@ -253,7 +254,7 @@ class VScreenDisplayService : Binder {
 
         init {
             // Whatever a killed service left silent: no screen exists in a fresh process, so all of it goes back.
-            // Reject symlinks and filter keys strictly by PackageNames so /data/local/tmp cannot inject arguments.
+            // Reject symlinks and filter keys strictly by AppId so /data/local/tmp cannot inject arguments.
             runCatching {
                 val f = java.io.File(FILE)
                 if (f.isFile && !isSymlink(f)) f.readText() else null
@@ -261,7 +262,7 @@ class VScreenDisplayService : Binder {
                 runCatching {
                     org.json.JSONObject(t).let { o ->
                         o.keys().forEach { k ->
-                            if (PackageNames.isValid(k)) muted[k] = o.optString(k, "default")
+                            if (AppId.isValid(k)) muted[k] = o.optString(k, "default")
                         }
                     }
                 }
@@ -286,7 +287,7 @@ class VScreenDisplayService : Binder {
          * only when the uid is the app's alone, never a shared one), read back, and given back together as allow.
          */
         fun mute(pkg: String): Int = synchronized(muted) {
-            if (!PackageNames.isValid(pkg)) return 0
+            if (!AppId.isValid(pkg)) return 0
             val done = if (pkg !in muted) take(pkg) else {
                 // Asked for ahead and there now: whether it can be heard is still to be seen.
                 expected.remove(pkg) ?: return 2
@@ -297,7 +298,7 @@ class VScreenDisplayService : Binder {
                 Thread.sleep(300)
                 val dump = sh("dumpsys", "audio")
                 val routed = silentRoute.state()
-                if (done.mapNotNull { uidOf(pkg, it) }.any { routed[it] ?: (PlayAudio.audible(dump, it) == true) }) return 3
+                if (done.mapNotNull { uidOf(AppId.pkg(pkg), it) }.any { routed[it] ?: (PlayAudio.audible(dump, it) == true) }) return 3
             }
             1
         }
@@ -307,14 +308,14 @@ class VScreenDisplayService : Binder {
          * is done while the app starts. True when it is silent because of this call.
          */
         fun ahead(pkg: String): Boolean = synchronized(muted) {
-            if (!PackageNames.isValid(pkg) || pkg in muted) return false
+            if (!AppId.isValid(pkg) || pkg in muted) return false
             expected[pkg] = android.os.SystemClock.elapsedRealtime() + EXPECTED_MS
             take(pkg).isNotEmpty().also { if (!it) expected.remove(pkg) }
         }
 
-        /** The users whose copy of [pkg] is silenced now. #154: a cloned app is the same package under another user, with records and players of its own. */
-        private fun take(pkg: String): List<Int> = users().filter { u -> uidOf(pkg, u)?.let { silence(u, pkg, it) } == true }
-            .also { if (it.isNotEmpty()) { muted[pkg] = it.joinToString(","); save(); watch() } }
+        /** The user whose copy [id] is, when it is silenced now. #154: a cloned app is the same package under another user, with records and players of its own. */
+        private fun take(id: String): List<Int> = listOf(AppId.user(id) ?: AppId.ownUser).filter { u -> uidOf(AppId.pkg(id), u)?.let { silence(u, AppId.pkg(id), it) } == true }
+            .also { if (it.isNotEmpty()) { muted[id] = it.joinToString(","); save(); watch() } }
 
         /** Silenced for good by the user's hand, where the app-op does not hold: [on] false gives it back. True when it is as asked. */
         fun hand(uid: Int, on: Boolean): Boolean {
@@ -325,8 +326,6 @@ class VScreenDisplayService : Binder {
         /** [uid] is an app's, and no other package shares it. */
         private fun alone(user: Int, uid: Int): Boolean = uid % 100_000 >= 10_000 &&
             runCatching { sh("cmd", "package", "list", "packages", "--user", "$user", "--uid", "$uid").lines().count { l -> l.startsWith("package:") } == 1 }.getOrDefault(false)
-
-        private fun users(): List<Int> = PlayAudio.parseUsers(runCatching { sh("pm", "list", "users") }.getOrDefault(""))
 
         /** Silence one user's copy; false when it was silent already, or the system refused (then nothing of ours stays). */
         private fun silence(user: Int, pkg: String, uid: Int): Boolean {
@@ -352,10 +351,11 @@ class VScreenDisplayService : Binder {
          * treat an explicit `default` as muted, so `default` is never written; nothing but an app that played before
          * is muted, so `allow` is what it had in effect.
          */
-        fun give(pkg: String): Unit = synchronized(muted) {
-            if (!PackageNames.isValid(pkg) || pkg !in muted) return
-            // The users whose copy we silenced; an older service wrote a mode here, and knew only the first user.
-            val users = muted[pkg].orEmpty().split(',').mapNotNull { it.toIntOrNull() }.ifEmpty { listOf(0) }
+        fun give(id: String): Unit = synchronized(muted) {
+            if (!AppId.isValid(id) || id !in muted) return
+            val pkg = AppId.pkg(id)
+            // The users whose copy we silenced (an older service: every copy's); one older still wrote a mode, and knew only the first user.
+            val users = muted[id].orEmpty().split(',').mapNotNull { it.toIntOrNull() }.ifEmpty { listOf(0) }
             val ok = users.map { u ->
                 runCatching {
                     val uid = uidOf(pkg, u)
@@ -364,7 +364,7 @@ class VScreenDisplayService : Binder {
                     !PlayAudio.silent(PlayAudio.parse(sh(*PlayAudio.readArgv(u, pkg).toTypedArray())))
                 }.getOrDefault(false)
             }.all { it }
-            if (ok || !installed(pkg)) { muted.remove(pkg); expected.remove(pkg) }
+            if (ok || !installed(pkg)) { muted.remove(id); expected.remove(id) }
             save()
         }
 
@@ -408,9 +408,9 @@ class VScreenDisplayService : Binder {
             if (++checks % 4 == 0 && !installed(com.kilon.agentvscreen.BuildConfig.APPLICATION_ID)) { giveAll(); return }
             val ours = synchronized(displays) { displays.keys.toSet() }
             val roots = runCatching { rootTasks() }.getOrNull() ?: return
-            fun pkgs(r: Root) = (r.children.mapNotNull { it.second } + listOfNotNull(r.top)).map { it.substringBefore('/') }
+            fun pkgs(r: Root) = r.children.mapNotNull { (t, c) -> AppId.mark(c, r.users[t] ?: 0) } + listOfNotNull(r.topApp())
             val here = roots.filter { it.displayId in ours }.flatMap { pkgs(it) }.toSet()
-            val front = roots.firstOrNull { it.displayId == 0 && it.visible && it.type == 1 }?.top?.substringBefore('/')
+            val front = roots.firstOrNull { it.displayId == 0 && it.visible && it.type == 1 }?.topApp()
             val now = android.os.SystemClock.elapsedRealtime()
             muted.keys.filter { (it !in here && (expected[it] ?: 0L) < now) || it == front }.forEach { give(it) }
         }
@@ -1626,6 +1626,8 @@ class VScreenDisplayService : Binder {
                        val rootId: Int = -1, val mode: Int = TaskWindows.UNDEFINED, val raw: Any? = null,
                        /** Task id to the user it runs as. */
                        val users: Map<Int, Int> = emptyMap()) {
+        /** The app on top, down to the copy: the front task is the last child. */
+        fun topApp(): String? = top?.let { AppId.of(it.substringBefore('/'), children.lastOrNull()?.let { (t, _) -> users[t] } ?: 0) }
         fun view() = TaskWindows.RootView(rootId, mode, type, children.map { it.first })
     }
 
@@ -2021,7 +2023,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 35
+        const val PROTOCOL = 36
         /** How long an app silenced ahead of its start may take to appear on the screen. */
         const val EXPECTED_MS = 20_000L
         /** Shizuku's reserved "destroy user service" transaction. */

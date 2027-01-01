@@ -8,7 +8,7 @@ A test version. It rebuilds how input, connections and accessibility are managed
 
 ### New
 
-- **Dual apps**: `apps` lists them (for example `com.example@999`); `launch`, `stop`, `handoff` and the other commands take that name, or use `launch <app> --user 999`. The app in front, handing over and task records tell the two copies apart, and the user's rule for an app holds for both, while a force stop ends only the one named. The dual apps of Xiaomi, OPPO, realme, OnePlus, vivo, Honor, Huawei, Samsung, Motorola (up to five copies), Meizu, Asus, LG, Nothing and stock Android are recognised, going by public material. Work profiles, second spaces and private spaces are not listed (#165).
+- **Dual apps**: `apps` lists them (for example `com.example@999`); `launch`, `stop`, `handoff` and the other commands take that name, or use `launch <app> --user 999`. The app in front, handing over and task records tell the two copies apart, and the user's rule for an app holds for both, while a force stop and the silence on the background screen reach only the one meant. The dual apps of Xiaomi, OPPO, realme, OnePlus, vivo, Honor, Huawei, Samsung, Motorola (up to five copies), Meizu, Asus, LG, Nothing and stock Android are recognised, going by public material. Work profiles, second spaces and private spaces are not listed (#165).
 - **When accessibility is on**: not turned on automatically, on while the background screen is in use, or always. In use, it is turned on when a task starts and off when it ends (#164).
 
 ### Input
