@@ -506,6 +506,36 @@ class ConnectionTest(unittest.TestCase):
         p = self.cli("guide")
         self.assertEqual((0, ""), (p.returncode, p.stderr))
 
+    def gateway(self, host):
+        """This machine's default gateway, as Windows prints it (the CLI asks route.exe first)."""
+        tools = self.root / "tools"
+        tools.mkdir(exist_ok=True)
+        exe = tools / "route.exe"
+        exe.write_text("#!/bin/sh\nprintf '  Network Destination        Netmask          Gateway       Interface  Metric\\r\\n"
+                       f"          0.0.0.0          0.0.0.0      {host}     127.0.0.1     50\\r\\n'\n")
+        exe.chmod(0o755)
+        self.env["PATH"] = f"{tools}:{os.environ['PATH']}"
+
+    def test_the_phones_hotspot_is_found_as_the_gateway(self):
+        a, _ = self.joined()
+        self.close(a)
+        b = self.elsewhere("127.0.0.8")  # an address the phone never named
+        b.ways = ways_text(b.url)
+        self.gateway("127.0.0.8")
+        p = self.cli("guide")
+        self.assertEqual(0, p.returncode, p.stderr)
+        self.assertIn(f"the phone was found at {b.url}", p.stderr)
+        self.assertEqual(["challenge", "/v2/run", "ways"], b.trace)
+        self.assertEqual(b.url, self.saved())
+
+    def test_another_gateway_gets_a_question_and_nothing_else(self):
+        a, _ = self.joined()
+        self.close(a)
+        router = self.elsewhere("127.0.0.8", token="someone-else")
+        self.gateway("127.0.0.8")
+        self.assertEqual(3, self.cli("guide").returncode)
+        self.assertEqual(["challenge"], router.trace)
+
     def test_a_stranger_at_the_old_address_gets_no_command(self):
         a, b_url = self.joined()
         self.close(a)

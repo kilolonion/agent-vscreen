@@ -340,7 +340,7 @@ remote_why() {
 
 # ── a phone that changes its network ───────────────────────────────────────────────────────────────────────────────
 # The phone says where else it can be reached in a signed reply; the list is kept in $CONF_DIR/ways: "<token id> <hash>",
-# then "<address> <network>" per line, the current ones first. Only these addresses are ever tried, never a range of them.
+# then "<address> <network>" per line, the current ones first. Only these and the gateway are ever tried, never a range.
 # No command goes to another device before it has proved itself: /v2/ping?me=<id>&n=<nonce> answers
 #   you  = sha256hex(K \n nonce \n ping \n K)               it holds this token
 #   here = sha256hex(K \n nonce \n here \n <address> \n K)  and it was asked at this address, so nobody passed it on.
@@ -426,6 +426,21 @@ $ASK
 EOF
   wait
 }
+# This machine's default gateways, one per line. On the phone's own hotspot the gateway is the phone, at an address that
+# is new each time the hotspot starts.
+gateways() {
+  if command -v route.exe >/dev/null 2>&1; then
+    route.exe print -4 0.0.0.0 2>/dev/null </dev/null | tr -d '\r' | while read -r _d _m _g _x; do [ "$_d $_m" != "0.0.0.0 0.0.0.0" ] || printf '%s\n' "$_g"; done
+  elif [ -r /proc/net/route ]; then
+    while read -r _i _d _g _x; do
+      [ "$_d" = 00000000 ] && [ "$_g" != 00000000 ] || continue
+      _g3=${_g%??}; _g2=${_g%????}
+      printf '%d.%d.%d.%d\n' "0x${_g#??????}" "0x${_g3#????}" "0x${_g2#??}" "0x${_g%??????}"
+    done < /proc/net/route
+  else
+    route -n get default 2>/dev/null | sed -n 's/^ *gateway: *\([0-9.]*\)$/\1/p'
+  fi
+}
 # The first address of $ASK that proved itself, in $FOUND and $NET; only of network $1 when given.
 pick() {
   _ai=0; FOUND=
@@ -451,6 +466,13 @@ settle() {
     if req GET /v2/cli "$tmp/empty" "$tmp/verify.h" "$tmp/verify.b" -m 15 2>/dev/null && [ "$(http_status "$tmp/verify.h")" = 200 ]; then port_proven=1; return 0; fi ;;
   esac
   ASK=$WAY_LIST
+  # Only for a phone that lets the local network in.
+  case "$WAY_LIST" in *' lan
+'*) for _gw in $(gateways); do
+      way_net "http://$_gw:${URL##*:}" || ASK="${ASK}http://$_gw:${URL##*:} lan
+"
+    done ;;
+  esac
   if [ -n "$ASK" ]; then
     ask_all 4
     if { [ -n "$_was" ] && pick "$_was"; } || pick; then
