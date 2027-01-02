@@ -109,7 +109,7 @@ internal class Gate(
     /** The networks other devices may come in over, and where this listens in them. */
     @Volatile private var nets: Set<Net> = emptySet()
     @Volatile private var netSecret: String = ""
-    private val listeners = NetListeners(watchdog, "vscreen-gate", findNets, netWatchMs, ::logInfo) { s, at -> take(s, at) }
+    private val listeners = NetListeners(watchdog, "vscreen-gate-net", findNets, netWatchMs, ::logInfo) { s, at -> take(s, at) }
     internal val listening: List<NetListeners.Bound> get() = listeners.bound
 
     // Public MCP wake-forwarder (127.0.0.1:18785 for Funnel/ngrok or 127.0.0.1:18790 for Cloudflare -> PublicServer internal port).

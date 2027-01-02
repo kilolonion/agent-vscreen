@@ -96,7 +96,7 @@ class ApiServer(private val ctx: Context) {
     @Volatile private var gateHas: Set<Net> = emptySet()
     /** Proves to this server that a caller's address was told by the Gate. */
     @Volatile private var gateSecret: String = ""
-    private val ownNets = NetListeners(com.kilon.agentvscreen.core.LoopWatchdog.process, "vscreen-http", { Nets.find(it) }, NET_WATCH_MS, { AppLogger.info(TAG, it) }) { s, at ->
+    private val ownNets = NetListeners(com.kilon.agentvscreen.core.LoopWatchdog.process, "vscreen-http-net", { Nets.find(it) }, NET_WATCH_MS, { AppLogger.info(TAG, it) }) { s, at ->
         if (Nets.peerOk(at, s.inetAddress)) place(s, gated = false, at = at) else quiet("http-peer") { s.close() }
     }
     @Volatile private var startingNets: Set<Net> = emptySet()

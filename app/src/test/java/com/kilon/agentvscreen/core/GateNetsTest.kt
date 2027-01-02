@@ -195,6 +195,27 @@ class GateNetsTest {
         }
     }
 
+    /** Reported: the phone left the Wi-Fi and its address stayed. The Gate's own watch had the name of the one that follows addresses, and stopped it. */
+    @Test
+    fun theAddressesAreFollowedWhileTheGateWatches() {
+        val wifi = Nets.At(Net.LAN, InetAddress.getByName("127.0.0.2"), 24, 24, "wlan0")
+        val hotspot = Nets.At(Net.LAN, InetAddress.getByName("127.0.0.3"), 133, 24, "wlan2")
+        val has = AtomicReference(listOf(wifi, hotspot))
+        val gate = Gate(service = null, clock = { System.currentTimeMillis() }, shell = { _, _ -> 0 }, startWatchThread = true, findNets = { has.get() }, netWatchMs = 40L, peerOk = { _, _ -> true })
+        fun becomes(want: Set<String>) {
+            val until = System.currentTimeMillis() + 3_000L
+            while (gate.listening.map { it.at.host }.toSet() != want && System.currentTimeMillis() < until) Thread.sleep(20)
+            assertEquals(want, gate.listening.map { it.at.host }.toSet())
+        }
+        try {
+            gate.setNets(setOf(Net.LAN), "follow-token")
+            assertTrue(gate.start(freePort("127.0.0.2"), freePort(), "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35) > 0)
+            becomes(setOf("127.0.0.2", "127.0.0.3"))
+            has.set(listOf(hotspot)); becomes(setOf("127.0.0.3"))
+            has.set(listOf(hotspot, Nets.At(Net.LAN, InetAddress.getByName("127.0.0.4"), 25, 24, "wlan0"))); becomes(setOf("127.0.0.3", "127.0.0.4"))
+        } finally { gate.stop() }
+    }
+
     @Test
     fun otherDevicesCannotTakeEveryPlace() {
         // The app side accepts and says nothing, so every connection stays open.

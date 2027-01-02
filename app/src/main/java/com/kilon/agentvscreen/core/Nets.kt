@@ -103,6 +103,7 @@ internal object Nets {
  */
 internal class NetListeners(
     private val watchdog: LoopWatchdog,
+    /** Its loops are named after it. A loop stops another of the same name, so no other loop of the owner may start with it. */
     private val name: String,
     private val find: (Set<Net>) -> List<Nets.At>,
     private val everyMs: Long,
