@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,17 +77,34 @@ internal fun networkState(n: Network, mode: Tailnet.Mode, nets: Set<Net>, found:
     }
 }
 
+/** Which of the phone's links a local address belongs to. A phone on Wi-Fi with its hotspot on has two, and each is of use only to those who joined it. */
+private fun linkName(ctx: android.content.Context, l: com.kilon.agentvscreen.api.ApiServer.Listening): String? {
+    if (l.net != Net.LAN) return null
+    val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+    @Suppress("DEPRECATION")
+    val caps = runCatching { cm.allNetworks.firstOrNull { n -> cm.getLinkProperties(n)?.linkAddresses.orEmpty().any { it.address.hostAddress == l.host } }?.let(cm::getNetworkCapabilities) }.getOrNull()
+    return when {
+        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true -> "Wi-Fi"
+        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) == true || l.iface.startsWith("eth") -> tr(S.reach_wired)
+        listOf("usb", "rndis", "ncm").any { l.iface.startsWith(it) } -> tr(S.reach_usb)
+        else -> tr(S.reach_hotspot)
+    }
+}
+
 /** A way an agent on another device can take: what it is called, the address it uses, and the network when this phone itself listens in it. */
 internal class RemoteWay(val name: String, val base: String, val net: Net?, val given: Boolean = false)
 
 /** The ways that have an address now. One that is open stays through a short gap, so what the user copies does not change back. */
 @Composable
 internal fun rememberRemoteWays(mode: Tailnet.Mode, nets: Set<Net>): List<RemoteWay> {
+    val ctx = LocalContext.current
     val ts by Tailnet.status.collectAsState()
     var seen by remember { mutableStateOf<List<RemoteWay>>(emptyList()) }
     LaunchedEffect(nets) {
         while (true) {
-            val now = withContext(Dispatchers.IO) { HostService.server?.listening().orEmpty() }.map { RemoteWay(it.net.label, it.url, it.net, it.given) }
+            val now = withContext(Dispatchers.IO) { HostService.server?.listening().orEmpty() }.map { RemoteWay(listOfNotNull(it.net.label, linkName(ctx, it)).joinToString(" · "), it.url, it.net, it.given) }
+                // Most devices are on the same Wi-Fi; the phone's own hotspot is for those that joined it.
+                .sortedBy { w -> w.name.endsWith(tr(S.reach_hotspot)) }
             seen = now + seen.filter { old -> old.net in nets && now.none { it.net == old.net } }
             delay(1_000)
         }
@@ -115,7 +134,7 @@ fun RemotePage() {
                     endActions = { Value(state, color) }, onClick = { nav.go(Route.Networks(n.key)) })
             }
         }
-        if (mode != Tailnet.Mode.OFF || nets.isNotEmpty()) Group(tr(S.connect_safety), padded = true) { RemoteSafety() }
+        if (mode != Tailnet.Mode.OFF || nets.isNotEmpty()) Group(tr(S.connect_safety)) { RemoteSafety() }
     }
 }
 
@@ -132,47 +151,32 @@ internal fun NetworkPage(key: String) = when (Network.entries.firstOrNull { it.k
 private fun OwnNetPage(n: Network, net: Net) {
     val host = LocalHost.current
     var nets by remember { mutableStateOf(ApiConfig.nets) }
-    var besideVpn by remember { mutableStateOf(false) }
+    val nav = LocalNav.current
     val on = net in nets
     val found = rememberRemoteWays(Tailnet.Mode.OFF, nets).filter { it.net == net }
     MiuixPage(n.label) {
         HoldServiceWhileShown("remote")
-        Group(padded = true) {
-            SwitchRow(tr(S.connect_allow_connections), checked = on, icon = n.icon) {
+        Group {
+            SwitchPreference(checked = on, title = tr(S.connect_allow_connections), startAction = { SettingsIconBadge(n.icon) }, onCheckedChange = {
                 ApiConfig.openNet(net, it)
                 nets = ApiConfig.nets
                 com.kilon.agentvscreen.host.Audit.security("net_${net.key}", it.toString())
                 HostService.server?.start(ApiConfig.port)
-            }
+            })
         }
         Footnote(tr(if (net == Net.LAN) S.connect_local_network_help else S.connect_easytier_help))
         if (on) Group(tr(S.connect_address)) {
             found.forEach { w ->
-                BasicComponent(title = w.base, startAction = { Box(Modifier.width(24.dp)) { Dot(if (w.given) Palette.standby else Palette.takeover, 8.dp) } },
+                BasicComponent(title = w.base, summary = w.name.substringAfter(" · ", "").ifEmpty { null }, startAction = { Box(Modifier.width(24.dp)) { Dot(if (w.given) Palette.standby else Palette.takeover, 8.dp) } },
                     endActions = { IconButton(onClick = { host.copy(tr(S.connect_address), w.base) }) { Icon(MiuixIcons.Copy, tr(S.connect_copy)) } })
             }
             if (found.isEmpty()) BasicComponent(title = tr(if (net == Net.LAN) S.connect_no_local_network_yet else S.connect_no_easytier_address_yet),
                 startAction = { Box(Modifier.width(24.dp)) { Dot(Palette.standby, 8.dp) } })
         }
-        if (on && net == Net.EASYTIER && found.none { !it.given }) Group {
-            ArrowPreference(title = tr(S.connect_easytier_beside_a_vpn), startAction = { SettingsIconBadge(Icons.Outlined.VpnLock) }, onClick = { besideVpn = true })
-        }
-    }
-
-    OverlayBottomSheet(show = besideVpn, title = tr(S.connect_easytier_beside_a_vpn), onDismissRequest = { besideVpn = false }) {
-        var ip by remember { mutableStateOf(ApiConfig.easytierIp.orEmpty()) }
-        val ok = ip.isBlank() || com.kilon.agentvscreen.core.Nets.privateIp(ip) != null
-        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(S.connect_easytier_step_no_tun, S.connect_easytier_step_exclude, S.connect_easytier_step_ip).forEachIndexed { i, t ->
-                Text("${i + 1}. ${tr(t)}", fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(horizontal = 12.dp))
-            }
-            AvsField(value = ip, onValueChange = { v -> ip = v.filter { it.isDigit() || it == '.' }.take(15) }, placeholder = "10.126.126.2", singleLine = true,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
-            Text(tr(if (ok) S.connect_easytier_beside_a_vpn_note else S.connect_easytier_ip_problem), fontSize = 12.sp, lineHeight = 17.sp,
-                color = if (ok) MiuixTheme.colorScheme.onSurfaceVariantSummary else Palette.stopped, modifier = Modifier.padding(horizontal = 12.dp))
-            PrimaryButton(onClick = { ApiConfig.easytierIp = ip.ifBlank { null }; besideVpn = false }, enabled = ok, modifier = Modifier.fillMaxWidth(), color = MiuixTheme.colorScheme.primary) {
-                Text(tr(S.connect_port_save), color = MiuixTheme.colorScheme.onPrimary)
-            }
+        Group {
+            ArrowPreference(title = tr(S.public_guide_setup_guide), startAction = { SettingsIconBadge(Icons.AutoMirrored.Outlined.MenuBook) }, onClick = { nav.go(Route.NetworkGuide(n.key)) })
+            if (net == Net.EASYTIER && found.none { !it.given }) ArrowPreference(title = tr(S.connect_easytier_beside_a_vpn),
+                startAction = { SettingsIconBadge(Icons.Outlined.VpnLock) }, onClick = { nav.go(Route.NetworkGuide(n.key, besideVpn = true)) })
         }
     }
 }

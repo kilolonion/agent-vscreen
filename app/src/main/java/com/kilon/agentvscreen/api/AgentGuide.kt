@@ -30,6 +30,26 @@ object AgentGuide {
 
     private fun local(base: String) = base == ApiConfig.baseUrl || localPort(base) != null
 
+    private fun onTailscale(base: String): Boolean = base.substringAfter("://").substringBefore('/').substringBeforeLast(':').let { h ->
+        h.endsWith(".ts.net") || h.startsWith("100.") && com.kilon.agentvscreen.core.Nets.isTailnet(runCatching { java.net.InetAddress.getByName(h) }.getOrNull()) }
+
+    /**
+     * What an agent on another device has to know besides the setup message: which network the address belongs to, this
+     * phone's other addresses there, and that the line needs a POSIX shell. An agent told nothing looked for Tailscale.
+     */
+    internal fun reachNote(net: com.kilon.agentvscreen.core.Net?, others: List<String>, shell: Boolean): String {
+        val where = when (net) {
+            com.kilon.agentvscreen.core.Net.LAN -> "The address is in my local network, so this device has to be in the same one (the same Wi-Fi, or my phone's hotspot). No VPN and no Tailscale is involved. If this device uses a proxy or VPN, local addresses must go direct."
+            com.kilon.agentvscreen.core.Net.EASYTIER -> "The address is in my EasyTier network, so EasyTier has to be connected to that network on this device too. Tailscale is not involved."
+            else -> null
+        }
+        val lines = listOfNotNull(where,
+            if (others.isEmpty()) null else "If nothing answers there, my phone can also be reached at ${others.joinToString(" or ")}: use that address in its place.",
+            if (shell) "On Windows, run the line in Git Bash (for example \"C:\\Program Files\\Git\\bin\\bash.exe\" -lc '<the line>'), not in PowerShell or cmd: it needs sh and curl." else null,
+            if (where == null) null else "If it cannot be reached, tell me which address you tried and this device's own IP address.")
+        return if (lines.isEmpty()) "" else "\n\nAbout the connection:\n" + lines.joinToString("\n") { "- $it" }
+    }
+
     /** Local port fallback span (`port .. port + PORT_SPAN - 1`), or null for remote addresses. */
     private fun localPortRange(base: String): Pair<Int, Int>? {
         val p = localPort(base) ?: return null
@@ -73,7 +93,7 @@ object AgentGuide {
         }
         val lost = localRange?.let { (p, end) -> portRule(p, end) + " If no port proves itself or I cannot compute this, or the" } ?: "If it cannot be reached or the"
         val reconnect = "$lost token is rejected, I ask the user to copy my \"message for your agent\" again from the Agent-VScreen app (Connect) and send it to me."
-        val remoteTag = if (remote && base != null) " (reached over Tailscale at $base)" else if (remote) " (reached remotely)" else ""
+        val remoteTag = if (remote && base != null) " (reached ${if (onTailscale(base)) "over Tailscale " else ""}at $base)" else if (remote) " (reached remotely)" else ""
         val lines = Abilities.all.joinToString("\n") { "- " + it.whenText + " -> " + Abilities.forVia(it.can, via) }
         return "[My ability: operate apps on the user's phone in the background (Agent-VScreen ${BuildConfig.VERSION_NAME})] $head to open, view and operate any app on the user's phone on an invisible second screen, without disturbing the screen the user is using, and with no adb, wireless debugging or root$remoteTag. I use it in these situations instead of saying I can't or asking the user to tap:\n$lines\n" +
             "How to start: $start\n" +

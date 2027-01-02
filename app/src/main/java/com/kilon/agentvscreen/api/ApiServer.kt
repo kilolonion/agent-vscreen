@@ -92,9 +92,8 @@ class ApiServer(private val ctx: Context) {
     val running: Boolean get() = server?.isClosed == false
     @Volatile var starting = false; private set
 
-    /** Who listens for other devices: the Gate, so that a call wakes a sleeping app, or this server where there is no Gate. */
-    private enum class NetOwner { OFF, APP, GATE }
-    @Volatile private var netOwner = NetOwner.OFF
+    /** The networks the Gate listens in, so that a call wakes a sleeping app. This server listens in the rest itself ([ownNets]). */
+    @Volatile private var gateHas: Set<Net> = emptySet()
     /** Proves to this server that a caller's address was told by the Gate. */
     @Volatile private var gateSecret: String = ""
     private val ownNets = NetListeners(com.kilon.agentvscreen.core.LoopWatchdog.process, "vscreen-http", { Nets.find(it) }, NET_WATCH_MS, { AppLogger.info(TAG, it) }) { s, at ->
@@ -103,15 +102,11 @@ class ApiServer(private val ctx: Context) {
     @Volatile private var startingNets: Set<Net> = emptySet()
 
     /** Where other devices reach this phone in the networks the user opened. Asks the Gate: not on the main thread. */
-    internal class Listening(val net: Net, val host: String, val port: Int, /** As the user gave it; whether EasyTier is connected is not known. */ val given: Boolean = false) { val url: String get() = "http://$host:$port" }
-    internal fun listening(): List<Listening> = heard().let { l ->
+    internal class Listening(val net: Net, val host: String, val port: Int, val iface: String = "", /** As the user gave it; whether EasyTier is connected is not known. */ val given: Boolean = false) { val url: String get() = "http://$host:$port" }
+    internal fun listening(): List<Listening> {
+        val l = ownNets.bound.map { Listening(it.at.net, it.at.host, it.port, it.at.iface) } + if (gateHas.isEmpty()) emptyList() else VScreenRemoteDisplay.gateStatusIfConnected()?.let(::listeningOf).orEmpty()
         val ip = ApiConfig.easytierIp
-        if (netOwner == NetOwner.GATE && ip != null && Net.EASYTIER in ApiConfig.nets && l.none { it.net == Net.EASYTIER }) l + Listening(Net.EASYTIER, ip, boundPort, given = true) else l
-    }
-    private fun heard(): List<Listening> = when (netOwner) {
-        NetOwner.OFF -> emptyList()
-        NetOwner.APP -> ownNets.bound.map { Listening(it.at.net, it.at.host, it.port) }
-        NetOwner.GATE -> VScreenRemoteDisplay.gateStatusIfConnected()?.let(::listeningOf).orEmpty()
+        return if (ip != null && Net.EASYTIER in gateHas && l.none { it.net == Net.EASYTIER }) l + Listening(Net.EASYTIER, ip, boundPort, given = true) else l
     }
 
     @Volatile private var acceptHandle: com.kilon.agentvscreen.core.LoopWatchdog.Handle? = null
@@ -139,7 +134,7 @@ class ApiServer(private val ctx: Context) {
             synchronized(bindLock) {
                 closeLocalLocked()
                 if (!bindAny(port)) retryBind(port)
-                netsTo(NetOwner.APP, port)
+                netsTo(false, port)
             }
             return
         }
@@ -190,7 +185,7 @@ class ApiServer(private val ctx: Context) {
                             boundPort = bound
                             lastError = null; portBusy = false; bindFailures = 0
                             portNote = if (bound == port) null else tr(S.api_server_port_is_held_so_is, port, bound)
-                            netsTo(NetOwner.GATE, bound)
+                            netsTo(true, bound)
                             com.kilon.agentvscreen.host.Tailnet.retarget(ctx, bound)
                             onChange?.invoke()
                             AppLogger.info(TAG, "gate rebound on 127.0.0.1:$bound -> internal 127.0.0.1:$internalPort")
@@ -205,7 +200,7 @@ class ApiServer(private val ctx: Context) {
                 } else if (usingGate) {
                     closeLocalLocked()
                     if (!bindAny(port)) retryBind(port)
-                    netsTo(NetOwner.APP, port)
+                    netsTo(false, port)
                 }
             }
         }, "vscreen-gate-rebind").apply { isDaemon = true }.start()
@@ -244,35 +239,33 @@ class ApiServer(private val ctx: Context) {
         }
     }
 
-    /** What the Gate is to listen in: everything the user opened, unless a sleeping service is not to be woken from outside. */
-    private fun gateNets(): Set<Net> =
-        if (com.kilon.agentvscreen.host.ServiceControl.now(ctx) != com.kilon.agentvscreen.host.ServiceControl.State.HIDDEN ||
-            com.kilon.agentvscreen.host.CloseBehavior.onDemandSystemTailnetAllowed(ctx)) ApiConfig.nets else emptySet()
+    /**
+     * What the Gate is to listen in: everything the user opened. Tailscale has a switch of its own for waking a sleeping
+     * service; one turned off for it says nothing about the others, and only the Gate can tell EasyTier's calls apart.
+     */
+    private fun gateNets(): Set<Net> = ApiConfig.nets.filterTo(LinkedHashSet()) { it != Net.TAILSCALE ||
+        com.kilon.agentvscreen.host.ServiceControl.now(ctx) != com.kilon.agentvscreen.host.ServiceControl.State.HIDDEN ||
+        com.kilon.agentvscreen.host.CloseBehavior.onDemandSystemTailnetAllowed(ctx) }
 
-    /** One owner at a time: the Gate when it was given the networks ([gateNets]), else this server. */
-    private fun netsTo(owner: NetOwner, port: Int) {
-        val nets = ApiConfig.nets
-        netOwner = when {
-            nets.isEmpty() -> NetOwner.OFF
-            owner == NetOwner.GATE && gateSecret.isNotEmpty() -> NetOwner.GATE
-            else -> NetOwner.APP
-        }
-        if (netOwner == NetOwner.APP) ownNets.set(nets, listOf(port, boundPort)) else ownNets.stop()
+    /** Each network has one listener: the Gate for those it was set up with just now ([byGate]), this server for the rest. */
+    private fun netsTo(byGate: Boolean, port: Int) {
+        gateHas = if (byGate && gateSecret.isNotEmpty()) gateNets() else emptySet()
+        ownNets.set(ApiConfig.nets - gateHas, listOf(port, boundPort))
     }
 
     private fun startWithGateOrFallbackLocked(port: Int) {
         // It listens where it should, and there is no Gate to get: leave it be.
         if (running && !usingGate && boundPort == port && com.kilon.agentvscreen.host.Privileged.isReady() && !gateThere()) {
-            netsTo(NetOwner.APP, port)
+            netsTo(false, port)
             return
         }
         closeLocalLocked()
-        bindWithGateLocked(port)?.let { netsTo(NetOwner.GATE, it) } ?: startDirectLocked(port)
+        bindWithGateLocked(port)?.let { netsTo(true, it) } ?: startDirectLocked(port)
     }
 
     private fun startDirectLocked(port: Int) {
         if (!bindAny(port)) retryBind(port)
-        netsTo(NetOwner.APP, port)
+        netsTo(false, port)
     }
 
     private fun bindWithGateLocked(port: Int): Int? {
@@ -320,7 +313,7 @@ class ApiServer(private val ctx: Context) {
         gateSecret = ""
         acceptHandle?.stop(); acceptHandle = null
         runCatching { server?.close() }; server = null; boundPort = 0; internalPort = 0; portNote = null
-        netOwner = NetOwner.OFF
+        gateHas = emptySet()
         ownNets.stop()
     }
 
@@ -379,8 +372,8 @@ class ApiServer(private val ctx: Context) {
                 pause = minOf(pause * 2, 30_000L)
                 synchronized(bindLock) {
                     if (server != null || wantedPort != port) return@Thread
-                    bindWithGateLocked(port)?.let { netsTo(NetOwner.GATE, it); return@Thread }
-                    if (bindAny(port)) { netsTo(NetOwner.APP, port); return@Thread }
+                    bindWithGateLocked(port)?.let { netsTo(true, it); return@Thread }
+                    if (bindAny(port)) { netsTo(false, port); return@Thread }
                 }
             }
         }, "vscreen-http-rebind").apply { isDaemon = true }.also { it.start() }
@@ -477,7 +470,7 @@ class ApiServer(private val ctx: Context) {
         }
         server = ss; boundPort = port; internalPort = port; usingGate = true
         gateSecret = netSecret
-        netOwner = if (netSecret.isNotEmpty()) NetOwner.GATE else NetOwner.OFF
+        gateHas = if (netSecret.isNotEmpty()) Net.entries.toSet() else emptySet()
         acceptHandle = com.kilon.agentvscreen.core.LoopWatchdog.process.startLoop(
             name = "vscreen-http-accept",
             critical = true,
@@ -1297,7 +1290,7 @@ class ApiServer(private val ctx: Context) {
         /** The networks in the Gate's status. */
         internal fun listeningOf(status: String): List<Listening> = runCatching {
             val a = JSONObject(status).optJSONArray("listening") ?: return emptyList()
-            (0 until a.length()).mapNotNull { i -> a.getJSONObject(i).let { o -> Net.of(o.optString("net"))?.let { Listening(it, o.getString("address"), o.getInt("port")) } } }
+            (0 until a.length()).mapNotNull { i -> a.getJSONObject(i).let { o -> Net.of(o.optString("net"))?.let { Listening(it, o.getString("address"), o.getInt("port"), o.optString("iface")) } } }
         }.getOrDefault(emptyList())
 
         /**

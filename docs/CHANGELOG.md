@@ -13,6 +13,7 @@ A test version. It adds a command for watching videos and connections over EasyT
 
 - **Connecting over EasyTier**: turned on in Connect > Other devices, it lets devices in the same EasyTier network reach this phone. Only devices in the same virtual subnet are accepted, and signing follows the same rule as for the external Tailscale app. To use it beside another VPN or a proxy, turn on "No TUN Mode" in EasyTier and enter the phone's EasyTier IP as the page describes.
 - **Connecting over the local network**: devices on the same Wi-Fi, wired network or phone hotspot can connect. It is off by default and never listens on the mobile network. A local network does not encrypt, so requests must be signed, and neither the setup code nor the token is sent in the clear. Pictures and text are not encrypted: turn it on only in a network you trust. MCP clients cannot sign; use Tailscale or EasyTier for them.
+- The EasyTier and local network pages have step-by-step setup guides. Local addresses say whether they belong to Wi-Fi, a wired network or the phone hotspot.
 - A new agent can be given any of the open networks. `status` lists their addresses under `networks`.
 
 ### Performance

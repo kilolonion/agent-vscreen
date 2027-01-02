@@ -814,6 +814,10 @@ class NetsShotTest {
             com.kilon.agentvscreen.host.HostService::class.java.getDeclaredField("server").apply { isAccessible = true }.set(null, s)
             remote().let { shoot(it, "net-on"); it.finish() }
             for (n in Network.entries) hosted { NetworkPage(n.key) }.let { shoot(it, "net-${n.key}"); it.finish() }
+            hosted { NetworkGuidePage("lan", false) }.let { a ->
+                wait(); for (y in listOf(573f, 516f, 459f, 360f, 304f, 248f, 192f)) tap(a, 361f, y); shoot(a, "net-guide-lan"); a.finish()
+            }
+            hosted { NetworkGuidePage("easytier", true) }.let { shoot(it, "net-guide-easytier"); it.finish() }
             com.kilon.agentvscreen.I18n.choice = com.kilon.agentvscreen.I18n.Lang.entries.first { it.key == "ru" }
             remote().let { shoot(it, "net-ru"); it.finish() }
             com.kilon.agentvscreen.I18n.choice = com.kilon.agentvscreen.I18n.Lang.ZH

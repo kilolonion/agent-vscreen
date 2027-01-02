@@ -198,7 +198,7 @@ VSCREEN_URL=http://100.x.x.x:18765 VSCREEN_TOKEN=<令牌> vscreen status
 - 签名要求与外部 Tailscale App 相同，由“只接受签名请求”决定。
 - 识别依据是系统 VPN（或 root 运行的 easytier-core）网卡上的私有地址。EasyTier 网络如果使用 `100.64.0.0/10`，请改选“外部 App”。安卓同一时间只能运行一个 VPN，EasyTier 按默认方式连接时，Tailscale App 与代理类 App 会断开；内置 Tailscale 不受影响。
 
-**EasyTier 与其他 VPN 同时使用**（步骤也在开关下方的“与其他 VPN 同时使用”里）：
+**EasyTier 与其他 VPN 同时使用**（完整步骤见 App 内 EasyTier 页的“设置指南”）：
 
 1. 在 EasyTier 的网络配置中开启 **无 TUN 模式**，然后重新连接。EasyTier 不再建立 VPN。
 2. 在 VPN 或代理应用中排除 EasyTier，使其直连。
@@ -216,6 +216,8 @@ VSCREEN_URL=http://100.x.x.x:18765 VSCREEN_TOKEN=<令牌> vscreen status
 - 局域网不加密，因此 **请求必须签名，且不能关闭**。`vscreen` 命令行会自动签名；MCP 客户端不会签名，请改用 Tailscale 或 EasyTier。
 - 换取令牌时，接入码和令牌都不在网络上明文传输：`/v2/pair/exchange` 在局域网只接受 `{"id": sha256hex(接入码), "nonce": 16～64 位字母数字}`，回复中的 `sealed` 只有持有接入码的一方能还原，`proof` 用来核对回复未被改动。直接发送接入码会得到 `SEALED_ONLY`，且不消耗接入码。
 - **画面、文字和命令内容不加密**，安装命令下载的脚本也没有加密保护。请只在自己信任的网络中开启。
+- 手机可能同时有多个局域网地址，页面会标明各属于 Wi-Fi、有线网络、USB 网络共享还是手机热点。请使用与对方设备同一网络的地址；接入消息会附上其余地址。
+- 无论“按需时允许内置 Tailscale 唤醒”是否开启，EasyTier 和局域网的连接都可以唤醒休眠的服务（需要 Shizuku 或 Root 可用）。
 - 只接受来自私有地址的连接，并且必须用手机的 IP 访问。路由器重新分配地址后，已保存的地址会失效，建议在路由器里为手机固定 IP。
 
 **办法三：SSH 端口转发**

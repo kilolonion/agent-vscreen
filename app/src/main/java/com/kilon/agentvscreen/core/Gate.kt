@@ -525,7 +525,7 @@ internal class Gate(
         .put("internal_port", internalPort)
         .put("beat_stale", isBeatStale())
         .put("beat_age_ms", if (hasBeat) (clock.nowMs() - lastBeatMs).coerceAtLeast(0L) else JSONObject.NULL)
-        .put("listening", JSONArray(listening.map { JSONObject().put("net", it.at.net.key).put("address", it.at.host).put("port", it.port) }))
+        .put("listening", JSONArray(listening.map { JSONObject().put("net", it.at.net.key).put("address", it.at.host).put("port", it.port).put("iface", it.at.iface) }))
         .put("public_port", pubBoundPort)
         .put("public_internal_port", pubInternalPort)
         .put("stale_count", staleCount)

@@ -35,7 +35,7 @@ internal enum class Net(val key: String, val bit: Int, val title: String) {
 /** Which addresses of this phone belong to which [Net], and who may come in over it. One rule for the Gate and the app. */
 internal object Nets {
     /** An address of this phone in [net]; [ifIndex] changes when its interface is built anew with the same address. */
-    data class At(val net: Net, val address: InetAddress, val ifIndex: Int, val prefix: Int = 32) {
+    data class At(val net: Net, val address: InetAddress, val ifIndex: Int, val prefix: Int = 32, val iface: String = "") {
         val host: String get() = address.hostAddress.orEmpty()
     }
 
@@ -55,7 +55,7 @@ internal object Nets {
             Net.LAN -> live.filter { LOCAL.containsMatchIn(it.name) }.flatMap { l -> l.addresses.filter { isPrivate(it.first) }.map { at(net, l, it) } }
         } }.distinctBy { it.address }
     }
-    private fun at(net: Net, l: Link, a: Pair<InetAddress, Int>) = At(net, a.first, l.index, a.second)
+    private fun at(net: Net, l: Link, a: Pair<InetAddress, Int>) = At(net, a.first, l.index, a.second, l.name)
 
     /** A native tailscaled has no VpnService. Only its exact device counts, with one address that no other link has. */
     private fun kernelTailnet(live: List<Link>): At? {

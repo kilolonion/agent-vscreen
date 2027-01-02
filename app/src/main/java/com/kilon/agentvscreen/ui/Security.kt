@@ -130,25 +130,25 @@ fun RemoteSafety() {
     var suffix by remember { mutableStateOf(ApiConfig.tailnetSuffix.orEmpty()) }
     var editPeers by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
-    SwitchRow(tr(S.security_signed_requests_only), checked = signed, icon = Icons.Outlined.VerifiedUser,
-        help = tr(S.security_requests_via_the_external_app)) {
-        signed = it; ApiConfig.remoteSigned = it; Audit.security("remote_signed", it.toString())
-    }
+    val signedOnly = tr(S.security_signed_requests_only); val why = tr(S.security_requests_via_the_external_app)
+    top.yukonga.miuix.kmp.preference.SwitchPreference(checked = signed, title = signedOnly, startAction = { SettingsIconBadge(Icons.Outlined.VerifiedUser) },
+        endActions = { Help(signedOnly, why) },
+        onCheckedChange = { signed = it; ApiConfig.remoteSigned = it; Audit.security("remote_signed", it.toString()) })
     val count = remember(peers) { ApiConfig.tailnetPeers.size }
-    ArrowPreference(title = tr(S.security_only_these_devices), insideMargin = PaddingValues(vertical = 8.dp),
+    ArrowPreference(title = tr(S.security_only_these_devices),
         startAction = { SettingsIconBadge(Icons.Outlined.Devices) },
         endActions = { Value(if (count == 0) tr(S.security_every_device) else tr(S.security_device_count, count)) },
         onClick = { editPeers = !editPeers })
-    if (editPeers) {
+    if (editPeers) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AvsField(value = peers, onValueChange = {
             peers = it
             ApiConfig.tailnetPeers = it.split(',', '\n', ' ').map { p -> p.trim().lowercase() }.filter { p -> p.isNotEmpty() }.toSet()
         }, placeholder = tr(S.security_blank_every_device))
         Small(tr(S.security_device_names_logins_or_100))
     }
-    ArrowPreference(title = tr(S.security_self_hosted_control_server_suffix), insideMargin = PaddingValues(vertical = 8.dp),
+    ArrowPreference(title = tr(S.security_self_hosted_control_server_suffix),
         startAction = { SettingsIconBadge(Icons.Outlined.Dns) }, onClick = { advanced = !advanced })
-    if (advanced) AvsField(value = suffix, onValueChange = { suffix = it; ApiConfig.tailnetSuffix = it },
+    if (advanced) AvsField(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), value = suffix, onValueChange = { suffix = it; ApiConfig.tailnetSuffix = it },
         placeholder = tr(S.security_optional_e_g_tail_example))
 }
 

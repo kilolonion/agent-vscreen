@@ -15,8 +15,10 @@ EasyTier's Android app is a VpnService. It gives the phone an address in a virtu
 3. **The subnet is checked on a virtual network.** Linux accepts a packet for the tunnel's address on any interface, so someone on the same Wi-Fi could otherwise pass for a member.
 4. **The Gate says which network a caller used** in the preface it already sends with its secret, and the server applies the rule of that network.
 5. **No secret on a network that does not encrypt.** Requests over the local network are signed, and no setting changes that. A setup code is named by its hash, and the token comes back xored with a pad made from the code (140 random bits) and a nonce, with a proof. The CLI does this on every network when it can hash.
-6. **Every network is off until the user opens it.**
+6. **Every network is off until the user opens it.** The Gate holds EasyTier and the local network whenever it runs; "Keep Tailscale online on demand" decides about Tailscale only. (Until 2.1.2-beta2's second test build that switch silently kept the other two out of the Gate: they slept with the service, and EasyTier without a tunnel was refused.)
 7. **EasyTier beside another VPN runs without a tunnel.** Android allows one VPN at a time, and most people who need EasyTier also run a proxy. EasyTier's app has a "No TUN Mode" that builds no VPN and hands callers on to `127.0.0.1`. There they look like agents on this phone, so the Gate asks the kernel's socket table whose socket it is (`NetRelay`) and treats EasyTier's as another device. It is refused while the switch is off. Bundling or downloading `easytier-core` was considered: it costs 6 to 10 MB or a downloaded executable, and its upkeep, for what the app already does.
+
+8. **Addresses are named by their link** (Wi-Fi, wired, USB, hotspot), Wi-Fi first and the hotspot last. A phone with its hotspot on has two local addresses, and a computer reaches only one of them. The setup message names the network, lists the other addresses, and no longer speaks of Tailscale for every remote address.
 
 ## Consequences
 - Pictures, text and commands are readable on the local network. The app says so where it is turned on. TLS would need a certificate that each client trusts, which a phone with a changing address cannot offer simply.

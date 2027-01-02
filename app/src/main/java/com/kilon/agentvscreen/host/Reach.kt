@@ -60,7 +60,8 @@ object Reach {
 
     internal fun wakesOnDemand(ctx: Context, way: Way): Boolean = when (way) {
         Way.LOCAL -> true
-        Way.TAILSCALE_APP, Way.EASYTIER, Way.LAN -> Privileged.isReady() && CloseBehavior.onDemandSystemTailnetAllowed(ctx)
+        Way.TAILSCALE_APP -> Privileged.isReady() && CloseBehavior.onDemandSystemTailnetAllowed(ctx)
+        Way.EASYTIER, Way.LAN -> Privileged.isReady()
         Way.TAILSCALE_BUILTIN -> Privileged.isReady() && CloseBehavior.wantsGateBuiltinTailnet(ctx)
         Way.PUBLIC -> Privileged.isReady() && CloseBehavior.onDemandKeepPublicMcp(ctx)
     }
