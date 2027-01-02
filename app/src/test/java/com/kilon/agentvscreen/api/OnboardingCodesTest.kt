@@ -257,6 +257,27 @@ class OnboardingCodesTest {
     }
 
     @Test
+    fun aCallHandedOnByEasyTierCountsAsAnotherDevice() {
+        val et = com.kilon.agentvscreen.core.Net.EASYTIER
+        val (tok, token) = Tokens.activateWithSecret(Tokens.createPending("Relay", Tokens.CAREFUL).id)!!
+        fun relayed(host: String, h: Map<String, String> = emptyMap()) = lanReq("GET", "/v2/ready", headers = h, net = et, peer = "127.0.0.1", host = host).also { it.local = "127.0.0.1" }
+        try {
+            ApiConfig.openNet(et, true)
+            val r = relayed("10.126.126.2"); assertTrue(r.remote); assertEquals("easytier", r.peerName)
+            val bearer = mapOf("authorization" to "Bearer $token")
+            assertEquals("signed like from any other device", "SIGNATURE_REQUIRED", codeOf(apiServer.route(relayed("10.126.126.2", bearer))))
+            assertEquals("whatever it says it asked for", "SIGNATURE_REQUIRED", codeOf(apiServer.route(relayed("127.0.0.1", bearer))))
+            ApiConfig.remoteSigned = false
+            val ok = relayed("10.126.126.2", bearer); assertEquals(200, apiServer.route(ok).status)
+            assertEquals("a deferred run keeps where it came from", et, DeferredCaller(ok).request()?.net)
+            assertEquals("BAD_HOST", codeOf(apiServer.route(relayed("evil.example", bearer))))
+            ApiConfig.openNet(et, false)
+            assertEquals("NOT_ALLOWED", codeOf(apiServer.route(relayed("10.126.126.2", bearer))))
+            ApiConfig.easytierIp = "8.8.8.8"; assertNull(ApiConfig.easytierIp); ApiConfig.easytierIp = "10.126.126.2"; assertEquals("10.126.126.2", ApiConfig.easytierIp)
+        } finally { ApiConfig.openNet(et, false); ApiConfig.remoteSigned = true; ApiConfig.easytierIp = null; Tokens.revoke(tok.id) }
+    }
+
+    @Test
     fun publicOnlyTokenCannotBeActivatedWithSecret() {
         val pubTok = Tokens.createPublic("Cloud Client", "operate")
         assertFalse(pubTok.isPending)

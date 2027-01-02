@@ -60,6 +60,10 @@ object ApiConfig {
         require(net != Net.TAILSCALE) { "set tailnetMode" }
         prefs.edit().putBoolean("net_${net.key}", on).apply()
     }
+    /** This phone's address in EasyTier where that runs without a tunnel: nothing on the phone shows it, so the user gives it. */
+    internal var easytierIp: String?
+        get() = prefs.getString("easytier_ip", null)
+        set(v) { prefs.edit().putString("easytier_ip", v?.let { com.kilon.agentvscreen.core.Nets.privateIp(it) }).apply() }
     /** Every network this phone listens in, besides itself. */
     internal val nets: Set<Net> get() = Net.entries.filterTo(LinkedHashSet(), ::netOpen)
 
@@ -164,7 +168,8 @@ object ApiConfig {
     /** Is [host] a name this phone answers to in [net]. A local network has none that a web page could not also claim. */
     internal fun hostOk(net: Net, host: String): Boolean = when (net) {
         Net.TAILSCALE -> host.endsWith(".ts.net") || ownSuffix(host)
-        Net.EASYTIER -> host.endsWith(".et.net") || ownSuffix(host)
+        // An address, unlike a name, cannot be pointed at this phone by a web page.
+        Net.EASYTIER -> host.endsWith(".et.net") || ownSuffix(host) || com.kilon.agentvscreen.core.Nets.privateIp(host) != null
         Net.LAN -> false
     }
     private fun ownSuffix(host: String) = tailnetSuffix?.let { host == it || host.endsWith(".$it") } == true

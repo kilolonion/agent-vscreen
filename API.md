@@ -196,7 +196,18 @@ VSCREEN_URL=http://100.x.x.x:18765 VSCREEN_TOKEN=<令牌> vscreen status
 - 只接受同一虚拟网段内的设备；经子网代理转来的设备不在同一网段，连不进来。
 - 也接受以 `.et.net` 结尾的 EasyTier 名字；使用其他后缀时，填入“自建控制服务器的域名后缀”。
 - 签名要求与外部 Tailscale App 相同，由“只接受签名请求”决定。
-- 识别依据是系统 VPN（或 root 运行的 easytier-core）网卡上的私有地址。EasyTier 网络如果使用 `100.64.0.0/10`，请改选“外部 App”。安卓同一时间只能运行一个 VPN，EasyTier 与 Tailscale App、代理类 App 不能同时连接；内置 Tailscale 不受影响。
+- 识别依据是系统 VPN（或 root 运行的 easytier-core）网卡上的私有地址。EasyTier 网络如果使用 `100.64.0.0/10`，请改选“外部 App”。安卓同一时间只能运行一个 VPN，EasyTier 按默认方式连接时，Tailscale App 与代理类 App 会断开；内置 Tailscale 不受影响。
+
+**EasyTier 与其他 VPN 同时使用**（步骤也在开关下方的“与其他 VPN 同时使用”里）：
+
+1. 在 EasyTier 的网络配置中开启 **无 TUN 模式**，然后重新连接。EasyTier 不再建立 VPN。
+2. 在 VPN 或代理应用中排除 EasyTier，使其直连。
+3. 在 AVS 中填写这台手机在 EasyTier 里的 IP，用于生成接入消息。此模式下手机上没有对应的网卡，AVS 无法自行读取；建议在 EasyTier 中使用固定 IP。
+
+- EasyTier 此时把连接转到手机的 `127.0.0.1`。AVS 按连接所属的应用识别，仍当作其他设备处理：签名要求不变，关闭 EasyTier 开关后即拒绝。转来的连接不带来源地址，日志中显示为 `easytier`；使用“只允许这些设备”时需填 `easytier`，且无法再区分具体设备。
+- 这台手机不能直接访问 EasyTier 中的其他设备，只能经 EasyTier 的 SOCKS5。
+- **同一网络中的设备也能访问手机上其他应用的本地服务**，请只加入自己的设备。
+- 只识别 EasyTier 的安卓应用。在 Termux 等应用里运行的 `easytier-core` 不在此列。
 
 **局域网**（2.1.2-beta2，默认关闭）
 

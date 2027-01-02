@@ -13,6 +13,7 @@ internal class DeferredCaller(r: ApiServer.Req) {
     private val grant = r.publicGrantId
     private val scope = r.publicScope
     private val peer = r.peer
+    private val net = r.net
     private val tailnetDigest = if (r.viaBuiltinTailnet) Tokens.sha256(Tailnet.secret) else null
     private val peerLabel = r.peerName
     private val source = r.headers["x-avs-public-src"]?.take(64)
@@ -37,7 +38,7 @@ internal class DeferredCaller(r: ApiServer.Req) {
             }
         }
         return ApiServer.Req("POST", "/mcp", emptyMap(), headers, ByteArray(0)).also {
-            it.peer = peer; it.viaPublic = public; it.publicClientId = client; it.publicGrantId = grant; it.publicScope = scope
+            it.peer = peer; it.net = net; it.viaPublic = public; it.publicClientId = client; it.publicGrantId = grant; it.publicScope = scope
             it.auth = ApiServer.Auth(t, signed, null)
             it.deferredCaller = this
         }

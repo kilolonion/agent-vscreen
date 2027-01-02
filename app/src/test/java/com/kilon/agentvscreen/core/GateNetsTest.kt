@@ -214,6 +214,27 @@ class GateNetsTest {
     }
 
     @Test
+    fun aCallEasyTierHandsOnIsNotThisPhones() {
+        val app = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1")); val first = AtomicReference<String?>(null)
+        Thread { while (!app.isClosed) runCatching { app.accept().use { s ->
+            GateSeal.answer(s); first.set(BufferedReader(InputStreamReader(s.getInputStream(), Charsets.US_ASCII)).readLine())
+            s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".toByteArray())
+        } } }.apply { isDaemon = true; start() }
+        val relay = java.util.concurrent.atomic.AtomicBoolean(true)
+        val gate = Gate(service = null, shell = { _, _ -> 0 }, startWatchThread = false, findNets = { emptyList() }, relayed = { relay.get() })
+        fun ask(port: Int): Int = Socket("127.0.0.1", port).use { s -> s.soTimeout = 3_000
+            s.getOutputStream().write("GET / HTTP/1.1\r\nHost: 10.126.126.2\r\n\r\n".toByteArray()); runCatching { s.getInputStream().read() }.getOrDefault(-1) }
+        try {
+            val want = freePort()
+            val port = gate.configure(want, app.localPort, "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35, setOf(Net.EASYTIER), "s3")
+            assertTrue(ask(port) > 0); assertEquals("${Gate.NET_PREFACE_BYTE.toChar()}s3 127.0.0.1 127.0.0.1 easytier", first.get())
+            first.set(null); gate.setNets(setOf(Net.LAN), "s3")
+            assertEquals("closed while EasyTier is off", -1, ask(port)); assertEquals(null, first.get())
+            relay.set(false); assertTrue("an agent on this phone", ask(port) > 0); assertEquals("GET / HTTP/1.1", first.get())
+        } finally { gate.stop(); app.close() }
+    }
+
+    @Test
     fun theServiceConfiguresTheGateInOneCall() {
         val svc = VScreenDisplayService().apply { ownAppUidFn = { android.os.Binder.getCallingUid() } }
         val data7 = Parcel.obtain()

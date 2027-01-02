@@ -806,6 +806,8 @@ class NetsShotTest {
             com.kilon.agentvscreen.host.HostService.Companion::class.java.methods.firstOrNull { it.name.startsWith("setServer") }?.invoke(com.kilon.agentvscreen.host.HostService.Companion, s)
                 ?: com.kilon.agentvscreen.host.HostService::class.java.getDeclaredField("server").apply { isAccessible = true }.set(null, s)
             remote().let { shoot(it, "net-on"); it.finish() }
+            com.kilon.agentvscreen.I18n.choice = com.kilon.agentvscreen.I18n.Lang.ZH
+            remote().let { a -> wait(); tap(a, 200f, (System.getenv("AVS_ROW") ?: "437").toFloat()); shoot(a, "net-beside"); a.finish() }
             com.kilon.agentvscreen.I18n.choice = com.kilon.agentvscreen.I18n.Lang.entries.first { it.key == "ru" }
             remote().let { shoot(it, "net-ru"); it.finish() }
             com.kilon.agentvscreen.I18n.choice = com.kilon.agentvscreen.I18n.Lang.ZH
@@ -817,7 +819,7 @@ class NetsShotTest {
                 }
             } }
             shoot(a, "wizard-1")
-            System.getenv("AVS_TAPS")?.split(';')?.forEachIndexed { i, p -> p.split(',').let { (x, y) -> tap(a, x.toFloat(), y.toFloat()) }; shoot(a, "wizard-${i + 2}") }
+            System.getenv("AVS_TAPS")?.takeIf { it.isNotBlank() }?.split(';')?.forEachIndexed { i, p -> p.split(',').let { (x, y) -> tap(a, x.toFloat(), y.toFloat()) }; shoot(a, "wizard-${i + 2}") }
             s.stop()
         } finally { for (n in com.kilon.agentvscreen.core.Net.entries.drop(1)) cfg.openNet(n, false) }
     }

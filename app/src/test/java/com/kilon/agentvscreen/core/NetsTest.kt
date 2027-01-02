@@ -53,6 +53,22 @@ class NetsTest {
         assertEquals(setOf(Net.EASYTIER, Net.LAN), Net.of(Net.bits(setOf(Net.LAN, Net.EASYTIER)))); assertNull(Net.of("wan"))
     }
 
+    @Test fun theSocketTableTellsWhoConnected() {
+        val table = """  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:494D 00000000:0000 0A 00000000:00000000 00:00000000 00000000  2000        0 1
+   1: 0100007F:494D 0100007F:C350 01 00000000:00000000 00:00000000 00000000  2000        0 2
+   2: 0100007F:C350 0100007F:494D 01 00000000:00000000 00:00000000 00000000 10321        0 3
+   3: 0501A8C0:C351 0100007F:494D 01 00000000:00000000 00:00000000 00000000 10400        0 4"""
+        assertEquals("the side that connected, not ours", 10321, NetRelay.uidIn(table, 50000, 18765))
+        assertNull(NetRelay.uidIn(table, 50001, 18765)); assertNull(NetRelay.uidIn(table, 50000, 18766)); assertNull(NetRelay.uidIn("", 1, 2))
+        assertEquals("tcp6", 10321, NetRelay.uidIn("  0: 0000000000000000FFFF00000100007F:C350 0000000000000000FFFF00000100007F:494D 01 0:0 0:0 0 10321 0 3", 50000, 18765))
+    }
+
+    @Test fun onlyAPrivateAddressIsTakenAsOne() {
+        for (ok in listOf("10.126.126.2", "192.168.1.1", " 172.16.0.9 ")) assertEquals(ok.trim(), Nets.privateIp(ok))
+        for (bad in listOf("", "8.8.8.8", "127.0.0.1", "10.1", "10.1.1.256", "phone", "10.1.1.1.1", "evil.example", "100.64.0.1")) assertNull(bad, Nets.privateIp(bad))
+    }
+
     @Test fun listenersFollowTheAddresses() {
         fun at(host: String, net: Net, index: Int = 1) = Nets.At(net, ip(host), index)
         val now = java.util.concurrent.atomic.AtomicReference(listOf(at("127.0.0.2", Net.LAN), at("127.0.0.3", Net.EASYTIER)))

@@ -81,7 +81,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 
 /** A way an agent on another device can take: what it is called, the address it uses, and the network when this phone itself listens in it. */
-internal class RemoteWay(val name: String, val base: String, val net: Net?)
+internal class RemoteWay(val name: String, val base: String, val net: Net?, val given: Boolean = false)
 
 /** The ways that have an address now. One that is open stays through a short gap, so what the user copies does not change back. */
 @Composable
@@ -90,7 +90,7 @@ private fun rememberRemoteWays(mode: Tailnet.Mode, nets: Set<Net>): List<RemoteW
     var seen by remember { mutableStateOf<List<RemoteWay>>(emptyList()) }
     LaunchedEffect(nets) {
         while (true) {
-            val now = withContext(Dispatchers.IO) { HostService.server?.listening().orEmpty() }.map { RemoteWay(it.net.label, it.url, it.net) }
+            val now = withContext(Dispatchers.IO) { HostService.server?.listening().orEmpty() }.map { RemoteWay(it.net.label, it.url, it.net, it.given) }
             seen = now + seen.filter { old -> old.net in nets && now.none { it.net == old.net } }
             delay(1_000)
         }
@@ -1003,6 +1003,7 @@ fun RemotePage() {
     var mode by remember { mutableStateOf(ApiConfig.tailnetMode) }
     var advanced by remember { mutableStateOf(false) }
     var nets by remember { mutableStateOf(ApiConfig.nets) }
+    var besideVpn by remember { mutableStateOf(false) }
     val ways = rememberRemoteWays(mode, nets)
     val remoteBase = ways.firstOrNull { it.net == Net.TAILSCALE }?.base
     fun switchTo(next: Tailnet.Mode) {
@@ -1062,12 +1063,31 @@ fun RemotePage() {
                     SwitchRow(net.label, sub = none.takeIf { net in nets && found.isEmpty() }, checked = net in nets, help = tr(help), icon = netIcon(net)) { openNet(net, it) }
                 }
                 found.forEach { w ->
-                    BasicComponent(title = w.base, startAction = { Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { Dot(Palette.takeover, 8.dp) } },
+                    BasicComponent(title = w.base, startAction = { Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { Dot(if (w.given) Palette.standby else Palette.takeover, 8.dp) } },
                         endActions = { IconButton(onClick = { host.copy(tr(S.connect_address), w.base) }) { Icon(MiuixIcons.Copy, tr(S.connect_copy)) } })
                 }
+                if (net == Net.EASYTIER && net in nets && found.none { !it.given }) ArrowPreference(title = tr(S.connect_easytier_beside_a_vpn),
+                    startAction = { SettingsIconBadge(Icons.Outlined.VpnLock) }, onClick = { besideVpn = true })
             }
         }
         if (mode != Tailnet.Mode.OFF || nets.isNotEmpty()) Group(tr(S.connect_safety), padded = true) { RemoteSafety() }
+    }
+
+    OverlayBottomSheet(show = besideVpn, title = tr(S.connect_easytier_beside_a_vpn), onDismissRequest = { besideVpn = false }) {
+        var ip by remember { mutableStateOf(ApiConfig.easytierIp.orEmpty()) }
+        val ok = ip.isBlank() || com.kilon.agentvscreen.core.Nets.privateIp(ip) != null
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(S.connect_easytier_step_no_tun, S.connect_easytier_step_exclude, S.connect_easytier_step_ip).forEachIndexed { i, t ->
+                Text("${i + 1}. ${tr(t)}", fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(horizontal = 12.dp))
+            }
+            AvsField(value = ip, onValueChange = { v -> ip = v.filter { it.isDigit() || it == '.' }.take(15) }, placeholder = "10.126.126.2", singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
+            Text(tr(if (ok) S.connect_easytier_beside_a_vpn_note else S.connect_easytier_ip_problem), fontSize = 12.sp, lineHeight = 17.sp,
+                color = if (ok) MiuixTheme.colorScheme.onSurfaceVariantSummary else Palette.stopped, modifier = Modifier.padding(horizontal = 12.dp))
+            PrimaryButton(onClick = { ApiConfig.easytierIp = ip.ifBlank { null }; besideVpn = false }, enabled = ok, modifier = Modifier.fillMaxWidth(), color = MiuixTheme.colorScheme.primary) {
+                Text(tr(S.connect_port_save), color = MiuixTheme.colorScheme.onPrimary)
+            }
+        }
     }
 
     OverlayBottomSheet(show = advanced, title = tr(S.connect_advanced), onDismissRequest = { advanced = false }) {

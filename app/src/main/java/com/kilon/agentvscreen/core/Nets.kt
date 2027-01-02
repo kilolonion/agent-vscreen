@@ -74,8 +74,11 @@ internal object Nets {
         Net.EASYTIER -> isPrivate(peer) && sameSubnet(at, peer!!)
         Net.LAN -> isPrivate(peer)
     }
-    /** What is left of [peerOk] to check behind the Gate, which has checked the subnet. */
-    fun peerKind(net: Net, peer: InetAddress?): Boolean = if (net == Net.TAILSCALE) isTailnet(peer) else isPrivate(peer)
+    /** What is left of [peerOk] to check behind the Gate, which has checked the subnet or found EasyTier's own relay ([NetRelay]). */
+    fun peerKind(net: Net, peer: InetAddress?): Boolean = if (net == Net.TAILSCALE) isTailnet(peer) else isPrivate(peer) || net == Net.EASYTIER && peer?.isLoopbackAddress == true
+    /** [text] as a private IPv4 address, written in full; null when it is anything else (a name is not looked up). */
+    fun privateIp(text: String): String? = text.trim().takeIf { t -> t.split('.').let { p -> p.size == 4 && p.all { it.length in 1..3 && it.all(Char::isDigit) && it.toInt() < 256 } } }
+        ?.takeIf { isPrivate(InetAddress.getByName(it)) }
 
     /** Tailscale hands out 100.64.0.0/10. Carriers do too, on the mobile interface, which no rule here names. */
     fun isTailnet(a: InetAddress?): Boolean = (a as? Inet4Address)?.address?.let { (it[0].toInt() and 0xff) == 100 && (it[1].toInt() and 0xc0) == 64 } == true

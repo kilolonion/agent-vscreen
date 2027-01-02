@@ -103,8 +103,12 @@ class ApiServer(private val ctx: Context) {
     @Volatile private var startingNets: Set<Net> = emptySet()
 
     /** Where other devices reach this phone in the networks the user opened. Asks the Gate: not on the main thread. */
-    internal class Listening(val net: Net, val host: String, val port: Int) { val url: String get() = "http://$host:$port" }
-    internal fun listening(): List<Listening> = when (netOwner) {
+    internal class Listening(val net: Net, val host: String, val port: Int, /** As the user gave it; whether EasyTier is connected is not known. */ val given: Boolean = false) { val url: String get() = "http://$host:$port" }
+    internal fun listening(): List<Listening> = heard().let { l ->
+        val ip = ApiConfig.easytierIp
+        if (netOwner == NetOwner.GATE && ip != null && Net.EASYTIER in ApiConfig.nets && l.none { it.net == Net.EASYTIER }) l + Listening(Net.EASYTIER, ip, boundPort, given = true) else l
+    }
+    private fun heard(): List<Listening> = when (netOwner) {
         NetOwner.OFF -> emptyList()
         NetOwner.APP -> ownNets.bound.map { Listening(it.at.net, it.at.host, it.port) }
         NetOwner.GATE -> VScreenRemoteDisplay.gateStatusIfConnected()?.let(::listeningOf).orEmpty()
@@ -581,11 +585,14 @@ class ApiServer(private val ctx: Context) {
         /** Forwarded by the built-in Tailscale node (loopback + its secret, never on public path). */
         val viaBuiltinTailnet: Boolean get() = !viaPublic && peer?.isLoopbackAddress == true &&
             headers["x-vscreen-tailnet"]?.let { constTimeEq(it, com.kilon.agentvscreen.host.Tailnet.secret) } == true
-        val remote: Boolean get() = viaPublic || viaBuiltinTailnet || peer?.isLoopbackAddress == false
+        val remote: Boolean get() = viaPublic || viaBuiltinTailnet || net != null || peer?.isLoopbackAddress == false
+        /** Handed on by EasyTier on this phone ([com.kilon.agentvscreen.core.NetRelay]): whose call it was is not known. */
+        private val relayed: Boolean get() = net != null && peer?.isLoopbackAddress == true
         /** The other device, as the tailnet names it (null on this phone). */
         val peerName: String? get() = when {
             viaPublic -> publicClientId?.let { "public:$it" } ?: "public"
             viaBuiltinTailnet -> headers["x-vscreen-peer"] ?: "?"
+            relayed -> net!!.key
             peer?.isLoopbackAddress == false -> peer?.hostAddress
             else -> null
         }
@@ -739,7 +746,7 @@ class ApiServer(private val ctx: Context) {
     internal fun route(r: Req): Resp {
         // No browser may drive the phone (CSRF / DNS rebinding): only known hosts, no Origin.
         val host = r.headers["host"]?.substringBeforeLast(':')?.lowercase()?.takeIf { it.isNotEmpty() } ?: r.headers["host"]?.lowercase()
-        val remote = r.peer?.let { !it.isLoopbackAddress } == true
+        val remote = r.net != null || r.peer?.let { !it.isLoopbackAddress } == true
         if (r.viaBuiltinTailnet) {
             // Forwarded by our own Tailscale node (it alone knows the secret): the peer is a device of the user's tailnet,
             // identified and encrypted by Tailscale. 1.3: its Host is not checked any more. A caller that reaches us
@@ -1094,7 +1101,7 @@ class ApiServer(private val ctx: Context) {
         }
         val source = when {
             r.viaPublic -> Call.Source.PUBLIC
-            r.viaBuiltinTailnet || r.peer?.isLoopbackAddress == false -> Call.Source.TAILNET
+            r.viaBuiltinTailnet || r.net != null || r.peer?.isLoopbackAddress == false -> Call.Source.TAILNET
             else -> Call.Source.LOCAL
         }
         val scopes = if (r.viaPublic || t.publicOnly) t.scopes.intersect(Tokens.PUBLIC_SCOPES.toSet())
