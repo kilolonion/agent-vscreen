@@ -37,7 +37,9 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
     private var session: Boolean? = null
 
     fun now(): Playing? {
-        if (session != false) VScreenRemoteDisplay.player(app).getOrNull()?.takeIf { it.seeks }?.let { session = true; return it }
+        if (session != false) VScreenRemoteDisplay.player(app)
+            .onFailure { if (session == null) AppLogger.warning("Video", "the session of $app cannot be read: ${it.message}") }
+            .getOrNull()?.takeIf { it.seeks }?.let { session = true; return it }
         if (session == null) session = false
         return bar()?.let { Playing(playing = true, loading = false, it.at, it.length, 1f, 0L, "") }
     }
@@ -47,7 +49,9 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
     private fun bar(): Bar? = runCatching { A11yTree.snapshot(d.displayId) }.getOrNull()?.nodes.orEmpty().asSequence().filter { it.visible }
         .mapNotNull { n -> n.words?.let(VideoTimes::progress)?.let { (at, len) -> Bar(d.toFrame(n.box), at, len) } }
         // The time beside the bar says the same; the bar is the wide one.
-        .maxByOrNull { it.box.width() }
+        .maxByOrNull { it.box.width() }?.also { under = it.box }
+    /** Where the bar was last: the picture is over it. */
+    private var under: Rect? = null
 
     /** Where it says it is, once its controls are out; they are brought out by a tap on [picture]. */
     fun shown(picture: Rect): Long? {
@@ -59,7 +63,8 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
 
     fun seek(to: Long, picture: Rect?) {
         if (bySession) { if (VScreenRemoteDisplay.tellPlayer(app, PlayerSession.SEEK, to).getOrDefault(false)) return else throw lost() }
-        var b = bar() ?: picture?.let { shown(it); bar() } ?: throw lost()
+        val p = picture ?: under?.let { Rect(0, (it.top - d.width / 3).coerceAtLeast(0), d.width, it.top) }
+        var b = bar() ?: p?.let { shown(it); bar() } ?: throw lost()
         if (b.box.width() < d.width / 4) throw lost()
         // By hand: the thumb is taken where it is and carried over. A bar's ends lie a little inside its box, so the
         // first try may be a little off; the second one starts from what it says then.
@@ -145,7 +150,11 @@ internal object Film {
         val often = BooleanArray(GRID * rows) { i -> pairs.count { it[i] } * 5 >= pairs.size * 2 }
         val box = VScreenActivity.boxes(often, GRID, rows, w, h).maxByOrNull { it.width().toLong() * it.height() } ?: return null
         val share = box.width().toDouble() * box.height() / (w.toDouble() * h)
-        return when { share < LEAST_AREA -> null; share > 0.85 -> Rect(0, 0, w, h); else -> box }
+        if (share < LEAST_AREA) return null
+        if (share > 0.85) return Rect(0, 0, w, h)
+        // A part at its side may have stood still: a video as wide as that goes from edge to edge.
+        if (box.width() >= w * 3 / 5) { if (box.left < w / 4) box.left = 0; if (box.right > w - w / 4) box.right = w }
+        return box
     }
 
     /** Evenly [n] of [all], the first and last among them. */

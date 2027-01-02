@@ -63,6 +63,8 @@ internal object Subtitles {
             val open = all.lastOrNull { l -> at - l.to <= GAP_MS && l.says(t) }
             if (open != null) open.add(t, at) else all += Line(at, at, t)
         }
+        // A few letters seen once are something in the picture taken for writing.
+        all.removeAll { it.looks == 1 && com.kilon.agentvscreen.core.VScreenOcr.norm(it.text).length <= 3 }
         if (looks.size < 5) return Told(all, emptyList())
         val (always, said) = all.partition { l -> all.filter { it === l || it.says(l.text) }.sumOf { it.looks } * 10 >= looks.size * 6 }
         return Told(said, always.map { it.text }.distinctBy { com.kilon.agentvscreen.core.VScreenOcr.norm(it) })

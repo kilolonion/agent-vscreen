@@ -1,7 +1,6 @@
 package com.kilon.agentvscreen.core
 
 import android.annotation.SuppressLint
-import android.content.ComponentName
 import android.content.Context
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -45,16 +44,18 @@ data class Playing(
  */
 @SuppressLint("PrivateApi")
 internal class PlayerSession(private val context: () -> Context) {
-    private fun controllers(user: Int): List<MediaController> {
+    private fun controllers(pkg: String, user: Int): List<MediaController> {
         val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, Context.MEDIA_SESSION_SERVICE) as? IBinder ?: return emptyList()
         // Not MediaSessionManager: in a process that is not an app its constructor finds no service.
         val service = Class.forName("android.media.session.ISessionManager\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, binder)
-        val tokens = service.javaClass.getMethod("getSessions", ComponentName::class.java, Int::class.javaPrimitiveType).invoke(service, null, user) as? List<*>
+        val ask = service.javaClass.methods.first { it.name == "getSessions" }
+        // Android 17 also takes the package whose sessions are wanted.
+        val tokens = (if (ask.parameterCount == 2) ask.invoke(service, null, user) else ask.invoke(service, null, user, pkg)) as? List<*>
         return tokens.orEmpty().filterIsInstance<MediaSession.Token>().map { MediaController(context(), it) }
     }
 
     /** The session of [pkg] for [user]: the one that plays, else the one that knows how long its piece is. */
-    private fun of(pkg: String, user: Int): MediaController? = controllers(user).filter { it.packageName == pkg }
+    private fun of(pkg: String, user: Int): MediaController? = controllers(pkg, user).filter { it.packageName == pkg }
         .maxByOrNull { c -> (if (c.playbackState?.state == PlaybackState.STATE_PLAYING) 2 else 0) + (if (lengthOf(c) > 0L) 1 else 0) }
 
     private fun lengthOf(c: MediaController): Long = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L

@@ -50,6 +50,7 @@ class VideoTest {
         assertEquals(listOf("比较好牵制的点位有两处", "都能转到优势点位"), told.said.map { it.text })
         assertEquals(listOf(0L, 1_200L), told.said.map { it.from })
         assertEquals(listOf("小桓的频道"), told.always)
+        assertEquals("letters seen once in the picture", listOf("都能转到优势点位"), Subtitles.of(listOf(0L to listOf("din"), 400L to listOf("都能转到优势点位"))).said.map { it.text })
         assertFalse(Subtitles.same("能三连要么就是太近", "都能转到优势点位")); assertFalse(Subtitles.same("是", "不是"))
     }
 
@@ -63,6 +64,8 @@ class VideoTest {
         val looks = listOf(Color.RED, Color.BLUE, Color.rgb(10, 90, 20), Color.rgb(200, 180, 0)).map(::look)
         val a = Film.areaOf(looks, 1264, 2800)!!
         assertTrue("$a", a.left <= 8 && a.right >= 1256 && a.top in 700..760 && a.bottom in 1430..1500)
+        val part = listOf(look(Color.RED), look(Color.BLUE)).onEach { b -> Canvas(b).drawRect(0f, 95f, 27f, 187f, Paint().apply { color = Color.GREEN }) }
+        assertTrue("its left part stood still", Film.areaOf(part, 1264, 2800)!!.let { it.left == 0 && it.right == 1264 })
         assertNull("nothing moved", Film.areaOf(listOf(look(Color.RED), look(Color.RED)), 1264, 2800))
     }
 
