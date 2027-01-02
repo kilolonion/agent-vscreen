@@ -449,7 +449,7 @@ fun NewAgentPage() {
         if (step == 1 && where == 1) Group(tr(S.connect_network)) {
             Network.entries.forEach { n ->
                 val found = ways.filter { it.net in n.nets }
-                found.forEach { w -> SelectRow(title = w.name, icon = n.icon, summary = w.base.removePrefix("http://"), selected = w === way, onClick = { wayBase = w.base }) }
+                found.forEach { w -> SelectRow(title = w.name, icon = n.icon, summary = w.base.removePrefix("http://"), summaryAlways = true, selected = w === way, onClick = { wayBase = w.base }) }
                 // One that cannot be chosen yet stands beside the others and leads to its own page.
                 if (found.isEmpty()) SelectRow(title = n.label, icon = n.icon, selected = false, goes = networkState(n, mode, nets, found).first, onClick = { nav.go(Route.Networks(n.key)) })
             }

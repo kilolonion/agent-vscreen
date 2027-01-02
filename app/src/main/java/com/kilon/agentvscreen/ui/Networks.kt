@@ -77,18 +77,33 @@ internal fun networkState(n: Network, mode: Tailnet.Mode, nets: Set<Net>, found:
     }
 }
 
-/** Which of the phone's links a local address belongs to. A phone on Wi-Fi with its hotspot on has two, and each is of use only to those who joined it. */
-private fun linkName(ctx: android.content.Context, l: com.kilon.agentvscreen.api.ApiServer.Listening): String? {
-    if (l.net != Net.LAN) return null
+/** What a local address of this phone is for: each link is of use only to those who are on it. */
+internal enum class LinkKind { WIFI, WIRED, USB, HOTSPOT }
+
+/**
+ * [served]: this phone hands the network out itself. Recent Android (seen on 17) lists its own hotspot beside the networks it joined, as Wi-Fi
+ * too; before, a network it hands out was not listed at all ([listed] false).
+ */
+internal fun linkKind(iface: String, listed: Boolean, served: Boolean, wifi: Boolean): LinkKind = when {
+    listOf("usb", "rndis", "ncm").any { iface.startsWith(it) } -> LinkKind.USB
+    iface.startsWith("eth") -> LinkKind.WIRED
+    listed && !served -> if (wifi) LinkKind.WIFI else LinkKind.WIRED
+    else -> LinkKind.HOTSPOT
+}
+
+private fun linkKind(ctx: android.content.Context, l: com.kilon.agentvscreen.api.ApiServer.Listening): LinkKind {
     val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
     @Suppress("DEPRECATION")
     val caps = runCatching { cm.allNetworks.firstOrNull { n -> cm.getLinkProperties(n)?.linkAddresses.orEmpty().any { it.address.hostAddress == l.host } }?.let(cm::getNetworkCapabilities) }.getOrNull()
-    return when {
-        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true -> "Wi-Fi"
-        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) == true || l.iface.startsWith("eth") -> tr(S.reach_wired)
-        listOf("usb", "rndis", "ncm").any { l.iface.startsWith(it) } -> tr(S.reach_usb)
-        else -> tr(S.reach_hotspot)
-    }
+    return linkKind(l.iface, caps != null, caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_LOCAL_NETWORK) == true,
+        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true)
+}
+
+private fun nameOf(k: LinkKind) = when (k) {
+    LinkKind.WIFI -> "Wi-Fi"
+    LinkKind.WIRED -> tr(S.reach_wired)
+    LinkKind.USB -> tr(S.reach_usb)
+    LinkKind.HOTSPOT -> tr(S.reach_hotspot)
 }
 
 /** A way an agent on another device can take: what it is called, the address it uses, and the network when this phone itself listens in it. */
@@ -102,9 +117,10 @@ internal fun rememberRemoteWays(mode: Tailnet.Mode, nets: Set<Net>): List<Remote
     var seen by remember { mutableStateOf<List<RemoteWay>>(emptyList()) }
     LaunchedEffect(nets) {
         while (true) {
-            val now = withContext(Dispatchers.IO) { HostService.server?.listening().orEmpty() }.map { RemoteWay(listOfNotNull(it.net.label, linkName(ctx, it)).joinToString(" · "), it.url, it.net, it.given) }
+            val now = withContext(Dispatchers.IO) { HostService.server?.listening().orEmpty().map { it to if (it.net == Net.LAN) linkKind(ctx, it) else null } }
                 // Most devices are on the same Wi-Fi; the phone's own hotspot is for those that joined it.
-                .sortedBy { w -> w.name.endsWith(tr(S.reach_hotspot)) }
+                .sortedBy { (_, k) -> k?.ordinal ?: -1 }
+                .map { (l, k) -> RemoteWay(listOfNotNull(l.net.label, k?.let(::nameOf)).joinToString(" · "), l.url, l.net, l.given) }
             seen = now + seen.filter { old -> old.net in nets && now.none { it.net == old.net } }
             delay(1_000)
         }

@@ -150,6 +150,8 @@ internal fun SelectRow(
     selected: Boolean,
     icon: ImageVector? = null,
     summary: String? = null,
+    /** The summary tells the choices apart, so it is there before one is made. */
+    summaryAlways: Boolean = false,
     /** Not a choice yet: says so at the end and leads to the page where it becomes one. */
     goes: String? = null,
     onClick: () -> Unit,
@@ -168,7 +170,7 @@ internal fun SelectRow(
             Text(title, style = MiuixTheme.textStyles.body1, color = color,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
             if (summary != null) AnimatedVisibility(
-                visible = selected && summary.isNotBlank(),
+                visible = (selected || summaryAlways) && summary.isNotBlank(),
                 enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically(),
             ) {
                 Text(summary, style = MiuixTheme.textStyles.footnote1, color = c.onSurfaceVariantSummary)
