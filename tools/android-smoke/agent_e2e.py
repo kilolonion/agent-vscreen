@@ -684,9 +684,14 @@ def lan():
 
     was = answered()
     name = "avs1.%s.%s.%s" % (ts, nonce, h(k, ts, nonce, "find", k))
+    said = ""
     for _ in range(5):
-        shell("printf '\\000\\001%s\\000octet\\000' | nc -u -w 1 239.255.76.86 18766 || true" % name, timeout=30)
-    check("a question to the whole network is answered", answered() > was >= 0, "%s -> %s" % (was, answered()))
+        # Android's nc never ends by itself after a datagram.
+        said = shell("printf '\\000\\001%s\\000octet\\000' | timeout 2 nc -u 239.255.76.86 18766 2>&1 | tr -cd ' -~'; true" % name, timeout=30)
+        if answered() > was:
+            break
+    finder = re.search(r'finder.{0,200}', json.dumps(api("status")))
+    check("a question to the whole network is answered", answered() > was >= 0, "%s -> %s, nc: %s, %s" % (was, answered(), said[-200:], finder and finder.group(0)))
     control("lan:off")
 
 
