@@ -53,6 +53,8 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
         .maxByOrNull { it.box.width() }?.also { under = it.box }
     /** Where the bar was last: the picture is over it. */
     private var under: Rect? = null
+    /** The picture, or what is over the bar while nobody has looked for it yet. */
+    private fun over(picture: Rect?): Rect? = picture ?: under?.let { Rect(0, 0, d.width, it.top) }?.takeIf { it.height() > d.width / 4 }
 
     /** Where it says it is, once its controls are out; they are brought out by a tap on [picture]. */
     fun shown(picture: Rect): Long? {
@@ -69,7 +71,7 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
 
     fun seek(to: Long, picture: Rect?) {
         if (bySession) { if (VScreenRemoteDisplay.tellPlayer(app, PlayerSession.SEEK, to).getOrDefault(false)) return else throw lost() }
-        val p = picture ?: under?.let { Rect(0, (it.top - d.width / 3).coerceAtLeast(0), d.width, it.top) }
+        val p = over(picture)
         var b = bar() ?: p?.let { shown(it); bar() } ?: throw lost()
         if (b.box.width() < d.width / 4) throw lost()
         // By hand: the thumb is taken where it is and carried over. A bar's ends lie a little inside its box, so the
@@ -99,8 +101,12 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
     fun play(picture: Rect?) {
         stopped = false
         if (bySession) { VScreenRemoteDisplay.tellPlayer(app, PlayerSession.PLAY); return }
-        if (still() == false) return
-        (button(PLAY) ?: picture?.takeIf { still() == true })?.let(::press)
+        repeat(2) {
+            val stands = still()
+            if (stands == false) return
+            (button(PLAY) ?: over(picture).takeIf { stands == true } ?: return).let(::press)
+        }
+        stopped = still() == true
     }
     /** False when it goes on playing. What the player does counts, not that it was told: some take the word late, or not at all just after a touch. */
     fun pause(picture: Rect?): Boolean {
@@ -112,7 +118,7 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
             // Where it stands still already, the same tap would set it going.
             if (still() == true) { stopped = true; return true }
             // A tap on the picture stops it in some players and brings the button out in others; one right after a drag may not count.
-            repeat(2) { if (!stopped) { (button(PAUSE) ?: picture ?: return false).let(::press); stopped = still() ?: false } }
+            repeat(2) { if (!stopped) { (button(PAUSE) ?: over(picture) ?: return false).let(::press); stopped = still() ?: false } }
             return stopped
         }
         return false
