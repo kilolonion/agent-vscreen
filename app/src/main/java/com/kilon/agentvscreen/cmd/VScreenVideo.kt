@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.core.A11yTree
 import com.kilon.agentvscreen.core.BackgroundOperation
@@ -46,8 +47,8 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
     val bySession: Boolean get() = session == true
 
     private class Bar(val box: Rect, val at: Long, val length: Long)
-    private fun bar(): Bar? = runCatching { A11yTree.snapshot(d.displayId) }.getOrNull()?.nodes.orEmpty().asSequence().filter { it.visible }
-        .mapNotNull { n -> n.words?.let(VideoTimes::progress)?.let { (at, len) -> Bar(d.toFrame(n.box), at, len) } }
+    private fun bar(): Bar? = onScreen { VideoTimes.progress(it) != null }
+        .mapNotNull { n -> A11yTree.wordsOf(n)?.let(VideoTimes::progress)?.let { (at, len) -> Bar(boxOf(n), at, len) } }
         // The time beside the bar says the same; the bar is the wide one.
         .maxByOrNull { it.box.width() }?.also { under = it.box }
     /** Where the bar was last: the picture is over it. */
@@ -82,8 +83,13 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
         }
     }
 
-    private fun button(names: Set<String>): Rect? = runCatching { A11yTree.snapshot(d.displayId) }.getOrNull()?.nodes.orEmpty()
-        .firstOrNull { it.visible && it.words?.trim()?.lowercase() in names }?.let { d.toFrame(it.box) }
+    private fun button(names: Set<String>): Rect? = onScreen { it.trim().lowercase() in names }.firstOrNull()?.let(::boxOf)
+
+    /** What [match]es, asked again at the app: a background screen's tree keeps old words, and a running clock read twice from it stood still. */
+    private fun onScreen(match: (String) -> Boolean): List<AccessibilityNodeInfo> = runCatching { A11yTree.snapshot(d.displayId) }.getOrNull()?.nodes.orEmpty()
+        .filter { it.visible && it.words?.let(match) == true }.map { it.info }
+        .filter { n -> runCatching { n.refresh() }.getOrDefault(false) && n.isVisibleToUser && A11yTree.wordsOf(n)?.let(match) == true }
+    private fun boxOf(n: AccessibilityNodeInfo) = d.toFrame(Rect().also { n.getBoundsInScreen(it) })
 
     /** Whether its time stands still; null when it says none. */
     private fun still(): Boolean? { val at = bar()?.at ?: return null; nap(1_200); return bar()?.let { it.at == at } }
@@ -105,11 +111,8 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
         } else if (bar() != null || button(PAUSE) != null) {
             // Where it stands still already, the same tap would set it going.
             if (still() == true) { stopped = true; return true }
-            val b = button(PAUSE)
-            (b ?: picture ?: return false).let(::press)
-            // A tap on the picture stops it in some players and brings the button out in others.
-            stopped = still() ?: false
-            if (!stopped && b == null) button(PAUSE)?.let { press(it); stopped = still() ?: false }
+            // A tap on the picture stops it in some players and brings the button out in others; one right after a drag may not count.
+            repeat(2) { if (!stopped) { (button(PAUSE) ?: picture ?: return false).let(::press); stopped = still() ?: false } }
             return stopped
         }
         return false
