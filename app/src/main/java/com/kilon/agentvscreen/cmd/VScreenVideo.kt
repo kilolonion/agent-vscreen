@@ -103,6 +103,8 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
             val t0 = SystemClock.elapsedRealtime()
             while (SystemClock.elapsedRealtime() - t0 < 1_200L) { nap(120); if (now()?.playing == false) return true }
         } else if (bar() != null || button(PAUSE) != null) {
+            // Where it stands still already, the same tap would set it going.
+            if (still() == true) { stopped = true; return true }
             val b = button(PAUSE)
             (b ?: picture ?: return false).let(::press)
             // A tap on the picture stops it in some players and brings the button out in others.
