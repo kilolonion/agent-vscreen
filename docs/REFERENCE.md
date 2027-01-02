@@ -290,17 +290,16 @@ scroll down page by page from here and collect every item (a card or list row is
 
 scope: `operate` · runs in the screen queue
 
-### `video [<from>-<to> | <length> | seek <time> | play | pause] [--every <interval>] [--count <count>] [--speed <factor>] [--detail <low|normal|high>] [--layout <layout>] [--async]`
+### `video [<from>-<to> | <length> | seek <time> | play | pause] [--every <interval>] [--count <count>] [--speed <factor>] [--detail <low|normal|high>] [--async]`
 
 watch the video on the screen: the phone plays it, looks and answers once. With no argument it goes through the whole video in 12 jumps (--count) and returns its length and a sheet with one picture and the words on it for each part: do this first, then pick the parts that matter.
 1:20-1:40 goes there and watches that stretch: a sheet of its scenes and the subtitles as lines with their times. 20s watches the next 20 seconds from here; without a player (an animation, a game, a page that moves) it films the screen. seek 1:20 goes to that moment and shows it. The video is paused afterwards, so nothing is missed while you think.
 Choose the pace: a stretch of 30s or more plays at 2x by itself, --speed 1 is for fast action, --every 0.2s takes pictures at a fixed rate (at least 0.1s apart) to see how something moves, --every 10s skims. Watch several short stretches rather than one long one. Full screen first gives larger pictures; turn danmaku off so they do not cover the subtitles. What is only spoken is not heard.
 
-- `--every <interval>` one picture every so much of the video (default: every new scene)
-- `--count <count>` at most this many pictures (default 12 parts for the whole video, 24 for a stretch, at most 96)
-- `--speed <factor>` how fast it plays meanwhile, 0.25–4 (where the app has no such control the picture is held down, which most players answer with 2x)
-- `--detail <low|normal|high>` low, normal (default) or high
-- `--layout <layout>` auto (default), single, strip (6 in a row) or 3x4
+- `--every <interval>` one picture per interval (default: per scene)
+- `--count <count>` at most so many pictures (12 parts, or 24 for a stretch; max 96)
+- `--speed <factor>` 0.25–4; held down for 2x where the player has no control for it
+- `--detail <low|normal|high>` picture size
 - `--async` do not wait for it: returns a task id at once, fetch the result later with task <id> (for long operations or short connection timeouts)
 
 scope: `operate` · runs in the screen queue
