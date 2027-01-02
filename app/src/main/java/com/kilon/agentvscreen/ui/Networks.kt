@@ -109,19 +109,27 @@ private fun nameOf(k: LinkKind) = when (k) {
 /** A way an agent on another device can take: what it is called, the address it uses, and the network when this phone itself listens in it. */
 internal class RemoteWay(val name: String, val base: String, val net: Net?, val given: Boolean = false)
 
-/** The ways that have an address now. One that is open stays through a short gap, so what the user copies does not change back. */
+private const val GAP_MS = 10_000L
+
+/** The way the user chose, or the first while nothing is chosen. One that is gone is not replaced by another: the setup message would name an address nobody picked. */
+internal fun chosenWay(ways: List<RemoteWay>, base: String?): RemoteWay? = if (base == null) ways.firstOrNull() else ways.firstOrNull { it.base == base }
+
+/** The ways that have an address now. An address that goes missing stays for [GAP_MS], so what the user looks at or copies does not change in a short gap. */
 @Composable
 internal fun rememberRemoteWays(mode: Tailnet.Mode, nets: Set<Net>): List<RemoteWay> {
     val ctx = LocalContext.current
     val ts by Tailnet.status.collectAsState()
     var seen by remember { mutableStateOf<List<RemoteWay>>(emptyList()) }
     LaunchedEffect(nets) {
+        val at = HashMap<String, Long>()
         while (true) {
             val now = withContext(Dispatchers.IO) { HostService.server?.listening().orEmpty().map { it to if (it.net == Net.LAN) linkKind(ctx, it) else null } }
                 // Most devices are on the same Wi-Fi; the phone's own hotspot is for those that joined it.
                 .sortedBy { (_, k) -> k?.ordinal ?: -1 }
                 .map { (l, k) -> RemoteWay(listOfNotNull(l.net.label, k?.let(::nameOf)).joinToString(" · "), l.url, l.net, l.given) }
-            seen = now + seen.filter { old -> old.net in nets && now.none { it.net == old.net } }
+            val t = android.os.SystemClock.elapsedRealtime()
+            now.forEach { at[it.base] = t }
+            seen = now + seen.filter { old -> old.net in nets && now.none { it.base == old.base } && t - (at[old.base] ?: 0L) < GAP_MS }
             delay(1_000)
         }
     }

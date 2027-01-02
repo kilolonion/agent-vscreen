@@ -297,7 +297,7 @@ fun NewAgentPage() {
     LaunchedEffect(Unit) { while (true) { mode = ApiConfig.tailnetMode; nets = ApiConfig.nets; delay(1_000) } }
     val ways = rememberRemoteWays(mode, nets)
     var wayBase by rememberSaveable { mutableStateOf<String?>(null) }
-    val way = ways.firstOrNull { it.base == wayBase } ?: ways.firstOrNull()
+    val way = chosenWay(ways, wayBase)
     val remoteReady = where == 1 && way != null
     // Nothing that sends a token as it is goes over a network that does not encrypt: no MCP, and a code only where the CLI locks it.
     val open = where == 1 && way?.net?.encrypted == false
@@ -306,7 +306,7 @@ fun NewAgentPage() {
     val cfCfg by com.kilon.agentvscreen.host.Cloudflared.config.collectAsState()
     val ngCfg by com.kilon.agentvscreen.host.Ngrok.config.collectAsState()
     val cloudUrl = remember(ts.dnsName, pubChannel, cfCfg, ngCfg) { com.kilon.agentvscreen.host.PublicAccess.mcpUrl() }
-    val base = if (where == 1 && way != null) way.base else ApiConfig.baseUrl
+    val base = if (where == 1) way?.base ?: wayBase ?: ApiConfig.baseUrl else ApiConfig.baseUrl
     val canCopyLocal = where == 0 || remoteReady
     val canAdvanceWhere = where == 0 || remoteReady || where == 2
     val canAdvanceHow = if (where == 2) (pubEnabled && !cloudUrl.isNullOrBlank()) else canCopyLocal
@@ -499,7 +499,8 @@ fun NewAgentPage() {
                 onClick = {
                     when (step) {
                         0 -> step = 1
-                        1 -> step = 2
+                        // What was shown as chosen is the choice from here on, tapped or not.
+                        1 -> { if (where == 1) wayBase = way?.base; step = 2 }
                         else -> if (where == 2) step = 3 else confirmAgent()
                     }
                 },
@@ -521,7 +522,7 @@ fun NewAgentPage() {
             }
             val useCode = !cloud && madeIsCode && !staticToken
             val canCopy = if (cloud) pubEnabled else canCopyLocal
-            val message = remember(cloud, url, how, base, tok, useCode) {
+            val message = remember(cloud, url, how, base, tok, useCode, way?.name) {
                 when {
                     cloud -> AgentGuide.onboardPublic(url)
                     how == 1 -> AgentGuide.onboardMcp(base, tok)
