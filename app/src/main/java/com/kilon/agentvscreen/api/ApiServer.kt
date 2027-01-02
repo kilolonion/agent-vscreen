@@ -773,7 +773,11 @@ class ApiServer(private val ctx: Context) {
                 // takes only the one that answers this): sha256hex(K \n n \n ping \n K). Says nothing to anyone else.
                 .also { o -> val kid = r.q("me"); val n = r.q("n")
                     if (kid != null && n != null && n.length in 8..64 && n.all { it.isLetterOrDigit() })
-                        Tokens.byId(kid)?.takeIf { !it.publicOnly && it.key.isNotEmpty() }?.let { t -> o.put("you", Tokens.sha256("${t.key}\n$n\nping\n${t.key}")) } }
+                        Tokens.byId(kid)?.takeIf { !it.publicOnly && it.key.isNotEmpty() }?.let { t ->
+                            o.put("you", Tokens.sha256("${t.key}\n$n\nping\n${t.key}"))
+                            // For another device: the same, bound to the address it called.
+                            com.kilon.agentvscreen.host.Ways.calledAt(r)?.let { at -> o.put("here", com.kilon.agentvscreen.host.Ways.here(t.key, n, at)) }
+                        } }
                 .put("version", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE).put("pid", android.os.Process.myPid())
                 .put("time", System.currentTimeMillis() / 1000).put("api", JSONArray(listOf("v2", "v1")))
                 // 1.3: ready + the codes of what blocks (no details before the token is checked).
@@ -828,14 +832,23 @@ class ApiServer(private val ctx: Context) {
                 r.path == "/v1/run" -> if (r.method == "POST") run(r, auth, v2 = false) else Resp.err(405, "METHOD", "POST")
                 r.path.startsWith("/v1/shot/") || r.path.startsWith("/v2/shot/") -> shot(r.path.substringAfterLast('/'))
                 r.path == "/v1/events" || r.path == "/v2/events" -> events(r, auth)
+                r.path == "/v2/ways" -> Resp.text(com.kilon.agentvscreen.host.Ways.text(ctx, this))
                 r.path == "/mcp" -> Mcp.handle(this, r)
                 else -> Resp.err(404, "NOT_FOUND", r.path)
             }
         }
         // 1.2: a signed request gets a signed answer, so the caller knows the reply (and a CLI update) came from this
         // phone and was not changed on the way.
-        return withProof(auth, resp)
+        return withProof(auth, if (r.path == "/v2/run" && r.remote && !r.viaPublic && auth.signed) resp.plus(mapOf("X-VScreen-Ways" to waysHash())) else resp)
     }
+
+    /** Tells the CLI whether its list of this phone's addresses is the current one. Only a hint: the list itself comes signed. */
+    private fun waysHash(): String {
+        val now = android.os.SystemClock.elapsedRealtime()
+        waysSeen?.let { (at, hash) -> if (now - at < 3_000L) return hash }
+        return com.kilon.agentvscreen.host.Ways.run { hash(text(ctx, this@ApiServer)) }.also { waysSeen = now to it }
+    }
+    @Volatile private var waysSeen: Pair<Long, String>? = null
 
     private fun withProof(auth: Auth, resp: Resp): Resp =
         if (auth.signed && auth.nonce != null && resp.stream == null) resp.plus(mapOf("X-VScreen-Proof" to proof(auth.token.key, auth.nonce, resp.body))) else resp

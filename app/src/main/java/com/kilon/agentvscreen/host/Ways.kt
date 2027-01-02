@@ -1,0 +1,67 @@
+package com.kilon.agentvscreen.host
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import com.kilon.agentvscreen.api.ApiConfig
+import com.kilon.agentvscreen.api.ApiServer
+import com.kilon.agentvscreen.api.Tokens
+import com.kilon.agentvscreen.core.Net
+import com.kilon.agentvscreen.core.Nets
+
+/**
+ * The addresses other devices reach this phone at now: one list for the pages, and for the CLI, which keeps it and finds
+ * the phone again after a change of network (ADR-019).
+ */
+internal object Ways {
+    /** What a local address of this phone is for: each link is of use only to those who are on it. Most useful first. */
+    enum class LinkKind { WIFI, WIRED, USB, HOTSPOT }
+
+    /**
+     * [served]: this phone hands the network out itself. Recent Android (seen on 17) lists its own hotspot beside the networks
+     * it joined, as Wi-Fi too; before, a network it hands out was not listed at all ([listed] false).
+     */
+    fun linkKind(iface: String, listed: Boolean, served: Boolean, wifi: Boolean): LinkKind = when {
+        listOf("usb", "rndis", "ncm").any { iface.startsWith(it) } -> LinkKind.USB
+        iface.startsWith("eth") -> LinkKind.WIRED
+        listed && !served -> if (wifi) LinkKind.WIFI else LinkKind.WIRED
+        else -> LinkKind.HOTSPOT
+    }
+
+    private fun linkKind(ctx: Context, l: ApiServer.Listening): LinkKind {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        @Suppress("DEPRECATION")
+        val caps = runCatching { cm.allNetworks.firstOrNull { n -> cm.getLinkProperties(n)?.linkAddresses.orEmpty().any { it.address.hostAddress == l.host } }?.let(cm::getNetworkCapabilities) }.getOrNull()
+        return linkKind(l.iface, caps != null, caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_LOCAL_NETWORK) == true, caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
+    }
+
+    /** Every address this phone has at this moment. */
+    fun present(): Set<String> = Nets.links().filter { it.up }.flatMapTo(HashSet()) { l -> l.addresses.map { it.first.hostAddress.orEmpty() } }
+
+    /** Where it listens, on addresses it still has; the local ones with their link, the phone's own hotspot last. Asks the Gate: not on the main thread. */
+    fun listening(ctx: Context, server: ApiServer?, present: Set<String> = present()): List<Pair<ApiServer.Listening, LinkKind?>> =
+        server?.listening().orEmpty().filter { it.given || it.host in present }.map { it to if (it.net == Net.LAN) linkKind(ctx, it) else null }.sortedBy { (_, k) -> k?.ordinal ?: -1 }
+
+    /** The built-in node's address; it is no [Net]. */
+    private fun builtin(): String? = Tailnet.status.value.takeIf { it.loggedIn && ApiConfig.tailnetMode == Tailnet.Mode.BUILTIN }?.ip
+
+    /** What the CLI is given: a line with the hash it compares, then one address and its network per line. */
+    fun text(ctx: Context, server: ApiServer?): String =
+        text(listening(ctx, server).map { (l, _) -> l.url to l.net.key } + listOfNotNull(builtin()?.let { "http://$it:${ApiConfig.port}" to Net.TAILSCALE.key }))
+
+    fun text(ways: List<Pair<String, String>>): String = ways.distinctBy { it.first }.joinToString("") { (url, net) -> "$url $net\n" }.let { "ways ${Tokens.sha256(it).take(16)}\n$it" }
+    fun hash(text: String): String = text.substringBefore('\n').substringAfter(' ')
+
+    /** The address of this phone that [r] was sent to, as far as the phone knows it; null for this phone itself and public access. */
+    fun calledAt(r: ApiServer.Req): String? = when {
+        r.viaPublic -> null
+        r.viaBuiltinTailnet -> Tailnet.status.value.ip
+        // EasyTier without a tunnel hands on to 127.0.0.1: the address is the one the user gave.
+        r.net == Net.EASYTIER && r.peer?.isLoopbackAddress == true -> ApiConfig.easytierIp
+        r.net != null -> r.local
+        else -> null
+    }
+
+    /** What only the holder of [key] can say about [nonce], and only for the address it was asked at: another device that passes the question on gets an answer that names the phone's address, not its own. */
+    fun here(key: String, nonce: String, address: String): String = Tokens.sha256("$key\n$nonce\nhere\n$address\n$key")
+}

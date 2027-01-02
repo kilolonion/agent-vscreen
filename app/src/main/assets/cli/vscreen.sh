@@ -97,7 +97,9 @@ case "$SESSION" in
 esac
 shot_key=
 if [ -z "$NOSIGN" ] && [ -n "$K" ]; then
-  shot_key=$(printf '%s\000%s\000%s\000%s' "$BASE_URL" "$KID" "$SESSION" "$K" | sha)
+  # A phone elsewhere changes its address with its network; the token names it.
+  case "$BASE_URL" in http://127.0.0.1:*|http://localhost:*) _sk=$BASE_URL ;; *) _sk=remote ;; esac
+  shot_key=$(printf '%s\000%s\000%s\000%s' "$_sk" "$KID" "$SESSION" "$K" | sha)
 fi
 if [ -z "$shot_key" ]; then
   # URLs may contain userinfo. It is not a local server identity and must not go into the cache path.
@@ -143,11 +145,11 @@ find_port() {
   return 0
 }
 
-# The reply headers in file $1: $H_STATUS, $H_PROOF, $H_VERSION, $H_EXIT, $H_IMAGES. curl may receive an interim response
+# The reply headers in file $1: $H_STATUS, $H_PROOF, $H_VERSION, $H_EXIT, $H_IMAGES, $H_WAYS. curl may receive an interim response
 # or a proxy CONNECT response before the app's: the last one counts for the status, the first for the others.
 CR=$(printf '\r')
 read_head() {
-  H_STATUS=; H_PROOF=; H_VERSION=; H_EXIT=; H_IMAGES=
+  H_STATUS=; H_PROOF=; H_VERSION=; H_EXIT=; H_IMAGES=; H_WAYS=
   [ -f "$1" ] || return 0
   while IFS= read -r _l || [ -n "$_l" ]; do
     _l=${_l%"$CR"}
@@ -160,6 +162,7 @@ read_head() {
           [Xx]-[Vv][Ss]creen-[Vv]ersion:*) [ -n "$H_VERSION" ] || H_VERSION=$_v ;;
           [Xx]-[Vv][Ss]creen-[Ee]xit:*) [ -n "$H_EXIT" ] || H_EXIT=$_v ;;
           [Xx]-[Vv][Ss]creen-[Ii]mages:*) [ -n "$H_IMAGES" ] || H_IMAGES=$_v ;;
+          [Xx]-[Vv][Ss]creen-[Ww]ays:*) [ -n "$H_WAYS" ] || H_WAYS=$_v ;;
         esac ;;
     esac
   done < "$1"
@@ -314,8 +317,189 @@ check_connection() {
   return 2
 }
 
+# 1.3 beta4: why a remote phone does not answer, as precisely as this machine can tell. With the tailscale command
+# here, a Tailscale ping separates "the phone's node is offline" (service off or paused, phone offline, login needed)
+# from "the node is up but the app does not answer". Either way the user gets the one place to look.
+remote_probe() {
+  _rh=$(printf '%s' "$URL" | sed 's#^[a-z]*://##; s#[:/].*##'); _rv=
+  if command -v tailscale >/dev/null 2>&1; then
+    # Only a ping that went out and got nothing back says "offline"; a tailscale command that cannot reach its own
+    # daemon (userspace or another socket) knows nothing about the phone.
+    _ro=$(tailscale ping -c 1 --timeout 3s "$_rh" 2>&1); case "$_ro" in *pong*) _rv=up ;; *"timed out"*|*"no reply"*|*offline*) _rv=down ;; esac
+  fi
+}
+remote_why() {
+  case $_rv in
+    up) echo "The phone is online in Tailscale, but Agent-VScreen did not answer: the app may be frozen or restarting, or the privileged service may need a moment. Ask the user to open Agent-VScreen." ;;
+    down) echo "The phone's Tailscale node is offline. Usually a setting or state rather than a fault: the service is Off, or it is On demand without remote wake enabled under Settings > General > Running & close behavior (or the privileged service is not ready, the phone is offline, or Tailscale needs signing in again). Ask the user to check the top of Agent-VScreen's home page and Running & close behavior." ;;
+    *) echo "The phone did not answer. Usually a setting or state rather than a fault: the service is Off, or it is On demand without the matching remote wake toggle enabled under Settings > General > Running & close behavior (or the privileged service is not ready, the phone is offline, Tailscale signed out, or the OS froze the app). Ask the user to check Agent-VScreen's home page and Running & close behavior." ;;
+  esac
+}
+
+# ── a phone that changes its network ───────────────────────────────────────────────────────────────────────────────
+# The phone says where else it can be reached in a signed reply; the list is kept in $CONF_DIR/ways: "<token id> <hash>",
+# then "<address> <network>" per line, the current ones first. Only these addresses are ever tried, never a range of them.
+# No command goes to another device before it has proved itself: /v2/ping?me=<id>&n=<nonce> answers
+#   you  = sha256hex(K \n nonce \n ping \n K)               it holds this token
+#   here = sha256hex(K \n nonce \n here \n <address> \n K)  and it was asked at this address, so nobody passed it on.
+# An address the phone has named itself must give "here"; one the user set (a name, a forwarded port) may be known to
+# the phone by another address, there "you" is enough.
+WAYS_FILE="$CONF_DIR/ways"
+is_local() { case "$1" in http://127.0.0.1:*|http://localhost:*) return 0 ;; esac; return 1; }
+plain_url() {
+  _pu=${1#http://}; [ "$_pu" != "$1" ] || return 1
+  case "$_pu" in *[!0-9.:]*|*:*:*|*:) return 1 ;; [0-9]*.[0-9]*.[0-9]*.[0-9]*:[0-9]*) return 0 ;; esac
+  return 1
+}
+load_ways() {
+  WAYS_HASH=; WAY_LIST=
+  [ -f "$WAYS_FILE" ] || return 0
+  _lw=
+  while read -r _u _k _x; do
+    if [ -z "$_lw" ]; then [ "$_u" = "$KID" ] || return 0; WAYS_HASH=$_k; _lw=1; continue; fi
+    plain_url "$_u" || continue
+    WAY_LIST="$WAY_LIST$_u $_k
+"
+  done < "$WAYS_FILE"
+}
+# The network of address $1 in the list, in $NET; fails when the phone has not named it.
+way_net() {
+  NET=
+  while read -r _u _k; do [ "$_u" != "$1" ] || { NET=$_k; return 0; }; done <<EOF
+$WAY_LIST
+EOF
+  return 1
+}
+ask_ping() { c -s --connect-timeout "$3" -m 12 -o "$2" "$1/v2/ping?me=$KID&n=$PN" 2>/dev/null </dev/null; }
+# proves URL REPLYFILE [strict]
+proves() {
+  [ -s "$2" ] || return 1
+  _pr=$(cat "$2"); _ph=${1#*://}; _ph=${_ph%%/*}; _ph=${_ph%:*}
+  _pw=$(printf '%s\n%s\nhere\n%s\n%s' "$K" "$PN" "$_ph" "$K" | sha)
+  case "$_pr" in *"\"here\":\"$_pw\""*) return 0 ;; esac
+  [ -z "$3" ] || return 1
+  _pw=$(printf '%s\n%s\nping\n%s' "$K" "$PN" "$K" | sha)
+  case "$_pr" in *"\"you\":\"$_pw\""*) return 0 ;; esac
+  return 1
+}
+# The address is the saved one from now on, unless the caller sets it.
+save_url() {
+  [ -z "$VSCREEN_URL" ] && [ -n "$C_URL" ] && [ "$TOKEN" = "$C_TOKEN" ] || return 1
+  stage_env=$(mktemp "$CONF_DIR/.env.XXXXXX") || return 1
+  { printf 'VSCREEN_URL=%s\nVSCREEN_TOKEN=%s\n' "$1" "$TOKEN" && { [ -z "$C_PROXY" ] || printf 'VSCREEN_PROXY=%s\n' "$C_PROXY"; }; } > "$stage_env" &&
+    mv -f "$stage_env" "$CONF_DIR/env" && stage_env= && C_URL=$1
+}
+add_way() {
+  plain_url "$1" && [ "$_wc" -lt 8 ] || return 0
+  case "
+$_wl" in *"
+$1 "*) return 0 ;; esac
+  case "$2" in lan|easytier|tailscale) _wk=$2 ;; *) _wk=other ;; esac
+  _wl="$_wl$1 $_wk
+"; _wc=$((_wc + 1))
+}
+# Fetch the list, signed. Addresses it no longer has stay behind the current ones: the phone often gets the same one again.
+sync_ways() {
+  [ -z "$NOSIGN" ] && [ -d "$CONF_DIR" ] && ! is_local "$URL" || return 0
+  req GET /v2/ways "$tmp/empty" "$tmp/w.h" "$tmp/w.b" --connect-timeout 5 -m 8 2>/dev/null && [ "$(http_status "$tmp/w.h")" = 200 ] || return 0
+  _wl=; _wc=0; _wh=
+  while read -r _u _k _x; do
+    case "$_u" in ways) case "$_k" in *[!0-9a-f]*) ;; *) _wh=$_k ;; esac ;; *) add_way "$_u" "$_k" ;; esac
+  done < "$tmp/w.b"
+  while read -r _u _k; do add_way "$_u" "$_k"; done <<EOF
+$WAY_LIST
+EOF
+  _wf=$(mktemp "$CONF_DIR/.ways.XXXXXX") || return 0
+  { printf '%s %s\n%s' "$KID" "$_wh" "$_wl" > "$_wf" && mv -f "$_wf" "$WAYS_FILE"; } 2>/dev/null || rm -f "$_wf"
+}
+# ask_all TIMEOUT: ask every address of $ASK (one per line) at once; replies in $tmp/way.<line>.
+ask_all() {
+  _ai=0
+  while read -r _u _k; do
+    _ai=$((_ai + 1)); rm -f "$tmp/way.$_ai"
+    [ -n "$_u" ] && [ "$_u" != "$URL" ] || continue
+    ask_ping "$_u" "$tmp/way.$_ai" "$1" &
+  done <<EOF
+$ASK
+EOF
+  wait
+}
+# The first address of $ASK that proved itself, in $FOUND and $NET; only of network $1 when given.
+pick() {
+  _ai=0; FOUND=
+  while read -r _u _k; do
+    _ai=$((_ai + 1))
+    [ -z "$1" ] || [ "$1" = "$_k" ] || continue
+    if proves "$_u" "$tmp/way.$_ai" strict; then FOUND=$_u; NET=$_k; pid_in "$(cat "$tmp/way.$_ai")"; app_pid=$P; return 0; fi
+  done <<EOF
+$ASK
+EOF
+  return 1
+}
+# Before any command to another device. $1 = quiet: say nothing about a failure.
+settle() {
+  [ -z "$NOSIGN" ] && [ -n "$TOKEN" ] && ! is_local "$URL" || return 0
+  load_ways; _known=; way_net "$URL" && _known=1; _was=$NET
+  take 8; PN=$R
+  ask_ping "$URL" "$tmp/way.0" 5; _src=$?
+  if proves "$URL" "$tmp/way.0" $_known; then port_proven=1; pid_in "$(cat "$tmp/way.0")"; app_pid=$P; return 0; fi
+  _said=; [ ! -s "$tmp/way.0" ] || _said=$(cat "$tmp/way.0")
+  # An app from before the proof shows itself by the signed script.
+  case "$_known:$_said" in :*'"app":"agent-vscreen"'*)
+    if req GET /v2/cli "$tmp/empty" "$tmp/verify.h" "$tmp/verify.b" -m 15 2>/dev/null && [ "$(http_status "$tmp/verify.h")" = 200 ]; then port_proven=1; return 0; fi ;;
+  esac
+  ASK=$WAY_LIST
+  if [ -n "$ASK" ]; then
+    ask_all 4
+    if { [ -n "$_was" ] && pick "$_was"; } || pick; then
+      _old=$URL; URL=$FOUND; BASE_URL=$FOUND; port_proven=1
+      if save_url "$URL"; then _sv=; else _sv=" «（未保存：地址由 VSCREEN_URL 指定）|(not saved: VSCREEN_URL sets the address)»"; fi
+      echo "vscreen: «$_old 连不上，手机已改用 $URL（$NET），身份已验证。|$_old did not answer; the phone was found at $URL ($NET) and verified.»$_sv" >&2
+      return 0
+    fi
+  fi
+  [ -z "$1" ] || return 3
+  _new="If the phone changed its network, ask the user for the new address (Agent-VScreen > Connect > Other devices > the network > Update the agent's address) and run the vscreen move line it copies."
+  case "$_said" in
+    *'"app":"agent-vscreen"'*) echo "vscreen: BAD_TOKEN «$URL 上的设备没有证明自己是这台手机（令牌可能已移除，或该地址现在属于别的设备），命令没有发出。|the device at $URL did not prove to be the user's phone (the token was removed, or the address belongs to another device now); the command was not sent.» $_new" >&2 ;;
+    *'"code":"'[A-Z]*)
+      _sc=${_said#*\"code\":\"}; _sc=${_sc%%[!A-Z_]*}
+      echo "vscreen: $_sc «$URL 拒绝了连接，命令没有发出。|$URL refused the connection; the command was not sent.» $_new" >&2 ;;
+    ?*) echo "vscreen: NOT_READY «$URL 上应答的不是 Agent-VScreen，命令没有发出。|what answers at $URL is not Agent-VScreen; the command was not sent.» $_new" >&2 ;;
+    *)
+      if [ -n "$PROXY" ]; then case $_src in 5|7|97)
+        echo "vscreen: «连不上本机的代理 $PROXY（curl $_src），请求没有发出去：检查代理是否在运行（例如 userspace tailscaled 的 SOCKS5 端口）。|cannot reach the local proxy $PROXY (curl $_src); the request never left this machine: check the proxy is running (e.g. the SOCKS5 port of a userspace tailscaled).»" >&2; return 3 ;; esac; fi
+      remote_probe; echo "vscreen: NOT_READY «连不上手机（$URL，curl $_src），命令没有发出。|could not reach the phone ($URL, curl $_src); the command was not sent.» $(remote_why) $_new" >&2 ;;
+  esac
+  return 3
+}
+
+# vscreen move <address>…: the phone's new address, as its message names it. It is saved only once the phone has proved itself there.
+if [ "$1" = "move" ] && [ "$#" -ge 2 ]; then
+  [ -n "$TOKEN" ] || { connect_text cli_connect_no_token >&2; exit 2; }
+  [ -z "$NOSIGN" ] || { connect_text cli_connect_signing_needed >&2; exit 2; }
+  shift; load_ways; ASK=
+  for a in "$@"; do
+    a=${a%/}; case "$a" in http://*) ;; *) a="http://$a" ;; esac
+    case "${a#http://}" in *:*) ;; *) a="$a:$CLI_PORT" ;; esac
+    plain_url "$a" || { echo "vscreen: «不是手机地址：$a|not a phone address: $a»" >&2; exit 2; }
+    ASK="$ASK$a -
+"
+  done
+  _old=$URL; URL=; take 8; PN=$R; ask_all 5
+  if pick; then
+    URL=$FOUND; BASE_URL=$FOUND
+    if save_url "$URL"; then echo "«已确认是这台手机，地址已更新为 $URL。|Verified: this is the user's phone. Its address is now $URL.»"
+    else echo "«已确认是这台手机。地址由 VSCREEN_URL 指定，请改为 $URL。|Verified: this is the user's phone. VSCREEN_URL sets the address here: change it to $URL.»"; fi
+    sync_ways; exit 0
+  fi
+  echo "vscreen: NOT_READY «这些地址上没有找到这台手机，仍使用 $_old。请确认这台设备与手机在同一网络。|the user's phone was not found at these addresses; still using $_old. Check that this device is on the same network as the phone.»" >&2
+  exit 3
+fi
+
 if [ "$1" = "--check" ] && [ "$#" -eq 1 ]; then
   find_port all
+  settle quiet
   check_connection
   exit $?
 fi
@@ -436,6 +620,7 @@ if [ "$1" = "install" ]; then
   stage_env=
   cat "$tmp/check.text"
   echo "«已安装：$dest/vscreen（令牌已安全存进 $CONF_DIR/env）|Installed: $dest/vscreen (token saved safely in $CONF_DIR/env)»"
+  load_ways; sync_ways
   [ -z "$strict" ] && skill_sync show
   case ":$PATH:" in *":$dest:"*) ;; *) echo "«注意：$dest 不在 PATH 里，用全路径调用或加进 PATH|Note: $dest is not on PATH; call it by full path or add it to PATH»" ;; esac
   case "$check_kind" in
@@ -482,6 +667,7 @@ verify_local() {
   return 3
 }
 verify_local || exit $?
+settle || exit $?
 
 if [ "$1" = "events" ] && [ "$2" = "--raw" ]; then
   req GET "/v2/events?session=$SESSION&wait=${3:-0}" "$tmp/empty" "$tmp/h" "$tmp/b"; rc=$?
@@ -531,24 +717,6 @@ watch_post() {
 # The request id still appears in the server's receipt for manual reconciliation.
 take 8; rid="c$$-$R"
 target="/v2/run?format=text&session=$SESSION&request_id=$rid"
-# 1.3 beta4: why a remote phone does not answer, as precisely as this machine can tell. With the tailscale command
-# here, a Tailscale ping separates "the phone's node is offline" (service off or paused, phone offline, login needed)
-# from "the node is up but the app does not answer". Either way the user gets the one place to look.
-remote_probe() {
-  _rh=$(printf '%s' "$URL" | sed 's#^[a-z]*://##; s#[:/].*##'); _rv=
-  if command -v tailscale >/dev/null 2>&1; then
-    # Only a ping that went out and got nothing back says "offline"; a tailscale command that cannot reach its own
-    # daemon (userspace or another socket) knows nothing about the phone.
-    _ro=$(tailscale ping -c 1 --timeout 3s "$_rh" 2>&1); case "$_ro" in *pong*) _rv=up ;; *"timed out"*|*"no reply"*|*offline*) _rv=down ;; esac
-  fi
-}
-remote_why() {
-  case $_rv in
-    up) echo "The phone is online in Tailscale, but Agent-VScreen did not answer: the app may be frozen or restarting, or the privileged service may need a moment. Ask the user to open Agent-VScreen." ;;
-    down) echo "The phone's Tailscale node is offline. Usually a setting or state rather than a fault: the service is Off, or it is On demand without remote wake enabled under Settings > General > Running & close behavior (or the privileged service is not ready, the phone is offline, or Tailscale needs signing in again). Ask the user to check the top of Agent-VScreen's home page and Running & close behavior." ;;
-    *) echo "The phone did not answer. Usually a setting or state rather than a fault: the service is Off, or it is On demand without the matching remote wake toggle enabled under Settings > General > Running & close behavior (or the privileged service is not ready, the phone is offline, Tailscale signed out, or the OS froze the app). Ask the user to check Agent-VScreen's home page and Running & close behavior." ;;
-  esac
-}
 # It runs in a shell of its own: its nonce is taken here, or the next request would take the same one.
 take 12; pn=$R
 post() { POOL=$pn; req POST "$target" "$tmp/body" "$tmp/h" "$tmp/b" --connect-timeout 5 -H "Content-Type: application/x-vscreen-hex" -H "Accept: text/plain"; }
@@ -593,7 +761,7 @@ if [ $rc -ne 0 ]; then
   esac
   exit 3
 fi
-read_head "$tmp/h"; code=$H_STATUS; srv=$H_VERSION; exitc=$H_EXIT; imgs=$H_IMAGES
+read_head "$tmp/h"; code=$H_STATUS; srv=$H_VERSION; exitc=$H_EXIT; imgs=$H_IMAGES; ways=$H_WAYS
 if [ "$code" = "404" ]; then
   echo "vscreen: «这台手机上的 Agent-VScreen 太旧（没有 /v2）：请用户更新 App。|Agent-VScreen on this phone is too old (no /v2): ask the user to update the app.»" >&2; exit 3
 fi
@@ -659,4 +827,5 @@ if [ -d "$SHOT_DIR" ] || mkdir -p "$SHOT_DIR" 2>/dev/null; then
   esac
 fi
 [ -n "$shown" ] || cat "$tmp/b"
+[ -z "$ways" ] || [ "$ways" = "$WAYS_HASH" ] || sync_ways
 exit "${exitc:-0}"
