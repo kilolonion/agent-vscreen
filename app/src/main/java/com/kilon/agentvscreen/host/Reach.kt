@@ -33,7 +33,6 @@ object Reach {
     internal enum class Way(val kind: Kind, val net: Net? = null) {
         LOCAL(Kind.WAKES),
         TAILSCALE_APP(Kind.FOLLOWS_SERVICE, Net.TAILSCALE),
-        EASYTIER(Kind.FOLLOWS_SERVICE, Net.EASYTIER),
         LAN(Kind.FOLLOWS_SERVICE, Net.LAN),
         TAILSCALE_BUILTIN(Kind.FOLLOWS_SERVICE),
         PUBLIC(Kind.FOLLOWS_SERVICE),
@@ -61,7 +60,7 @@ object Reach {
     internal fun wakesOnDemand(ctx: Context, way: Way): Boolean = when (way) {
         Way.LOCAL -> true
         Way.TAILSCALE_APP -> Privileged.isReady() && CloseBehavior.onDemandSystemTailnetAllowed(ctx)
-        Way.EASYTIER, Way.LAN -> Privileged.isReady()
+        Way.LAN -> Privileged.isReady()
         Way.TAILSCALE_BUILTIN -> Privileged.isReady() && CloseBehavior.wantsGateBuiltinTailnet(ctx)
         Way.PUBLIC -> Privileged.isReady() && CloseBehavior.onDemandKeepPublicMcp(ctx)
     }
@@ -71,7 +70,7 @@ object Reach {
 
     private fun open(way: Way): Boolean = when (way) {
         Way.LOCAL -> true
-        Way.TAILSCALE_APP, Way.EASYTIER, Way.LAN -> com.kilon.agentvscreen.api.ApiConfig.netOpen(way.net!!)
+        Way.TAILSCALE_APP, Way.LAN -> com.kilon.agentvscreen.api.ApiConfig.netOpen(way.net!!)
         Way.TAILSCALE_BUILTIN -> com.kilon.agentvscreen.api.ApiConfig.tailnetMode == Tailnet.Mode.BUILTIN
         Way.PUBLIC -> PublicAccess.enabled
     }

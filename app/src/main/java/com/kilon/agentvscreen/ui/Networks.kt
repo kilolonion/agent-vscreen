@@ -57,7 +57,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** The private networks other devices can use, side by side: each has a page of its own. [nets]: the ways that belong to it (null: our own Tailscale node). */
 internal enum class Network(val key: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val nets: Set<Net?>) {
     TAILSCALE("tailscale", Icons.Outlined.Hub, setOf(null, Net.TAILSCALE)),
-    EASYTIER("easytier", Icons.Outlined.Lan, setOf(Net.EASYTIER)),
     LAN("lan", Icons.Outlined.Wifi, setOf(Net.LAN));
 
     val label: String get() = nets.firstNotNullOf { it }.label
@@ -74,7 +73,6 @@ internal fun networkState(n: Network, mode: Tailnet.Mode, nets: Set<Net>, found:
         builtin && Tailnet.phase(ctx).let { it == TsPhase.NEEDS_LOGIN || it == TsPhase.EXPIRED } -> tr(S.connect_sign_in) to Palette.standby
         builtin && Tailnet.phase(ctx) == TsPhase.STARTING -> tr(S.connect_starting) to Palette.standby
         builtin && Tailnet.phase(ctx) != TsPhase.CONNECTED || found.isEmpty() -> tr(S.connect_not_connected) to Palette.standby
-        found.all { it.given } -> tr(S.connect_on) to Palette.takeover
         else -> tr(S.connect_connected_3) to Palette.takeover
     }
 }
@@ -87,7 +85,7 @@ private fun nameOf(k: Ways.LinkKind) = when (k) {
 }
 
 /** A way an agent on another device can take: what it is called, the address it uses, and the network when this phone itself listens in it. */
-internal class RemoteWay(val name: String, val base: String, val net: Net?, val given: Boolean = false)
+internal class RemoteWay(val name: String, val base: String, val net: Net?)
 
 /** The way the user chose, or the first while nothing is chosen. One that is gone is not replaced by another: the setup message would name an address nobody picked. */
 internal fun chosenWay(ways: List<RemoteWay>, base: String?): RemoteWay? = if (base == null) ways.firstOrNull() else ways.firstOrNull { it.base == base }
@@ -103,9 +101,9 @@ internal fun rememberRemoteWays(mode: Tailnet.Mode, nets: Set<Net>): List<Remote
         while (true) {
             val (now, has) = withContext(Dispatchers.IO) {
                 val has = Ways.present()
-                Ways.listening(ctx, HostService.server, has).map { (l, k) -> RemoteWay(listOfNotNull(l.net.label, k?.let(::nameOf)).joinToString(" · "), l.url, l.net, l.given) } to has
+                Ways.listening(ctx, HostService.server, has).map { (l, k) -> RemoteWay(listOfNotNull(l.net.label, k?.let(::nameOf)).joinToString(" · "), l.url, l.net) } to has
             }
-            seen = now + seen.filter { old -> old.net in nets && now.none { it.base == old.base } && (old.given || old.base.substringAfter("://").substringBeforeLast(':') in has) }
+            seen = now + seen.filter { old -> old.net in nets && now.none { it.base == old.base } && old.base.substringAfter("://").substringBeforeLast(':') in has }
             delay(1_000)
         }
     }
@@ -142,43 +140,49 @@ fun RemotePage() {
 @Composable
 internal fun NetworkPage(key: String) = when (Network.entries.firstOrNull { it.key == key } ?: Network.TAILSCALE) {
     Network.TAILSCALE -> TailscalePage()
-    Network.EASYTIER -> OwnNetPage(Network.EASYTIER, Net.EASYTIER)
-    Network.LAN -> OwnNetPage(Network.LAN, Net.LAN)
+    Network.LAN -> LanPage()
 }
 
-/** EasyTier or the local network: one switch, the addresses it gives, and what to know about it. */
+/** The local network: one switch, the addresses it gives, and what to send an agent after a change of network. */
 @Composable
-private fun OwnNetPage(n: Network, net: Net) {
+private fun LanPage() {
     val host = LocalHost.current
-    var nets by remember { mutableStateOf(ApiConfig.nets) }
     val nav = LocalNav.current
-    val on = net in nets
-    val found = rememberRemoteWays(Tailnet.Mode.OFF, nets).filter { it.net == net }
-    MiuixPage(n.label) {
+    var nets by remember { mutableStateOf(ApiConfig.nets) }
+    val on = Net.LAN in nets
+    val found = rememberRemoteWays(Tailnet.Mode.OFF, nets).filter { it.net == Net.LAN }
+    MiuixPage(Network.LAN.label) {
         HoldServiceWhileShown("remote")
         Group {
-            SwitchPreference(checked = on, title = tr(S.connect_allow_connections), startAction = { SettingsIconBadge(n.icon) }, onCheckedChange = {
-                ApiConfig.openNet(net, it)
+            SwitchPreference(checked = on, title = tr(S.connect_allow_connections), startAction = { SettingsIconBadge(Network.LAN.icon) }, onCheckedChange = {
+                ApiConfig.openNet(Net.LAN, it)
                 nets = ApiConfig.nets
-                com.kilon.agentvscreen.host.Audit.security("net_${net.key}", it.toString())
+                com.kilon.agentvscreen.host.Audit.security("net_lan", it.toString())
                 HostService.server?.start(ApiConfig.port)
             })
         }
-        Footnote(tr(if (net == Net.LAN) S.connect_local_network_help else S.connect_easytier_help))
+        Footnote(tr(S.connect_local_network_help))
         if (on) Group(tr(S.connect_address)) {
             found.forEach { w ->
-                BasicComponent(title = w.base, summary = w.name.substringAfter(" · ", "").ifEmpty { null }, startAction = { Box(Modifier.width(24.dp)) { Dot(if (w.given) Palette.standby else Palette.takeover, 8.dp) } },
+                BasicComponent(title = w.base, summary = w.name.substringAfter(" · "), startAction = { Box(Modifier.width(24.dp)) { Dot(Palette.takeover, 8.dp) } },
                     endActions = { IconButton(onClick = { host.copy(tr(S.connect_address), w.base) }) { Icon(MiuixIcons.Copy, tr(S.connect_copy)) } })
             }
-            if (found.isEmpty()) BasicComponent(title = tr(if (net == Net.LAN) S.connect_no_local_network_yet else S.connect_no_easytier_address_yet),
-                startAction = { Box(Modifier.width(24.dp)) { Dot(Palette.standby, 8.dp) } })
+            if (found.isEmpty()) BasicComponent(title = tr(S.connect_no_local_network_yet), startAction = { Box(Modifier.width(24.dp)) { Dot(Palette.standby, 8.dp) } })
         }
         Group {
-            ArrowPreference(title = tr(S.public_guide_setup_guide), startAction = { SettingsIconBadge(Icons.AutoMirrored.Outlined.MenuBook) }, onClick = { nav.go(Route.NetworkGuide(n.key)) })
-            if (net == Net.EASYTIER && found.none { !it.given }) ArrowPreference(title = tr(S.connect_easytier_beside_a_vpn),
-                startAction = { SettingsIconBadge(Icons.Outlined.VpnLock) }, onClick = { nav.go(Route.NetworkGuide(n.key, besideVpn = true)) })
+            if (found.isNotEmpty()) MovedRow(found)
+            ArrowPreference(title = tr(S.public_guide_setup_guide), startAction = { SettingsIconBadge(Icons.AutoMirrored.Outlined.MenuBook) }, onClick = { nav.go(Route.LanGuide) })
         }
     }
+}
+
+/** Copies what an agent on another device needs after this phone changed networks. */
+@Composable
+internal fun MovedRow(ways: List<RemoteWay>) {
+    val host = LocalHost.current
+    val title = tr(S.connect_update_agent_address)
+    BasicComponent(title = title, summary = tr(S.connect_update_agent_address_hint), startAction = { SettingsIconBadge(Icons.Outlined.SyncAlt) },
+        endActions = { Icon(MiuixIcons.Copy, tr(S.connect_copy)) }, onClick = { host.copy(title, com.kilon.agentvscreen.api.AgentGuide.moved(ways.map { it.base })) })
 }
 
 /** Tailscale: off, our own node, or the app on this phone, and what state it is in. */

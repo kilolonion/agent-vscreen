@@ -128,11 +128,11 @@ private fun Buttons(list: List<Btn>) {
  */
 @Composable
 internal fun Step(n: Int, title: String, body: String, code: String? = null, codeLabel: String = "", buttons: List<Btn> = emptyList(),
-                 field: (@Composable () -> Unit)? = null, after: List<Btn> = emptyList(), shots: List<Shot> = emptyList(), docs: String? = null, opened: Boolean = false) {
+                 field: (@Composable () -> Unit)? = null, after: List<Btn> = emptyList(), shots: List<Shot> = emptyList(), docs: String? = null) {
     val open = openUrl()
     val host = LocalHost.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        var expanded by rememberSaveable { mutableStateOf(opened) }
+        var expanded by rememberSaveable { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(24.dp).clip(CircleShape).background(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
@@ -158,7 +158,7 @@ internal fun Step(n: Int, title: String, body: String, code: String? = null, cod
  * back); a value saves on its own, so the steps can be done in any order and the guide never has to be left.
  */
 @Composable
-internal fun GuideField(label: String, saved: String?, onSave: (String) -> String?) {
+private fun GuideField(label: String, saved: String?, onSave: (String) -> String?) {
     val ctx = LocalContext.current
     val host = LocalHost.current
     var v by rememberSaveable { mutableStateOf("") }

@@ -1,0 +1,24 @@
+# ADR-019: The Phone Is Found by Its Token, Not by Its Address
+
+- **Status**: Accepted
+- **Scope**: `host/Ways.kt`, `api/ApiServer.kt`, `assets/cli/vscreen.sh`, `ui/Networks.kt`, `api/AgentGuide.kt`
+- **Builds on**: [ADR-018](ADR-018-networks-this-phone-listens-in.md)
+
+## Context
+A local address changes with the network. The agent's setup held one address, so each change meant a new setup. The CLI also sent its signed command to whatever answered at the saved address: the token did not leak, but the text of the command did, to any device that had been given that address since.
+
+Looking for the phone by trying ports or a range of addresses was ruled out earlier: any program can claim to be Agent-VScreen, and a scan shows itself to a whole network.
+
+## Decision
+1. **Who answers is verified first.** Before a command goes to another device, `/v2/ping` is asked with a nonce. Only the holder of the token can answer, and nothing in the question or the answer reveals it.
+2. **The answer is bound to the address.** `here` covers the IP the phone was asked at. A device that passes the question on gets an answer that names the phone's address, not its own. An address the phone has named itself must pass this. One the user entered (a name, a forwarded port) may be unknown to the phone; there the token alone is enough.
+3. **The phone says where else it is.** A signed `/v2/ways` lists its addresses. A hash in a reply header tells the CLI when to fetch it again; the header is only a hint, the list is verified. Earlier addresses stay behind the current ones, eight in all, because a known network usually gives the same address again.
+4. **Only those addresses are tried**, all at once, when the current one fails. The network in use before is preferred.
+5. **A network seen for the first time takes one line.** The page copies `vscreen move <addresses>`. It holds no secret, and the CLI saves an address only after the phone has proved itself there, so a forged line does nothing.
+
+## Consequences
+- One more round trip per remote command.
+- A saved address in a strange network may belong to someone else. That device sees one request with the token's id and a nonce.
+- The command may move from Tailscale to the local network, which does not encrypt. The phone lists local addresses only while the user has the local network open.
+- MCP clients keep one fixed address and do not follow. They cannot use the local network in any case.
+- `.local` names were considered for finding the phone in a new network. Proxies that answer every name with an address of their own break them, and the resolvers of desktop systems differ. Not built.

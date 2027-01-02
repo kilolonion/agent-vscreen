@@ -221,14 +221,14 @@ class OnboardingCodesTest {
 
     @Test
     fun theLocalNetworkNeverCarriesACodeOrAToken() {
-        val lan = com.kilon.agentvscreen.core.Net.LAN; val et = com.kilon.agentvscreen.core.Net.EASYTIER
+        val lan = com.kilon.agentvscreen.core.Net.LAN; val ts = com.kilon.agentvscreen.core.Net.TAILSCALE
         val pending = Tokens.createPending("Laptop", Tokens.CAREFUL); val code = OnboardingCodes.issue(pending.id)
         ApiConfig.openNet(lan, false)
         assertEquals("off by default", "NOT_ALLOWED", codeOf(apiServer.route(lanReq("GET", "/v2/ping"))))
         try {
             ApiConfig.openNet(lan, true)
             assertEquals(200, apiServer.route(lanReq("GET", "/v2/ping")).status)
-            assertEquals("another network stays closed", "NOT_ALLOWED", codeOf(apiServer.route(lanReq("GET", "/v2/ping", net = et))))
+            assertEquals("another network stays closed", "NOT_ALLOWED", codeOf(apiServer.route(lanReq("GET", "/v2/ping", net = ts, peer = "100.64.0.3"))))
             assertEquals("not from outside", "NOT_ALLOWED", codeOf(apiServer.route(lanReq("GET", "/v2/ping", peer = "8.8.8.8"))))
             assertEquals("no name but the address", "BAD_HOST", codeOf(apiServer.route(lanReq("GET", "/v2/ping", host = "phone.ts.net"))))
 
@@ -242,39 +242,24 @@ class OnboardingCodesTest {
             val k = Tokens.sha256("$code\nseal"); assertEquals(Tokens.sha256("$k\n$nonce\n$token\n$k"), sealed.getString("proof"))
             assertEquals("once", "CODE_INVALID_OR_EXPIRED", codeOf(apiServer.route(lanReq("POST", "/v2/pair/exchange", """{"id":"${Tokens.sha256(code)}","nonce":"$nonce"}"""))))
 
-            // A token sent as it is: refused whatever the switch says, while EasyTier, which encrypts, follows the switch.
-            ApiConfig.openNet(et, true); ApiConfig.remoteSigned = false
+            // A token sent as it is: refused whatever the switch says, while Tailscale, which encrypts, follows the switch.
+            ApiConfig.tailnetMode = com.kilon.agentvscreen.host.Tailnet.Mode.SYSTEM; ApiConfig.remoteSigned = false
             val bearer = mapOf("authorization" to "Bearer $token")
             assertEquals("SIGNATURE_REQUIRED", codeOf(apiServer.route(lanReq("GET", "/v2/ready", headers = bearer))))
-            assertEquals(200, apiServer.route(lanReq("GET", "/v2/ready", headers = bearer, net = et)).status)
+            assertEquals(200, apiServer.route(lanReq("GET", "/v2/ready", headers = bearer, net = ts, peer = "100.64.0.3")).status)
             ApiConfig.remoteSigned = true
-            assertEquals("SIGNATURE_REQUIRED", codeOf(apiServer.route(lanReq("GET", "/v2/ready", headers = bearer, net = et))))
+            assertEquals("SIGNATURE_REQUIRED", codeOf(apiServer.route(lanReq("GET", "/v2/ready", headers = bearer, net = ts, peer = "100.64.0.3"))))
             val t = Tokens.byBearer(token)!!; val time = (System.currentTimeMillis() / 1000).toString()
             val signed = mapOf("x-vscreen-key" to t.id, "x-vscreen-time" to time, "x-vscreen-nonce" to "nonce0123456", "x-vscreen-sign" to
                 Tokens.sha256("${t.key}\n$time\nnonce0123456\nGET\n/v2/ready\n${Tokens.sha256("")}\n${t.key}"))
-            assertEquals("signed comes in", 200, apiServer.route(lanReq("GET", "/v2/ready", headers = signed)).status)
-        } finally { ApiConfig.openNet(lan, false); ApiConfig.openNet(et, false); ApiConfig.remoteSigned = true }
-    }
-
-    @Test
-    fun aCallHandedOnByEasyTierCountsAsAnotherDevice() {
-        val et = com.kilon.agentvscreen.core.Net.EASYTIER
-        val (tok, token) = Tokens.activateWithSecret(Tokens.createPending("Relay", Tokens.CAREFUL).id)!!
-        fun relayed(host: String, h: Map<String, String> = emptyMap()) = lanReq("GET", "/v2/ready", headers = h, net = et, peer = "127.0.0.1", host = host).also { it.local = "127.0.0.1" }
-        try {
-            ApiConfig.openNet(et, true)
-            val r = relayed("10.126.126.2"); assertTrue(r.remote); assertEquals("easytier", r.peerName)
-            val bearer = mapOf("authorization" to "Bearer $token")
-            assertEquals("signed like from any other device", "SIGNATURE_REQUIRED", codeOf(apiServer.route(relayed("10.126.126.2", bearer))))
-            assertEquals("whatever it says it asked for", "SIGNATURE_REQUIRED", codeOf(apiServer.route(relayed("127.0.0.1", bearer))))
-            ApiConfig.remoteSigned = false
-            val ok = relayed("10.126.126.2", bearer); assertEquals(200, apiServer.route(ok).status)
-            assertEquals("a deferred run keeps where it came from", et, DeferredCaller(ok).request()?.net)
-            assertEquals("BAD_HOST", codeOf(apiServer.route(relayed("evil.example", bearer))))
-            ApiConfig.openNet(et, false)
-            assertEquals("NOT_ALLOWED", codeOf(apiServer.route(relayed("10.126.126.2", bearer))))
-            ApiConfig.easytierIp = "8.8.8.8"; assertNull(ApiConfig.easytierIp); ApiConfig.easytierIp = "10.126.126.2"; assertEquals("10.126.126.2", ApiConfig.easytierIp)
-        } finally { ApiConfig.openNet(et, false); ApiConfig.remoteSigned = true; ApiConfig.easytierIp = null; Tokens.revoke(tok.id) }
+            val asked = lanReq("GET", "/v2/ready", headers = signed)
+            assertEquals("signed comes in", 200, apiServer.route(asked).status)
+            assertEquals("a deferred run keeps where it came from", lan, DeferredCaller(asked).request()?.net)
+            // The proof the CLI asks for before it sends a command: for the address it called, and never to this phone itself.
+            val ping = JSONObject(String(apiServer.route(lanReq("GET", "/v2/ping?me=${t.id}&n=abcdef0123456789")).body))
+            assertEquals(Tokens.sha256("${t.key}\nabcdef0123456789\nhere\n192.168.1.7\n${t.key}"), ping.getString("here"))
+            assertFalse(JSONObject(String(apiServer.route(localReq("GET", "/v2/ping?me=${t.id}&n=abcdef0123456789")).body)).has("here"))
+        } finally { ApiConfig.openNet(lan, false); ApiConfig.tailnetMode = com.kilon.agentvscreen.host.Tailnet.Mode.OFF; ApiConfig.remoteSigned = true }
     }
 
     @Test

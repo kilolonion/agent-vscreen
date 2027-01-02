@@ -682,6 +682,11 @@ fun AgentPage(id: String) {
                 }
             }
         }
+        // An agent elsewhere: its address of this phone is the one thing that changes with the network.
+        if (token != null && !token.publicOnly && !token.isPending && l.lastRemoteAt > l.lastLocalAt) {
+            val ways = rememberRemoteWays(ApiConfig.tailnetMode, ApiConfig.nets)
+            if (ways.any { it.net == com.kilon.agentvscreen.core.Net.LAN }) Group { MovedRow(ways) }
+        }
         AgentNow(id)
         if (token != null) {
             val T = com.kilon.agentvscreen.api.Tokens

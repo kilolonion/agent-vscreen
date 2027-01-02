@@ -97,17 +97,14 @@ class ApiServer(private val ctx: Context) {
     /** Proves to this server that a caller's address was told by the Gate. */
     @Volatile private var gateSecret: String = ""
     private val ownNets = NetListeners(com.kilon.agentvscreen.core.LoopWatchdog.process, "vscreen-http-net", { Nets.find(it) }, NET_WATCH_MS, { AppLogger.info(TAG, it) }) { s, at ->
-        if (Nets.peerOk(at, s.inetAddress)) place(s, gated = false, at = at) else quiet("http-peer") { s.close() }
+        if (Nets.peerOk(at.net, s.inetAddress)) place(s, gated = false, at = at) else quiet("http-peer") { s.close() }
     }
     @Volatile private var startingNets: Set<Net> = emptySet()
 
     /** Where other devices reach this phone in the networks the user opened. Asks the Gate: not on the main thread. */
-    internal class Listening(val net: Net, val host: String, val port: Int, val iface: String = "", /** As the user gave it; whether EasyTier is connected is not known. */ val given: Boolean = false) { val url: String get() = "http://$host:$port" }
-    internal fun listening(): List<Listening> {
-        val l = ownNets.bound.map { Listening(it.at.net, it.at.host, it.port, it.at.iface) } + if (gateHas.isEmpty()) emptyList() else VScreenRemoteDisplay.gateStatusIfConnected()?.let(::listeningOf).orEmpty()
-        val ip = ApiConfig.easytierIp
-        return if (ip != null && Net.EASYTIER in gateHas && l.none { it.net == Net.EASYTIER }) l + Listening(Net.EASYTIER, ip, boundPort, given = true) else l
-    }
+    internal class Listening(val net: Net, val host: String, val port: Int, val iface: String = "") { val url: String get() = "http://$host:$port" }
+    internal fun listening(): List<Listening> = ownNets.bound.map { Listening(it.at.net, it.at.host, it.port, it.at.iface) } +
+        if (gateHas.isEmpty()) emptyList() else VScreenRemoteDisplay.gateStatusIfConnected()?.let(::listeningOf).orEmpty()
 
     @Volatile private var acceptHandle: com.kilon.agentvscreen.core.LoopWatchdog.Handle? = null
 
@@ -241,7 +238,7 @@ class ApiServer(private val ctx: Context) {
 
     /**
      * What the Gate is to listen in: everything the user opened. Tailscale has a switch of its own for waking a sleeping
-     * service; one turned off for it says nothing about the others, and only the Gate can tell EasyTier's calls apart.
+     * service; one turned off for it says nothing about the others.
      */
     private fun gateNets(): Set<Net> = ApiConfig.nets.filterTo(LinkedHashSet()) { it != Net.TAILSCALE ||
         com.kilon.agentvscreen.host.ServiceControl.now(ctx) != com.kilon.agentvscreen.host.ServiceControl.State.HIDDEN ||
@@ -579,13 +576,10 @@ class ApiServer(private val ctx: Context) {
         val viaBuiltinTailnet: Boolean get() = !viaPublic && peer?.isLoopbackAddress == true &&
             headers["x-vscreen-tailnet"]?.let { constTimeEq(it, com.kilon.agentvscreen.host.Tailnet.secret) } == true
         val remote: Boolean get() = viaPublic || viaBuiltinTailnet || net != null || peer?.isLoopbackAddress == false
-        /** Handed on by EasyTier on this phone ([com.kilon.agentvscreen.core.NetRelay]): whose call it was is not known. */
-        private val relayed: Boolean get() = net != null && peer?.isLoopbackAddress == true
         /** The other device, as the tailnet names it (null on this phone). */
         val peerName: String? get() = when {
             viaPublic -> publicClientId?.let { "public:$it" } ?: "public"
             viaBuiltinTailnet -> headers["x-vscreen-peer"] ?: "?"
-            relayed -> net!!.key
             peer?.isLoopbackAddress == false -> peer?.hostAddress
             else -> null
         }
@@ -694,7 +688,7 @@ class ApiServer(private val ctx: Context) {
                             val sec = gateSecret
                             if (parts.size != 4 || sec.isEmpty() || !constTimeEq(parts[0], sec)) return
                             val parsedPeer = runCatching { InetAddress.getByName(parts[1]) }.getOrNull() ?: return
-                            net = Net.of(parts[3])?.takeIf { Nets.peerKind(it, parsedPeer) } ?: return
+                            net = Net.of(parts[3])?.takeIf { Nets.peerOk(it, parsedPeer) } ?: return
                             gatePeer = parsedPeer
                             local = parts[2].takeIf { it.isNotEmpty() }
                         } else if (first >= 0) {
@@ -749,7 +743,7 @@ class ApiServer(private val ctx: Context) {
         } else if (remote) {
             // Only a device of an open network reaches this; it must still name us by our address there or a name of that
             // network, so a web page cannot rebind a hostname onto us.
-            val net = r.net?.takeIf { it in ApiConfig.nets && Nets.peerKind(it, r.peer) } ?: return Resp.err(403, "NOT_ALLOWED", tr(S.api_server_access_from_other_devices_is))
+            val net = r.net?.takeIf { it in ApiConfig.nets && Nets.peerOk(it, r.peer) } ?: return Resp.err(403, "NOT_ALLOWED", tr(S.api_server_access_from_other_devices_is))
             if (host != null && host != r.local && !ApiConfig.hostOk(net, host)) return Resp.err(403, "BAD_HOST", tr(S.api_server_use_this_phone_s_address, r.local.orEmpty()))
         } else if (host != null && host !in setOf("127.0.0.1", "localhost", "[::1]")) return Resp.err(403, "BAD_HOST", tr(S.api_server_only_127_0_0_1))
         if (r.headers["origin"].let { it != null && it != "null" } || r.headers["sec-fetch-site"].let { it != null && it != "none" })

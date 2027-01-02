@@ -394,7 +394,7 @@ add_way() {
   case "
 $_wl" in *"
 $1 "*) return 0 ;; esac
-  case "$2" in lan|easytier|tailscale) _wk=$2 ;; *) _wk=other ;; esac
+  case "$2" in lan|tailscale) _wk=$2 ;; *) _wk=other ;; esac
   _wl="$_wl$1 $_wk
 "; _wc=$((_wc + 1))
 }
@@ -459,7 +459,7 @@ settle() {
     fi
   fi
   [ -z "$1" ] || return 3
-  _new="If the phone changed its network, ask the user for the new address (Agent-VScreen > Connect > Other devices > the network > Update the agent's address) and run the vscreen move line it copies."
+  _new="If the phone changed its network, ask the user for the new address (Agent-VScreen > Connect > Other devices > Local network > Update the agent's address) and run the vscreen move line it copies."
   case "$_said" in
     *'"app":"agent-vscreen"'*) echo "vscreen: BAD_TOKEN «$URL 上的设备没有证明自己是这台手机（令牌可能已移除，或该地址现在属于别的设备），命令没有发出。|the device at $URL did not prove to be the user's phone (the token was removed, or the address belongs to another device now); the command was not sent.» $_new" >&2 ;;
     *'"code":"'[A-Z]*)

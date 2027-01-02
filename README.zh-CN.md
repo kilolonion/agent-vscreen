@@ -83,7 +83,7 @@ apksigner verify --print-certs downloaded.apk
 | 场景 | 连接方式 | 说明 |
 |---|---|---|
 | **本机**（默认） | 命令行 `vscreen` / MCP / HTTP / [Operit ToolPkg](integrations/operit/) | 仅监听 `127.0.0.1:18765`，手机外不可达 |
-| **私有远程** | 内置 Tailscale（推荐，支持 Headscale）/ Tailscale App / EasyTier / 局域网 / SSH | 仅限私有网络内设备，非内置方式默认要求请求签名 |
+| **私有远程** | 内置 Tailscale（推荐，支持 Headscale）/ Tailscale App / 局域网 / SSH | 仅限私有网络内设备，非内置方式默认要求请求签名 |
 | **云端公网 MCP**（默认关闭） | Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 | 手机弹出配对确认卡（显示配对码与来源地址，生物识别/PIN 确认）；永不开放 `system`；24 小时无已认证请求自动关闭 |
 
 完整连接协议、安全边界、能力清单与已知限制见 [API.md](API.md)。

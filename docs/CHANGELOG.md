@@ -4,16 +4,17 @@ Full release history follows newest first. See also [GitHub Releases](https://gi
 
 ## 2.1.2-beta2 (versionCode 128)
 
-A test version. It adds a command for watching videos and connections over EasyTier and the local network, and fixes the floating window standing still while a task runs. Installs over 2.1.2-beta1; the first start replaces a running screen service.
+A test version. It adds a command for watching videos and connections over the local network, and fixes the floating window standing still while a task runs. Installs over 2.1.2-beta1; the first start replaces a running screen service.
 
 ### New
 
 - **Watching a video**: with the new `video` command the phone plays it, takes the pictures and answers once. Without an argument it samples the whole video and returns its length with the picture and words of each part; `video 1:20-1:40` watches a stretch and returns its scenes in one sheet and the subtitles with their times; `video seek 1:20` goes to one moment. Stretches of 30 s or more play at 2x by default, and `--every 0.2s` takes pictures at a fixed interval for fast movement. The video is paused afterwards.
 - Seeking and pausing go through the system's media session, or the progress bar where an app keeps none. `video 20s` films any moving page without a player. Speech is not recognised yet.
 
-- **Connecting over EasyTier**: turned on in Connect > Other devices, it lets devices in the same EasyTier network reach this phone. Only devices in the same virtual subnet are accepted, and signing follows the same rule as for the external Tailscale app. To use it beside another VPN or a proxy, turn on "No TUN Mode" in EasyTier and enter the phone's EasyTier IP as the page describes.
-- **Connecting over the local network**: devices on the same Wi-Fi, wired network or phone hotspot can connect. It is off by default and never listens on the mobile network. A local network does not encrypt, so requests must be signed, and neither the setup code nor the token is sent in the clear. Pictures and text are not encrypted: turn it on only in a network you trust. MCP clients cannot sign; use Tailscale or EasyTier for them.
-- The EasyTier and local network pages have step-by-step setup guides. Local addresses say whether they belong to Wi-Fi, a wired network or the phone hotspot.
+- **Connecting over the local network**: devices on the same Wi-Fi, wired network or phone hotspot can connect. It is off by default and never listens on the mobile network. A local network does not encrypt, so requests must be signed, and neither the setup code nor the token is sent in the clear. Pictures and text are not encrypted: turn it on only in a network you trust. MCP clients cannot sign; use Tailscale for them.
+- **No new setup after a change of network**: the command line keeps the addresses the phone has given and switches by itself when the current one does not answer. In a network the phone joins for the first time, tap "Update the agent's address" on the local network page and send the agent the one line it copies; it holds no token.
+- Before a command goes to a phone elsewhere, the command line verifies who answers, so a device that has taken over the old address does not receive it.
+- The local network page has a step-by-step setup guide. Local addresses say whether they belong to Wi-Fi, a wired network or the phone hotspot.
 - A new agent can be given any of the open networks. `status` lists their addresses under `networks`.
 
 ### Performance

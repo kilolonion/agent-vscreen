@@ -36,11 +36,11 @@ internal object Ways {
     }
 
     /** Every address this phone has at this moment. */
-    fun present(): Set<String> = Nets.links().filter { it.up }.flatMapTo(HashSet()) { l -> l.addresses.map { it.first.hostAddress.orEmpty() } }
+    fun present(): Set<String> = Nets.links().filter { it.up }.flatMapTo(HashSet()) { l -> l.addresses.map { it.hostAddress.orEmpty() } }
 
     /** Where it listens, on addresses it still has; the local ones with their link, the phone's own hotspot last. Asks the Gate: not on the main thread. */
     fun listening(ctx: Context, server: ApiServer?, present: Set<String> = present()): List<Pair<ApiServer.Listening, LinkKind?>> =
-        server?.listening().orEmpty().filter { it.given || it.host in present }.map { it to if (it.net == Net.LAN) linkKind(ctx, it) else null }.sortedBy { (_, k) -> k?.ordinal ?: -1 }
+        server?.listening().orEmpty().filter { it.host in present }.map { it to if (it.net == Net.LAN) linkKind(ctx, it) else null }.sortedBy { (_, k) -> k?.ordinal ?: -1 }
 
     /** The built-in node's address; it is no [Net]. */
     private fun builtin(): String? = Tailnet.status.value.takeIf { it.loggedIn && ApiConfig.tailnetMode == Tailnet.Mode.BUILTIN }?.ip
@@ -56,8 +56,6 @@ internal object Ways {
     fun calledAt(r: ApiServer.Req): String? = when {
         r.viaPublic -> null
         r.viaBuiltinTailnet -> Tailnet.status.value.ip
-        // EasyTier without a tunnel hands on to 127.0.0.1: the address is the one the user gave.
-        r.net == Net.EASYTIER && r.peer?.isLoopbackAddress == true -> ApiConfig.easytierIp
         r.net != null -> r.local
         else -> null
     }

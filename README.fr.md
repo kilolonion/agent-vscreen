@@ -83,7 +83,7 @@ Ouvrez **Connexion › Connecter un nouvel agent**, indiquez où s’exécute l�
 | Mode | Modes de connexion | Notes |
 |---|---|---|
 | **Local** (par défaut) | Ligne de commande `vscreen` / MCP / HTTP / [Operit ToolPkg](integrations/operit/) | Écoute uniquement sur `127.0.0.1:18765`. Le service est inaccessible depuis un autre appareil. |
-| **Accès distant privé** | Tailscale intégré (recommandé, compatible avec Headscale) / application Tailscale / EasyTier / réseau local / SSH | Accès limité au réseau privé tailnet. Par défaut, les requêtes à distance doivent être signées si vous n’utilisez pas Tailscale intégré. |
+| **Accès distant privé** | Tailscale intégré (recommandé, compatible avec Headscale) / application Tailscale / réseau local / SSH | Accès limité au réseau privé tailnet. Par défaut, les requêtes à distance doivent être signées si vous n’utilisez pas Tailscale intégré. |
 | **Accès public à MCP depuis le cloud** (désactivé par défaut) | Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 | Une carte d’association affiche le code d’association et l’adresse source sur le téléphone. La confirmation se fait par authentification biométrique ou par code PIN. `system` n’est jamais accessible. L’accès se désactive automatiquement après 24 h sans requête authentifiée. |
 
 Pour une description complète du protocole, des limites de sécurité, des fonctionnalités disponibles et des limitations connues, consultez [API.md](API.md).

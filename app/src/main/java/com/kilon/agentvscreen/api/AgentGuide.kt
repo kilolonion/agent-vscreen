@@ -40,15 +40,20 @@ object AgentGuide {
     internal fun reachNote(net: com.kilon.agentvscreen.core.Net?, others: List<String>, shell: Boolean): String {
         val where = when (net) {
             com.kilon.agentvscreen.core.Net.LAN -> "The address is in my local network, so this device has to be in the same one (the same Wi-Fi, or my phone's hotspot). No VPN and no Tailscale is involved. If this device uses a proxy or VPN, local addresses must go direct."
-            com.kilon.agentvscreen.core.Net.EASYTIER -> "The address is in my EasyTier network, so EasyTier has to be connected to that network on this device too. Tailscale is not involved."
             else -> null
         }
         val lines = listOfNotNull(where,
             if (others.isEmpty()) null else "If nothing answers there, my phone can also be reached at ${others.joinToString(" or ")}: use that address in its place.",
             if (shell) "On Windows, run the line in Git Bash (for example \"C:\\Program Files\\Git\\bin\\bash.exe\" -lc '<the line>'), not in PowerShell or cmd: it needs sh and curl." else null,
+            if (where == null || !shell) null else "When my phone changes networks, vscreen looks for it at the addresses it has given before; if it cannot find it, it says what to ask me for. Nothing has to be set up again.",
             if (where == null) null else "If it cannot be reached, tell me which address you tried and this device's own IP address.")
         return if (lines.isEmpty()) "" else "\n\nAbout the connection:\n" + lines.joinToString("\n") { "- $it" }
     }
+
+    /** What the user sends after a change of network: no secret in it, and the address is taken only once the phone has proved itself there. */
+    internal fun moved(bases: List<String>): String = "My phone has changed networks, so its address is new. The pairing stays as it is: do not set it up again. Run this line (on Windows in Git Bash):\n" +
+        "vscreen move ${bases.joinToString(" ")}\n" +
+        "It checks that my phone really is at that address before it saves it. If the command is not found, try ~/.local/bin/vscreen. Then go on with what you were doing."
 
     /** Local port fallback span (`port .. port + PORT_SPAN - 1`), or null for remote addresses. */
     private fun localPortRange(base: String): Pair<Int, Int>? {
@@ -193,7 +198,7 @@ Please connect Agent-VScreen so that from now on you can open and operate apps o
     fun onboardMcp(base: String = ApiConfig.baseUrl, token: String = ApiConfig.token): String {
         val extra = localPortRange(base)?.let {
             "(If it won't connect, returns 401, or another service answers, follow the port rule in the text of step 2, then use the port you found in the MCP config above. Don't send the token to other ports without it.)\n"
-        } ?: if (local(base)) "" else "(MCP clients do not sign requests: with the built-in Tailscale none is needed; with the external Tailscale app or EasyTier I have to turn off \"signed requests only\" under Other devices in Agent-VScreen. Remind me if the connection is refused.)\n"
+        } ?: if (local(base)) "" else "(MCP clients do not sign requests: with the built-in Tailscale none is needed; with the external Tailscale app I have to turn off \"signed requests only\" under Other devices in Agent-VScreen. Remind me if the connection is refused.)\n"
         return """
 Please connect Agent-VScreen so that from now on you can open and operate apps on my phone in the background (without disturbing the screen I'm using).
 

@@ -44,6 +44,8 @@ class Phone(http.server.BaseHTTPRequestHandler):
             proof = check_hash(self.server.key, n, "resp", sha(data), self.server.key)
             self.send_header("X-VScreen-Proof", proof if not self.server.bad_proof else "invalid")
             self.send_header("X-VScreen-Version", VERSION)
+            if self.server.ways and self.command == "POST":
+                self.send_header("X-VScreen-Ways", self.server.ways.split()[1])
         if exit_code is not None:
             self.send_header("X-VScreen-Exit", str(exit_code))
         self.send_header("Content-Length", str(len(data)))
@@ -68,7 +70,10 @@ class Phone(http.server.BaseHTTPRequestHandler):
             body = dict(app="agent-vscreen", pid=self.server.pid)
             if n:
                 k = self.server.key
-                body["you"] = check_hash(k, n, "ping", k)
+                if not self.server.stranger:
+                    body["you"] = check_hash(k, n, "ping", k)
+                    if self.server.here:
+                        body["here"] = check_hash(k, n, "here", self.server.here, k)
             self.reply(200, json.dumps(body, separators=(",", ":")).encode())
         elif uri.path == "/v2/ready":
             self.record("ready")
@@ -88,6 +93,12 @@ class Phone(http.server.BaseHTTPRequestHandler):
                 self.reply(401, b"invalid token")
             else:
                 self.reply(200, self.server.script, signed=uri.path == "/v2/cli")
+        elif uri.path == "/v2/ways":
+            self.record("ways")
+            if not self.allowed():
+                self.reply(401, b"invalid token")
+            else:
+                self.reply(200, self.server.ways.encode(), signed=True)
         elif uri.path in ("/skill", "/memory"):
             self.reply(200, b"example instructions")
         else:
@@ -131,8 +142,17 @@ class Phone(http.server.BaseHTTPRequestHandler):
         self.reply(200, b"ok\n", signed=True, exit_code=0)
 
 
-def phone(port=0, token=TOKEN):
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Phone)
+def ways_text(*urls):
+    body = "".join(f"{u} lan\n" for u in urls)
+    return f"ways {sha(body.encode())[:16]}\n{body}"
+
+
+def phone(port=0, token=TOKEN, host="127.0.0.1"):
+    """host other than 127.0.0.1 is another device to the CLI; such a phone also proves the address it was asked at."""
+    srv = http.server.ThreadingHTTPServer((host, port), Phone)
+    srv.here = host if host != "127.0.0.1" else None
+    srv.stranger = False
+    srv.ways = ""
     srv.pid = 100
     srv.key = sha(token.encode())
     srv.ready = True
@@ -145,7 +165,7 @@ def phone(port=0, token=TOKEN):
     srv.trace_lock = threading.Lock()
     src = re.sub(r"«([^«»|]*)\|([^«»]*)»", r"\2", SOURCE.read_text())
     srv.script = src.replace("@@PORT@@", str(srv.server_port)).replace("@@VERSION@@", VERSION).encode()
-    srv.url = f"http://127.0.0.1:{srv.server_port}"
+    srv.url = f"http://{host}:{srv.server_port}"
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
     return srv
@@ -442,6 +462,112 @@ class ConnectionTest(unittest.TestCase):
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertEqual(["challenge"], a.trace)
         self.assertEqual(["challenge", "/v2/run"], b.trace)
+
+    # ── the phone changes its network ──
+
+    def elsewhere(self, host, **kw):
+        """A phone on another device, listening at [host] on one port for all of them."""
+        return self.register(phone(getattr(self, "port", 0), host=host, **kw))
+
+    def joined(self):
+        """Installed over the network at 127.0.0.2; the phone has told that it can also be reached at 127.0.0.3."""
+        a = self.elsewhere("127.0.0.2")
+        self.port = a.server_port
+        b_url = f"http://127.0.0.3:{self.port}"
+        a.ways = ways_text(a.url, b_url)
+        p = self.install(TOKEN, str(self.bin), VSCREEN_URL=a.url)
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        del self.env["VSCREEN_URL"]
+        a.trace.clear()
+        return a, b_url
+
+    def close(self, srv):
+        srv.shutdown()
+        srv.server_close()
+
+    def saved(self):
+        return dict(x.split("=", 1) for x in self.cfg.read_text().splitlines())["VSCREEN_URL"]
+
+    def test_a_new_address_the_phone_named_before_is_found_and_kept(self):
+        a, b_url = self.joined()
+        self.assertEqual([f"{'main'} {a.ways.split()[1]}", f"{a.url} lan", f"{b_url} lan"], (self.cfg.parent / "ways").read_text().splitlines())
+        self.assertEqual(0, self.cli("guide").returncode)
+        self.assertEqual(["challenge", "/v2/run"], a.trace)  # verified first; the list is the current one
+        self.close(a)
+        b = self.elsewhere("127.0.0.3")
+        b.ways = ways_text(b.url)
+        p = self.cli("guide")
+        self.assertEqual((0, "ok\n"), (p.returncode, p.stdout), p.stderr)
+        self.assertIn(f"the phone was found at {b.url} (lan) and verified", p.stderr)
+        self.assertEqual(["challenge", "/v2/run", "ways"], b.trace)
+        self.assertEqual(b.url, self.saved())
+        # The address it no longer has is remembered behind the current one: coming back needs nothing either.
+        self.assertEqual([f"{b.url} lan", f"{a.url} lan"], (self.cfg.parent / "ways").read_text().splitlines()[1:])
+        p = self.cli("guide")
+        self.assertEqual((0, ""), (p.returncode, p.stderr))
+
+    def test_a_stranger_at_the_old_address_gets_no_command(self):
+        a, b_url = self.joined()
+        self.close(a)
+        other = self.elsewhere("127.0.0.2", token="someone-else")
+        other.stranger = True
+        p = self.cli("type", "my private words")
+        self.assertEqual(3, p.returncode)
+        self.assertIn("BAD_TOKEN", p.stderr)
+        self.assertIn("the command was not sent", p.stderr)
+        self.assertIn("vscreen move", p.stderr)
+        self.assertEqual(["challenge"], other.trace)
+        # And the phone is still found where it is now.
+        b = self.elsewhere("127.0.0.3")
+        self.assertEqual(0, self.cli("guide").returncode)
+        self.assertIn("/v2/run", b.trace)
+        self.assertNotIn("/v2/run", other.trace)
+
+    def test_a_device_that_passes_the_question_on_is_refused(self):
+        a, b_url = self.joined()
+        self.close(a)
+        relay = self.elsewhere("127.0.0.2")
+        relay.here = "127.0.0.9"  # the answer of the real phone, which was asked at its own address
+        p = self.cli("guide")
+        self.assertEqual(3, p.returncode, p.stdout)
+        self.assertEqual(["challenge"], relay.trace)
+        p = self.cli("move", relay.url)
+        self.assertEqual(3, p.returncode, p.stdout)
+        self.assertEqual(a.url, self.saved())
+
+    def test_move_takes_the_address_only_from_the_phone_itself(self):
+        a, _ = self.joined()
+        self.close(a)
+        stranger = self.elsewhere("127.0.0.4", token="someone-else")
+        new = self.elsewhere("127.0.0.5")
+        new.ways = ways_text(new.url)
+        p = self.cli("move", stranger.url, new.url)
+        self.assertEqual(0, p.returncode, p.stderr)
+        self.assertIn(f"Its address is now {new.url}", p.stdout)
+        self.assertEqual(new.url, self.saved())
+        self.assertIn(f"{new.url} lan", (self.cfg.parent / "ways").read_text())
+        self.assertEqual(0, self.cli("guide").returncode)
+        self.assertEqual(["challenge"], stranger.trace)
+        for bad in ("http://evil.example:18765", "https://127.0.0.5:1", "127.0.0.5;id", "http://127.0.0.5:1/x"):
+            self.assertEqual(2, self.cli("move", bad).returncode, bad)
+        self.assertEqual(0o600, self.cfg.stat().st_mode & 0o777)
+
+    def test_an_address_the_phone_does_not_know_itself_by_still_works(self):
+        """A forwarded port or a name: the phone proves its token there, though it knows itself by another address."""
+        a = self.elsewhere("127.0.0.6")
+        a.here = "10.0.2.15"
+        p = self.install(TOKEN, str(self.bin), VSCREEN_URL=a.url)
+        self.assertEqual(0, p.returncode, p.stderr)
+        self.assertEqual(0, self.cli("guide", VSCREEN_URL=a.url).returncode)
+
+    def test_an_address_set_by_the_caller_is_not_rewritten(self):
+        a, b_url = self.joined()
+        self.close(a)
+        self.elsewhere("127.0.0.3")
+        p = self.cli("guide", VSCREEN_URL=a.url)
+        self.assertEqual(0, p.returncode, p.stderr)
+        self.assertIn("VSCREEN_URL sets the address", p.stderr)
+        self.assertEqual(a.url, self.saved())
 
 
 if __name__ == "__main__":

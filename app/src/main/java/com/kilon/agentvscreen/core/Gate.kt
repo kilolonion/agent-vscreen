@@ -43,8 +43,7 @@ internal class Gate(
     private val watchdog: LoopWatchdog = if (service != null) LoopWatchdog.process else LoopWatchdog(),
     findNets: (Set<Net>) -> List<Nets.At> = { Nets.find(it) },
     netWatchMs: Long = NET_WATCH_MS,
-    private val peerOk: (Nets.At, InetAddress?) -> Boolean = Nets::peerOk,
-    private val relayed: (Socket) -> Boolean = NetRelay::made,
+    private val peerOk: (Net, InetAddress?) -> Boolean = Nets::peerOk,
 ) {
     /** Atomic forwarding target snapshot read together when opening an upstream connection + writing the preface of a caller from another device. */
     private data class ForwardTarget(val internalPort: Int, val nets: Set<Net>, val netSecret: String)
@@ -685,7 +684,7 @@ internal class Gate(
 
     /** One connection, [at]: the network it came over (null: this phone itself). */
     private fun take(client: Socket, at: Nets.At?) {
-        if (at != null && !peerOk(at, client.inetAddress)) { runCatching { client.close() }; return }
+        if (at != null && !peerOk(at.net, client.inetAddress)) { runCatching { client.close() }; return }
         // Other devices cannot take every place: an agent on this phone still gets in.
         if (activeConns.incrementAndGet() > if (at == null) MAX_CONN else MAX_CONN_REMOTE) {
             activeConns.decrementAndGet()
@@ -695,12 +694,9 @@ internal class Gate(
         Thread({ handleClient(client, at) }, "vscreen-gate-conn").apply { isDaemon = true }.start()
     }
 
-    private fun handleClient(client: Socket, over: Nets.At?) {
+    private fun handleClient(client: Socket, at: Nets.At?) {
         openSockets.add(client)
         try {
-            val at = over ?: if (relayed(client)) NetRelay.AT else null
-            // Handed on by EasyTier: a device of its network, and let in like one or not at all.
-            if (over == null && at != null && (at.net !in nets || activeConns.get() > MAX_CONN_REMOTE)) return
             val stale = isBeatStale(clock.nowMs())
             if (!stale) {
                 val snap = forwardTarget

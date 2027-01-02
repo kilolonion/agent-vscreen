@@ -135,7 +135,7 @@ sealed interface Route : NavKey {
     @Serializable data class Agent(val id: String) : Route
     @Serializable data object Remote : Route
     @Serializable data class Networks(val key: String) : Route
-    @Serializable data class NetworkGuide(val key: String, val besideVpn: Boolean = false) : Route
+    @Serializable data object LanGuide : Route
     @Serializable data object PublicAccess : Route
     @Serializable data class PublicGuide(val channel: String) : Route
     @Serializable data object Security : Route
@@ -293,7 +293,7 @@ fun AppRoot(host: AppHost, firstPage: Route?, snack: SnackbarHostState, firstTab
                 entry<Route.Connect>(swipeDismiss = swipe) { ConnectPage() }
                 entry<Route.Remote>(swipeDismiss = swipe) { RemotePage() }
                 entry<Route.Networks>(swipeDismiss = swipe) { NetworkPage(it.key) }
-                entry<Route.NetworkGuide>(swipeDismiss = swipe) { NetworkGuidePage(it.key, it.besideVpn) }
+                entry<Route.LanGuide>(swipeDismiss = swipe) { LanGuidePage() }
                 entry<Route.PublicAccess>(swipeDismiss = swipe) { PublicAccessPage() }
                 entry<Route.PublicGuide>(swipeDismiss = swipe) { PublicGuidePage(it.channel) }
                 entry<Route.Security>(swipeDismiss = swipe) { SecurityPage() }
