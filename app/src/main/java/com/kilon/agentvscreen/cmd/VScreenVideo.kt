@@ -41,7 +41,7 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
             .onFailure { if (session == null) AppLogger.warning("Video", "the session of $app cannot be read: ${it.message}") }
             .getOrNull()?.takeIf { it.seeks }?.let { session = true; return it }
         if (session == null) session = false
-        return bar()?.let { Playing(playing = true, loading = false, it.at, it.length, 1f, 0L, "") }
+        return bar()?.let { Playing(playing = !stopped, loading = false, it.at, it.length, 1f, 0L, "") }
     }
     val bySession: Boolean get() = session == true
 
@@ -85,28 +85,37 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
     private fun button(names: Set<String>): Rect? = runCatching { A11yTree.snapshot(d.displayId) }.getOrNull()?.nodes.orEmpty()
         .firstOrNull { it.visible && it.words?.trim()?.lowercase() in names }?.let { d.toFrame(it.box) }
 
-    fun play() {
-        if (bySession) VScreenRemoteDisplay.tellPlayer(app, PlayerSession.PLAY)
-        else if (button(PAUSE) == null) button(PLAY)?.let { tap(it.centerX(), it.centerY()) }
+    /** Whether its time stands still; null when it says none. */
+    private fun still(): Boolean? { val at = bar()?.at ?: return null; nap(1_200); return bar()?.let { it.at == at } }
+    private fun press(r: Rect) { tap(r.centerX(), r.centerY()); nap(300) }
+
+    /** [picture]: where a tap does what the player does with one, when no button for it is out. */
+    fun play(picture: Rect?) {
+        stopped = false
+        if (bySession) { VScreenRemoteDisplay.tellPlayer(app, PlayerSession.PLAY); return }
+        if (still() == false) return
+        (button(PLAY) ?: picture?.takeIf { still() == true })?.let(::press)
     }
-    /** False when it goes on playing. */
-    fun pause(): Boolean {
-        // What the player says it did counts, not that it was told: some take the word a moment later, or not at all
-        // while they are still getting over a touch.
-        if (bySession) {
-            repeat(2) {
-                if (!VScreenRemoteDisplay.tellPlayer(app, PlayerSession.PAUSE).getOrDefault(false)) return false
-                val t0 = SystemClock.elapsedRealtime()
-                while (SystemClock.elapsedRealtime() - t0 < 1_200L) { nap(120); if (now()?.playing == false) return true }
-            }
-            return false
+    /** False when it goes on playing. What the player does counts, not that it was told: some take the word late, or not at all just after a touch. */
+    fun pause(picture: Rect?): Boolean {
+        if (bySession) repeat(2) {
+            if (!VScreenRemoteDisplay.tellPlayer(app, PlayerSession.PAUSE).getOrDefault(false)) return false
+            val t0 = SystemClock.elapsedRealtime()
+            while (SystemClock.elapsedRealtime() - t0 < 1_200L) { nap(120); if (now()?.playing == false) return true }
+        } else if (bar() != null || button(PAUSE) != null) {
+            val b = button(PAUSE)
+            (b ?: picture ?: return false).let(::press)
+            // A tap on the picture stops it in some players and brings the button out in others.
+            stopped = still() ?: false
+            if (!stopped && b == null) button(PAUSE)?.let { press(it); stopped = still() ?: false }
+            return stopped
         }
-        val b = button(PAUSE) ?: return false
-        tap(b.centerX(), b.centerY()); nap(400)
-        val at = bar()?.at ?: return false
-        nap(1_300)
-        return bar()?.at == at
+        return false
     }
+    private var stopped = false
+
+    /** What the player has written over the picture itself: the words of its buttons. */
+    fun controls(): List<String> = runCatching { A11yTree.snapshot(d.displayId) }.getOrNull()?.nodes.orEmpty().filter { it.visible && it.clickable }.mapNotNull { it.words?.trim()?.takeIf { w -> w.length in 1..12 } }.distinct()
     fun speed(x: Float): Boolean = now()?.setsSpeed == true && VScreenRemoteDisplay.tellPlayer(app, PlayerSession.SPEED, (x * 1000).toLong()).getOrDefault(false)
 
     private fun lost() = ActionError("NO_PLAYER", tr(S.vscreen_video_no_player))
@@ -210,7 +219,7 @@ internal fun VScreenOffloadHandler.videoCmd(sid: String?, args: OffloadArgs): Na
             when {
                 op == "play" || op == "pause" -> {
                     deck.now() ?: throw ActionError("NO_PLAYER", tr(S.vscreen_video_no_player))
-                    if (op == "play") deck.play() else if (!deck.pause()) throw ActionError("NO_PLAYER", tr(S.vscreen_video_cannot_pause))
+                    if (op == "play") deck.play(run.known()) else if (!deck.pause(run.known())) throw ActionError("NO_PLAYER", tr(S.vscreen_video_cannot_pause))
                     deck.nap(300); text(run.state())
                 }
                 op == "seek" -> run.seek(to!!)
@@ -226,12 +235,13 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
     private val page = runCatching { VScreenShell.topActivity(d.displayId) }.getOrNull()
     private val reader = Executors.newSingleThreadExecutor { r -> Thread(r, "vscreen-video-words").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }
     private val call = Call.current()
+    private val buttons by lazy { deck.controls() }
     fun close() { reader.shutdownNow() }
 
     fun state(): String = deck.now()?.let { n ->
         val name = n.title.trim().takeIf { it.isNotEmpty() }?.let { "“" + ScreenText.clean(it, 60) + "” · " }.orEmpty()
         val at = VideoTimes.said(n.atMs) + if (n.lengthMs > 0L) " / " + VideoTimes.said(n.lengthMs) else ""
-        name + at + " · " + tr(if (!deck.bySession || n.playing || n.loading) S.vscreen_video_playing else S.vscreen_video_paused)
+        name + at + " · " + tr(if (n.playing || n.loading) S.vscreen_video_playing else S.vscreen_video_paused)
     } ?: tr(S.vscreen_video_no_controls)
 
     /** The picture shown now, once it is the one of [at]: the player has got there and something is drawn. */
@@ -269,13 +279,13 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
         if (reader.isShutdown) return null
         val part = cut(f, area, maxOf(area.width(), area.height()))
         return reader.submit(Callable {
-            try { VScreenPerception.joinSplit(VScreenOcr.readCrop(part, Rect(0, 0, part.width, part.height)).filter { !VScreenOcr.isJunk(it) }).map { ScreenText.clean(it, 80).trim() }.filter { VScreenOcr.norm(it).length >= 2 } }
+            try { VScreenPerception.joinSplit(VScreenOcr.readCrop(part, Rect(0, 0, part.width, part.height)).filter { !VScreenOcr.isJunk(it) }).map { ScreenText.clean(it, 80).trim() }.filter { w -> VScreenOcr.norm(w).length >= 2 && !VideoTimes.clockOnly(w) && buttons.none { VScreenOcr.norm(it) == VScreenOcr.norm(w) } } }
             finally { part.recycle() }
         })
     }
     private fun Future<List<String>>?.now(): List<String> = this?.let { runCatching { it.get(20, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull() }.orEmpty()
 
-    private fun known(): Rect? = found?.takeIf { it.generation == d.generation && it.page == page && it.w == d.width && it.h == d.height }?.area
+    fun known(): Rect? = found?.takeIf { it.generation == d.generation && it.page == page && it.w == d.width && it.h == d.height }?.area
     private fun keep(area: Rect) { found = Found(d.generation, page, d.width, d.height, area) }
 
     fun seek(to: Long): NativeOffloadResult {
@@ -298,7 +308,7 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
         val looks = ArrayList<Bitmap>(); val waiting = ArrayList<Pair<Long, Bitmap>>(); val shots = ArrayList<Shot>()
         var area: Rect? = null
         fun take(at: Long, f: Bitmap, a: Rect) { shots += Shot(at, cut(f, a, detail.cellSide), words(f, a)) }
-        deck.play()
+        deck.play(known())
         try {
             for ((i, at) in points.withIndex()) {
                 deck.seek(at, area ?: known())
@@ -323,7 +333,7 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
             }
         } finally { looks.forEach { it.recycle() } }
         runCatching { deck.seek(start.atMs, area) }
-        val paused = deck.pause()
+        val paused = deck.pause(area)
         val told = Subtitles.of(shots.map { it.at to it.words.now() })
         val sb = StringBuilder(tr(S.vscreen_video_overview, state(), VideoTimes.said(start.lengthMs), shots.size, VideoTimes.said(start.lengthMs / n))).append('\n')
         val data = JSONArray()
@@ -351,18 +361,18 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
             // Where the picture is, from three looks at places of its own.
             val looks = ArrayList<Bitmap>()
             fun go(at: Long) { deck.seek(at, area); arrive(at, looks.lastOrNull()); looks += VScreenPerception.small(frame()) }
-            deck.play()
+            deck.play(known())
             try {
                 if (area == null) { go((end + from) / 2); go(end.coerceAtMost((length - 1_000L).coerceAtLeast(from))) }
                 go(from)
                 if (area == null) area = Film.areaOf(looks, d.width, d.height)?.also { keep(it) }
             } finally { looks.forEach { it.recycle() } }
         } else if (area == null) {
-            deck.play()
+            if (first != null) deck.play(known())
             d.boost(3_000L)
             val looks = ArrayList<Bitmap>()
             try { repeat(6) { looks += VScreenPerception.small(frame()); deck.nap(250) }; area = Film.areaOf(looks, d.width, d.height) } finally { looks.forEach { it.recycle() } }
-        } else deck.play()
+        } else if (first != null) deck.play(known())
         val a = area ?: Rect(0, 0, d.width, d.height)
         val begin = from ?: first?.atMs ?: 0L
         val last = (if (from != null) end else begin + end).let { if (length > 0L) minOf(it, length) else it }
@@ -375,7 +385,8 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
             if (deck.speed(want)) { rate = want; restore = true }
             else if (want > 1f) { deck.hold(a.left + a.width() * 4 / 5, a.centerY()); rate = 2f; byHand = true }
         }
-        val limit = minOf(Film.LONGEST_MS, (span / rate).toLong())
+        // A finger speeds it up only once it counts as a long press, and seldom quite by two.
+        val limit = minOf(Film.LONGEST_MS, if (byHand) (span / rate * 1.08f).toLong() + 700L else (span / rate).toLong())
         val most = count ?: if (every != null) Film.MOST else 24
         val gap = every ?: (span / most).coerceAtLeast(200L)
         val strip = Film.strip(a)
@@ -438,7 +449,7 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
         }
         if (restore) deck.speed(1f)
         val covered = if (byHand && !guessed) (watched / 2f * rate).toLong() else watched
-        val paused = first != null && deck.pause()
+        val paused = first != null && deck.pause(area)
         val told = Subtitles.of(reads.map { it.first to it.second.now() })
         val chosen = Film.thin(shots, most).also { c -> shots.forEach { if (it !in c) it.bmp.recycle() } }
 

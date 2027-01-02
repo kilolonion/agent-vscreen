@@ -77,6 +77,13 @@ class VideoTest {
         assertEquals(Rect(0, 660, 1264, 1000), Film.strip(Rect(0, 0, 1264, 1000)))
     }
 
+    @Test fun aLineReadInHalvesIsOneLine() {
+        val told = Subtitles.of(listOf(0L to listOf("要是这样你还能被反绕，", "那对方一定开挂了"), 400L to listOf("要是这样你还能被反绕，那对方一定开挂了"), 9_000L to listOf("那对方一定开挂了")))
+        assertEquals(listOf("要是这样你还能被反绕，那对方一定开挂了", "那对方一定开挂了"), told.said.map { it.text })
+        for (w in listOf("06:08/10:35", "1:02:03", "0:06 / 3:20")) assertTrue(w, VideoTimes.clockOnly(w))
+        for (w in listOf("8:30 出发", "比分 3:20", "2027")) assertFalse(w, VideoTimes.clockOnly(w))
+    }
+
     @Test fun aPictureStillLoadingAndScrapsAreTold() {
         for (w in listOf("正在缓冲...", "正在缓冲…", "缓冲中", "加载中 35%", "載入中", "Buffering…", "Loading")) assertTrue(w, VideoTimes.loading(w))
         for (w in listOf("缓冲液的配制方法", "He was loading the truck", "大雄兔")) assertFalse(w, VideoTimes.loading(w))

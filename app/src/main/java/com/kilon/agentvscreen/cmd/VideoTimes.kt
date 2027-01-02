@@ -33,6 +33,10 @@ internal object VideoTimes {
         return if (at.size == 2 && at[1] > 0L && at[0] <= at[1]) at[0] to at[1] else null
     }
 
+    /** Nothing but the time a player shows: "06:08/10:35". */
+    fun clockOnly(words: String): Boolean = CLOCK_LINE.matches(words.trim())
+    private val CLOCK_LINE = Regex("(?:\\d{1,2}:)?\\d{1,3}:\\d{2}(?:\\s*[/|]\\s*(?:\\d{1,2}:)?\\d{1,3}:\\d{2})?")
+
     /** The player's own word for a picture that is not there yet. */
     fun loading(words: String): Boolean = LOADING.containsMatchIn(words)
     private val LOADING = Regex("(正在|努力)?(缓冲|緩衝|加载|載入)中?\\s*(\\.|…|\\d|$)|^(buffering|loading)\\b", RegexOption.IGNORE_CASE)
@@ -68,7 +72,11 @@ internal object Subtitles {
             if (open != null) open.add(t, at) else all += Line(at, at, t)
         }
         // A few letters seen once are something in the picture taken for writing.
-        all.removeAll { it.looks == 1 && com.kilon.agentvscreen.core.VScreenOcr.norm(it.text).length <= 3 }
+        all.removeAll { it.looks == 1 && (com.kilon.agentvscreen.core.VScreenOcr.norm(it.text).length <= 3 || noise(it.text)) }
+        // One line read in two halves at one look and whole at the next is the whole one.
+        val norm = all.associateWith { com.kilon.agentvscreen.core.VScreenOcr.norm(it.text) }
+        val halves = all.filter { l -> all.any { m -> norm[m]!!.length > norm[l]!!.length && norm[l]!! in norm[m]!! && l.from <= m.to + PIECE_MS && m.from <= l.to + PIECE_MS } }
+        all.removeAll(halves.toSet())
         if (looks.size < 5) return Told(all, emptyList())
         val (always, said) = all.partition { l -> all.filter { it === l || it.says(l.text) }.sumOf { it.looks } * 10 >= looks.size * 6 }
         return Told(said, always.map { it.text }.distinctBy { com.kilon.agentvscreen.core.VScreenOcr.norm(it) })
@@ -92,4 +100,5 @@ internal object Subtitles {
         return row[y.length] * 10 >= long * 7
     }
     private const val GAP_MS = 6_000L
+    private const val PIECE_MS = 1_500L
 }
