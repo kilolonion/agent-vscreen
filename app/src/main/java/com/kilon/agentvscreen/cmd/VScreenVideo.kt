@@ -56,8 +56,13 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
     /** Where it says it is, once its controls are out; they are brought out by a tap on [picture]. */
     fun shown(picture: Rect): Long? {
         bar()?.let { return it.at }
-        tap(picture.centerX(), picture.centerY())
-        repeat(6) { nap(120); bar()?.let { return it.at } }
+        // A tap soon after another touch counts as a double one, which most players take for play or pause.
+        repeat(2) {
+            nap(450)
+            tap(picture.centerX(), picture.centerY())
+            val t0 = SystemClock.elapsedRealtime()
+            while (SystemClock.elapsedRealtime() - t0 < 1_500L) { nap(100); bar()?.let { return it.at } }
+        }
         return null
     }
 
@@ -86,7 +91,16 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
     }
     /** False when it goes on playing. */
     fun pause(): Boolean {
-        if (bySession) return VScreenRemoteDisplay.tellPlayer(app, PlayerSession.PAUSE).getOrDefault(false)
+        // What the player says it did counts, not that it was told: some take the word a moment later, or not at all
+        // while they are still getting over a touch.
+        if (bySession) {
+            repeat(2) {
+                if (!VScreenRemoteDisplay.tellPlayer(app, PlayerSession.PAUSE).getOrDefault(false)) return false
+                val t0 = SystemClock.elapsedRealtime()
+                while (SystemClock.elapsedRealtime() - t0 < 1_200L) { nap(120); if (now()?.playing == false) return true }
+            }
+            return false
+        }
         val b = button(PAUSE) ?: return false
         tap(b.centerX(), b.centerY()); nap(400)
         val at = bar()?.at ?: return false
@@ -300,6 +314,13 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
             val a = area ?: Rect(0, 0, d.width, d.height)
             waiting.forEach { (t, b) -> take(t, b, a) }
             keep(a)
+            // Taken while the player was still loading: there again, now that it has that piece.
+            for (i in shots.indices) if (shots[i].words.now().any(VideoTimes::loading)) {
+                val at = shots[i].at
+                deck.seek(at, a); arrive(at, null); deck.nap(800)
+                shots[i].bmp.recycle()
+                shots[i] = frame().let { Shot(at, cut(it, a, detail.cellSide), words(it, a)) }
+            }
         } finally { looks.forEach { it.recycle() } }
         runCatching { deck.seek(start.atMs, area) }
         val paused = deck.pause()
@@ -307,7 +328,7 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
         val sb = StringBuilder(tr(S.vscreen_video_overview, state(), VideoTimes.said(start.lengthMs), shots.size, VideoTimes.said(start.lengthMs / n))).append('\n')
         val data = JSONArray()
         sheet(shots, sb) { k, shot, ref ->
-            val said = shot.words.now().filter { w -> told.always.none { Subtitles.same(it, w) } }
+            val said = shot.words.now().filter { w -> !Subtitles.noise(w) && told.always.none { Subtitles.same(it, w) } }
             val part = VideoTimes.said(start.lengthMs * k / n) + "–" + VideoTimes.said(start.lengthMs * (k + 1) / n)
             sb.append("  ${k + 1}  $part").append(said.joinToString(" / ").take(160).let { if (it.isEmpty()) "" else "  $it" }).append('\n')
             data.put(JSONObject().put("n", k + 1).put("at_ms", shot.at).put("words", JSONArray(said)).put("image", ref ?: JSONObject.NULL))
@@ -403,9 +424,17 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
         // A finger on the picture plays it faster, but how much faster is the app's own: the player's clock tells.
         var guessed = false
         if (byHand) {
-            val real = deck.shown(a)?.let { it - begin }?.takeIf { it > 0L }
+            val off = SystemClock.elapsedRealtime()
+            // It went on at its own pace until the clock could be read.
+            val real = deck.shown(a)?.let { it - begin - (SystemClock.elapsedRealtime() - off) }?.takeIf { it > 0L }
             // Its session still counts at the old pace; a jump to where it is puts that right.
-            if (real != null) { runCatching { deck.seek(begin + real, a) }; val k = real.toDouble() / watched; if (k in 0.3..2.5) { shots.forEach { it.at = (it.at * k).toLong() }; for (i in reads.indices) reads[i] = (reads[i].first * k).toLong() to reads[i].second; rate *= k.toFloat() } else guessed = true } else guessed = true
+            val k = real?.let { it.toDouble() / watched }?.takeIf { it in 0.3..2.5 }
+            runCatching { deck.seek(begin + (if (k != null) real else watched), a) }
+            if (k == null) guessed = true else {
+                shots.forEach { it.at = (it.at * k).toLong() }
+                for (i in reads.indices) reads[i] = (reads[i].first * k).toLong() to reads[i].second
+                rate *= k.toFloat()
+            }
         }
         if (restore) deck.speed(1f)
         val covered = if (byHand && !guessed) (watched / 2f * rate).toLong() else watched

@@ -77,6 +77,13 @@ class VideoTest {
         assertEquals(Rect(0, 660, 1264, 1000), Film.strip(Rect(0, 0, 1264, 1000)))
     }
 
+    @Test fun aPictureStillLoadingAndScrapsAreTold() {
+        for (w in listOf("正在缓冲...", "正在缓冲…", "缓冲中", "加载中 35%", "載入中", "Buffering…", "Loading")) assertTrue(w, VideoTimes.loading(w))
+        for (w in listOf("缓冲液的配制方法", "He was loading the truck", "大雄兔")) assertFalse(w, VideoTimes.loading(w))
+        for (w in listOf("中：", "te", "Cc", "·")) assertTrue(w, Subtitles.noise(w))
+        for (w in listOf("再见", "第一章", "Peach", "OPEN MOVIE")) assertFalse(w, Subtitles.noise(w))
+    }
+
     @Test fun whatAPlayerTakesIsReadFromItsActions() {
         val bili = Playing(true, false, 0L, 635_000L, 1f, 823L, "")
         assertTrue(bili.seeks && bili.pauses); assertFalse(bili.setsSpeed)

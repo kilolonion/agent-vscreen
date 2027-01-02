@@ -33,6 +33,10 @@ internal object VideoTimes {
         return if (at.size == 2 && at[1] > 0L && at[0] <= at[1]) at[0] to at[1] else null
     }
 
+    /** The player's own word for a picture that is not there yet. */
+    fun loading(words: String): Boolean = LOADING.containsMatchIn(words)
+    private val LOADING = Regex("(正在|努力)?(缓冲|緩衝|加载|載入)中?\\s*(\\.|…|\\d|$)|^(buffering|loading)\\b", RegexOption.IGNORE_CASE)
+
     private fun clock(m: MatchResult): Long = m.groupValues.drop(1).filter { it.isNotEmpty() }.fold(0L) { a, p -> a * 60 + p.toLong() } * 1000
     private val CLOCK = Regex("(?:(\\d{1,2}):)?(\\d{1,3}):(\\d{2})")
     private const val H = "(?:小时|小時|時間|시간|(?:hours?|h)(?![a-z]))"
@@ -69,6 +73,9 @@ internal object Subtitles {
         val (always, said) = all.partition { l -> all.filter { it === l || it.says(l.text) }.sumOf { it.looks } * 10 >= looks.size * 6 }
         return Told(said, always.map { it.text }.distinctBy { com.kilon.agentvscreen.core.VScreenOcr.norm(it) })
     }
+
+    /** A scrap: fewer than two letters, or two or three Latin ones, which are more often something drawn than a word. */
+    fun noise(t: String): Boolean = t.filter { it.isLetterOrDigit() }.let { l -> l.length < 2 || l.length <= 3 && l.all { it.code < 0x250 } }
 
     /** The same line read twice: most of its characters, in their order. */
     fun same(a: String, b: String): Boolean {
