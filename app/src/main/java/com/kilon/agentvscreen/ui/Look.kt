@@ -3,13 +3,6 @@ package com.kilon.agentvscreen.ui
 import com.kilon.agentvscreen.S
 import com.kilon.agentvscreen.tr
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -85,11 +78,6 @@ private class TurningSweep(val colors: List<Color>, val deg: Float) : ShaderBrus
     }
 }
 
-/**
- * The breathing border around the background screen, drawn OUTSIDE the content (give the element [pad] of room):
- * a turning rainbow while the AI acts, a calm blue breath while it waits, green while the user drives, red when the
- * user stopped it, grey when idle. A soft glow of the same colours sits under the line.
- */
 /** False only in layout snapshots (an infinite animation never lets a test clock settle). */
 @Volatile var animateLook = true
 
@@ -109,27 +97,40 @@ internal fun shouldAnimateLook(): Boolean {
     }
 }
 
+/** Steps a second of what moves for as long as an agent works. */
+private const val STEPS = 12
+
+/**
+ * Seconds that go by while [on], [STEPS] times a second. Nothing that lasts may follow the display's own rate: the edge
+ * tab and the window then drew over 100 frames a second over every other app, next to a picture that has 20. It warmed
+ * the phone, and on a Snapdragon 8 Elite about one frame in a thousand waits a whole second for the GPU, so the window
+ * stood still every few seconds.
+ */
 @Composable
-fun Modifier.glowBorder(mode: Mode, corner: Dp, width: Dp = 2.5.dp, pad: Dp = 6.dp): Modifier {
-    val anim = shouldAnimateLook()
-    val turnState: androidx.compose.runtime.State<Float>?
-    val breathState: androidx.compose.runtime.State<Float>?
-    if (anim) {
-        val t = rememberInfiniteTransition(label = "glow")
-        turnState = t.animateFloat(0f, 360f, infiniteRepeatable(tween(if (mode == Mode.ACTING) 2400 else 12000, easing = LinearEasing)), label = "turn")
-        breathState = t.animateFloat(0f, 1f, infiniteRepeatable(tween(if (mode == Mode.ACTING) 900 else 1800, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breath")
-    } else {
-        turnState = null
-        breathState = null
+internal fun slowClock(on: Boolean): androidx.compose.runtime.State<Float> {
+    val t = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val run = on && shouldAnimateLook()
+    androidx.compose.runtime.LaunchedEffect(run) {
+        while (run) { kotlinx.coroutines.delay(1000L / STEPS); t.floatValue += 1f / STEPS }
     }
+    return t
+}
+
+/**
+ * The border around the background screen, drawn OUTSIDE the content (give the element [pad] of room): a rainbow while
+ * the AI acts, turning when it [turns], blue while it waits, green while the user drives, red when the user stopped it,
+ * grey when idle. A soft glow of the same colours sits under the line.
+ */
+@Composable
+fun Modifier.glowBorder(mode: Mode, corner: Dp, width: Dp = 2.5.dp, pad: Dp = 6.dp, turns: Boolean = true): Modifier {
+    val at = slowClock(turns && mode == Mode.ACTING)
     return this.drawBehind {
-        val turn = turnState?.value ?: 30f
-        val breath = breathState?.value ?: 0.8f
+        val turn = 30f + at.value * 90f % 360f
         val stroke = width.toPx()
         val r = corner.toPx()
         val brush: Brush = if (mode == Mode.ACTING) TurningSweep(Palette.rainbow, turn) else SolidColor(Palette.of(mode))
         val glowMax = pad.toPx()
-        val strength = when (mode) { Mode.IDLE -> 0.10f; Mode.ACTING -> 0.30f; else -> 0.22f } * (0.55f + 0.45f * breath)
+        val strength = when (mode) { Mode.IDLE -> 0.10f; Mode.ACTING -> 0.30f; else -> 0.22f } * 0.9f
         for (i in 4 downTo 1) {
             val grow = glowMax * i / 4f
             drawRoundRect(
@@ -137,7 +138,7 @@ fun Modifier.glowBorder(mode: Mode, corner: Dp, width: Dp = 2.5.dp, pad: Dp = 6.
                 cornerRadius = CornerRadius(r + grow / 2), alpha = strength / i, style = Stroke(stroke + grow),
             )
         }
-        val lineAlpha = if (mode == Mode.ACTING) 1f else 0.65f + 0.35f * breath
+        val lineAlpha = if (mode == Mode.ACTING) 1f else 0.93f
         drawRoundRect(brush = brush, topLeft = Offset(-stroke / 2, -stroke / 2), size = Size(size.width + stroke, size.height + stroke),
             cornerRadius = CornerRadius(r + stroke / 2), alpha = lineAlpha, style = Stroke(stroke))
     }

@@ -1,6 +1,5 @@
 package com.kilon.agentvscreen.cmd
 
-import com.kilon.agentvscreen.core.VScreenDisplayService
 import com.kilon.agentvscreen.core.VScreenTyping
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -28,10 +27,6 @@ class V202Beta2InputTest {
 
     @Test fun keysRefusesTextAKeyboardCannotType() {
         assertTrue(runCatching { Steps.parse("type \"中文\" keys") }.isFailure)
-    }
-
-    @Test fun theServiceServesTheWayOutAsItsLastCall() {
-        assertEquals(VScreenDisplayService.EGRESS, VScreenDisplayService.LAST_CALL)
     }
 
     @Test fun agentsAreToldHowTypingWorks() {

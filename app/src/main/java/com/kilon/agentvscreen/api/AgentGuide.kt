@@ -246,7 +246,7 @@ Once connected:
         "teach" to listOf("teach", "notes"),
         "schedule" to listOf("schedule"),
         "keep" to listOf("watch"),
-        "screen" to listOf("look", "park", "sound"),
+        "screen" to listOf("look", "video", "park", "sound"),
         "safety" to listOf("ask", "elevate", "handoff", "trouble"),
         "codes" to emptyList(),
     )
@@ -257,7 +257,7 @@ Once connected:
         "teach" to listOf("teach", "note"),
         "schedule" to listOf("schedule"),
         "keep" to listOf("keep", "events"),
-        "screen" to listOf("look", "spots", "tasks", "launch", "sound", "stop", "release", "done", "title"),
+        "screen" to listOf("look", "video", "spots", "tasks", "launch", "sound", "stop", "release", "done", "title"),
         "safety" to listOf("ask", "permissions", "elevate", "handoff", "status", "fix", "diag"),
         "codes" to emptyList(),
     )
@@ -271,7 +271,7 @@ Once connected:
             "teach" to "lessons & storyboards, saved segments, textless icons (`note icon`), before/after",
             "schedule" to "book phone readiness windows for timed tasks",
             "keep" to "background watches (notify / wake) and events",
-            "screen" to "pictures, zoom, replay, switching/parking apps and sound",
+            "screen" to "pictures, zoom, replay, watching a video, switching/parking apps and sound",
             "safety" to "user confirmation, one-result `ask --field`, elevation, handoff and status/fix/diag",
             "codes" to "next actions; `help codes <CODE>`",
         )

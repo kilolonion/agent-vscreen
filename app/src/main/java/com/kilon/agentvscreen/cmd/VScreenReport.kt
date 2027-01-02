@@ -328,8 +328,10 @@ internal fun mergeElements(d: VScreenDisplay, a11y: List<El>, ocr: List<VScreenO
 
 internal fun mergeElements(screenHeight: Int, a11y: List<El>, ocr: List<VScreenOcr.Item>?, icons: List<Rect>? = null): List<El> {
     val items = ocr.orEmpty().filter { !VScreenOcr.isJunk(it) && !isJunkLabel(it.text.trim()) && it.text.isNotBlank() }
+    val norms = HashMap<String, String>()
+    fun norm(t: String): String = norms.getOrPut(t) { VScreenOcr.norm(t) }
     val out = ArrayList<El>()
-    val usedOcr = HashSet<VScreenOcr.Item>()
+    val usedOcr = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<VScreenOcr.Item, Boolean>())
     // 1.4.0-beta6 (test: 计时器 listed as "计时器" and "O · 计时器"; every 哔哩哔哩 tab as "直播,7之1,标签" and "直播"):
     // a tappable wrapper around a label is one place, not two. When an element holds a smaller element with words
     // (its label) and the wrapper either says nothing or says the label plus extras (position, role), the label is
@@ -338,9 +340,9 @@ internal fun mergeElements(screenHeight: Int, a11y: List<El>, ocr: List<VScreenO
     val dropped = HashSet<El>(); val tappable = HashSet<El>()
     for (w in a11y) {
         if (w.scrollable || w.editable || w.kind == ElKind.LINK || w.kind == ElKind.EMPTY_INPUT) continue
-        val wn = VScreenOcr.norm(w.text)
+        val wn = norm(w.text)
         val label = a11y.filter { c -> c !== w && c.kind == ElKind.TEXT && !c.editable && w.box.contains(c.box.centerX(), c.box.centerY()) && area(c.box) < area(w.box) }
-            .filter { c -> val cn = VScreenOcr.norm(c.text); cn.isNotEmpty() && (w.kind == ElKind.NO_TEXT || (wn != cn && wn.startsWith(cn))) }
+            .filter { c -> val cn = norm(c.text); cn.isNotEmpty() && (w.kind == ElKind.NO_TEXT || (wn != cn && wn.startsWith(cn))) }
         // A wrapper with several labels (a whole list row) stays out of this: only a single label is its name.
         // 1.4.0-beta8 (test: 计时器 still twice, "计时器" and "O · 计时器" 37 px apart): the label need not sit inside
         // the wrapper's box. A wordless wrapper whose drawn words, glyphs aside, are exactly what one overlapping
@@ -348,13 +350,13 @@ internal fun mergeElements(screenHeight: Int, a11y: List<El>, ocr: List<VScreenO
         val one = label.singleOrNull() ?: run {
             if (w.kind != ElKind.NO_TEXT || label.isNotEmpty()) return@run null
             val drawn = items.filter { it !in usedOcr && w.box.contains(it.box.centerX(), it.box.centerY()) }
-            val words = drawn.map { VScreenOcr.norm(it.text) }.filter { it.length > 1 }
+            val words = drawn.map { norm(it.text) }.filter { it.length > 1 }
             if (words.size != 1) return@run null
-            a11y.filter { c -> c !== w && c.kind == ElKind.TEXT && !c.editable && VScreenOcr.norm(c.text) == words[0] && Rect.intersects(w.box, c.box) }.singleOrNull()
+            a11y.filter { c -> c !== w && c.kind == ElKind.TEXT && !c.editable && norm(c.text) == words[0] && Rect.intersects(w.box, c.box) }.singleOrNull()
         } ?: continue
         dropped += w
         if (w.clickable) tappable += one
-        items.filter { it !in usedOcr && w.box.contains(it.box.centerX(), it.box.centerY()) && VScreenOcr.norm(it.text).length <= 1 }.forEach { usedOcr += it }
+        items.filter { it !in usedOcr && w.box.contains(it.box.centerX(), it.box.centerY()) && norm(it.text).length <= 1 }.forEach { usedOcr += it }
     }
     // 2.0.0-beta16 (Item 5): icon glyphs (<= 2 normalized chars) misread by OCR inside a clickable accessibility row
     // (single-label, title+summary, with right-side switch, etc.) belong to the row when they do not overlap any
@@ -377,7 +379,7 @@ internal fun mergeElements(screenHeight: Int, a11y: List<El>, ocr: List<VScreenO
         val hasRowText = (row.kind == ElKind.TEXT && row.text.isNotBlank()) || childTextBoxes.isNotEmpty()
         if (!hasRowText) continue
         val rowTextBoxes = row.textBoxes + childTextBoxes
-        val rowNorm = VScreenOcr.norm(row.text)
+        val rowNorm = norm(row.text)
         val textLeft = rowTextBoxes.minOfOrNull { it.left }
         val isHorizontalRow = row.box.width() >= row.box.height() * 3 / 2
         val leadingRight = row.box.left + minOf(row.box.width() / 4, row.box.height() * 3 / 2)
@@ -385,7 +387,7 @@ internal fun mergeElements(screenHeight: Int, a11y: List<El>, ocr: List<VScreenO
             if (it in usedOcr) continue
             if (!row.box.contains(it.box.centerX(), it.box.centerY())) continue
             if (rowTextBoxes.any { tb -> Rect.intersects(tb, it.box) }) continue
-            val nt = VScreenOcr.norm(it.text)
+            val nt = norm(it.text)
             if (nt.length > 2) continue
             // When the row has no distinct child text boxes (self-labelled node), avoid swallowing real text of
             // short buttons/counters or digit updates on a digit-bearing widget.
@@ -410,7 +412,7 @@ internal fun mergeElements(screenHeight: Int, a11y: List<El>, ocr: List<VScreenO
         if (!a.placeholder && DIGIT.containsMatchIn(a.text) && a.text.length <= 24) {
             val drawn = items.filter { it !in usedOcr && Rect(a.box).apply { inset(-8, -8) }.contains(it.box.centerX(), it.box.centerY()) && DIGIT.containsMatchIn(it.text) }
             val drawnText = ScreenText.clean(drawn.joinToString(" ") { it.text.trim() }, maxLen = 0)
-            if (drawn.isNotEmpty() && VScreenOcr.norm(drawnText) != VScreenOcr.norm(a.text) && !VScreenOcr.norm(drawnText).contains(VScreenOcr.norm(a.text))) {
+            if (drawn.isNotEmpty() && norm(drawnText) != norm(a.text) && !norm(drawnText).contains(norm(a.text))) {
                 usedOcr += drawn
                 val w = tidy(drawnText)
                 out += a.copy(text = if (w.first == ElKind.TEXT) w.second else "", kind = w.first, hint = if (w.first == ElKind.LINK) w.second else null)
@@ -435,7 +437,7 @@ internal fun mergeElements(screenHeight: Int, a11y: List<El>, ocr: List<VScreenO
     for (it in items) {
         if (it in usedOcr) continue
         val t = ScreenText.clean(it.text, maxLen = 0)
-        val nt = VScreenOcr.norm(t)
+        val nt = norm(t)
         // 1.3: one source per place. Where the app's own element has words (its text, its description, or a hidden
         // link), those are the element: the OCR reading of the same place is not listed again. Before, both were listed
         // ("推荐,7之2,标签" and "推荐"), icons were named by what OCR made of them ("Q", "O") next to their real names,
@@ -450,8 +452,8 @@ internal fun mergeElements(screenHeight: Int, a11y: List<El>, ocr: List<VScreenO
         val said = out.any { a ->
             a.fromA11y && (a.kind == ElKind.TEXT || a.kind == ElKind.LINK) && (
                 Rect(a.box).apply { inset(-6, -6) }.contains(it.box.centerX(), it.box.centerY()) &&
-                    (a.kind == ElKind.LINK || nt.length <= 1 || saysWord(VScreenOcr.norm(a.text), nt)) ||
-                nt.isNotEmpty() && VScreenOcr.norm(a.text) == nt && Rect.intersects(Rect(a.box).apply { inset(-12, -12) }, it.box))
+                    (a.kind == ElKind.LINK || nt.length <= 1 || saysWord(norm(a.text), nt)) ||
+                nt.isNotEmpty() && norm(a.text) == nt && Rect.intersects(Rect(a.box).apply { inset(-12, -12) }, it.box))
         }
         if (!said) { val w = tidy(t); out += El(0, if (w.first == ElKind.TEXT) w.second else "", Rect(it.box), false, kind = w.first, hint = if (w.first == ElKind.LINK) w.second else null) }
     }
@@ -533,11 +535,15 @@ internal fun VScreenOffloadHandler.snapshot(d: VScreenDisplay, freshMs: Long = 1
     var attempt = 0
     while (true) {
         val t0 = SystemClock.elapsedRealtime()
+        val laps = StringBuilder()
+        var lapAt = t0
+        fun lap(name: String) { val now = SystemClock.elapsedRealtime(); laps.append(' ').append(name).append(' ').append(now - lapAt); lapAt = now }
         d.requestFreshFrame()
         d.awaitFrameAfter(t0, freshMs)
         if (d.needsUsableRecovery()) d.awaitUsableFrame(700L)
         val fv = d.latestUsableWithVersion()
         val frameEpochMs = System.currentTimeMillis()
+        lap("frame")
         val a11yF = snapPool.submit<List<El>> { a11yRaw(d, keepCells = fields) }
         fun readTree(): List<El> = try {
             a11yF.get(3, java.util.concurrent.TimeUnit.SECONDS)
@@ -570,16 +576,19 @@ internal fun VScreenOffloadHandler.snapshot(d: VScreenDisplay, freshMs: Long = 1
                         r.items
                     }
         }
+        lap(if (reused) "words known" else "words")
         val raw = readTree()
         val tasks = runCatching { tasksF.get(3, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
         val act = tasks?.let(VScreenShell::frontActivity)
+        lap("tree")
         val after = d.latestWithVersion()
         val mask = if (fields) null else VScreenPerception.mask(d.displayId)
         if (attempt == 0 && fv != null && after != null && after.second != fv.second) {
             val same = if (fields) com.kilon.agentvscreen.core.Change.identical(fv.first, after.first)
                 else samePicture(fv.first, after.first, mask)
-            if (!same && (fields || !movesByItself(d, fv.first, after.first, mask))) { attempt++; continue }
+            if (!same && (fields || !movesByItself(d, fv.first, after.first, mask))) { attempt++; lap("moved"); com.kilon.agentvscreen.host.AppLogger.info("Look", "again:$laps ms"); continue }
         }
+        lap("same")
         if (!fields && fv != null && items != null && (after == null || after.second == fv.second || samePicture(fv.first, after.first, mask))) {
             VScreenPerception.confirmLatest(d.displayId)
         }
@@ -589,7 +598,9 @@ internal fun VScreenOffloadHandler.snapshot(d: VScreenDisplay, freshMs: Long = 1
         val visible = items?.let { VScreenPerception.still(it, mask) }
         val baseElements = if (fields) fieldElements(d.height, raw, visible, act?.substringBefore('/')) else mergeElements(d, raw, visible, icons)
         val elements = if (fields || fv == null) baseElements
-            else runCatching { SavedIcon.named(fv.first, act?.substringBefore('/'), act, baseElements) }.getOrDefault(baseElements)
+            else { lap("list"); runCatching { SavedIcon.named(fv.first, act?.substringBefore('/'), act, baseElements) }.getOrDefault(baseElements) }
+        lap("icons")
+        if (!fields) com.kilon.agentvscreen.host.AppLogger.info("Look", "${elements.size} things:$laps ms")
         return Snap(fv?.first, fv?.second ?: -1L, items, elements, act, reused, mask,
             problem ?: VScreenOcr.downLine(null), fellBack, stale, tasks?.size)
     }

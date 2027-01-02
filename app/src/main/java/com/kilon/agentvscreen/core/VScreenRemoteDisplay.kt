@@ -781,6 +781,12 @@ internal object VScreenRemoteDisplay {
     fun soundRoutes(): Result<Map<Int, Boolean>> = call(VScreenDisplayService.SOUND, { it.writeInt(6) }) { r -> (0 until r.readInt()).associate { r.readInt() to (r.readInt() == 1) } }
     fun soundScan(): Result<String> = call(VScreenDisplayService.SOUND, { it.writeInt(4) }, extraMs = 80_000L) { it.readString().orEmpty() }
 
+    /** What the player of [app] (an [AppId]) says about itself; null when it keeps no media session. */
+    fun player(app: String): Result<Playing?> = call(VScreenDisplayService.PLAYER, { it.writeInt(0); it.writeString(AppId.pkg(app)); it.writeInt(AppId.user(app) ?: AppId.ownUser) }) { if (it.readInt() == 1) Playing.read(it) else null }
+    /** [what]: one of [PlayerSession]'s. False when the player does not take it. */
+    fun tellPlayer(app: String, what: Int, value: Long = 0L): Result<Boolean> =
+        call(VScreenDisplayService.PLAYER, { it.writeInt(what); it.writeString(AppId.pkg(app)); it.writeInt(AppId.user(app) ?: AppId.ownUser); it.writeLong(value) }) { it.readInt() == 1 }
+
     /** 2.0.2-beta2 (protocol 21): put [text] on the clipboard as the shell user; true when the user's clip was saved. */
     fun clipPut(text: String, label: String = "agent-vscreen"): Result<Boolean> =
         call(VScreenDisplayService.CLIP, { it.writeInt(0); it.writeString(text); it.writeString(label) }) { it.readInt() != 0 }

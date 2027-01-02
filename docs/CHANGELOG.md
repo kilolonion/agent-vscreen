@@ -2,6 +2,21 @@
 
 Full release history follows newest first. See also [GitHub Releases](https://github.com/kilolonion/agent-vscreen/releases) and [中文版本记录](CHANGELOG.zh-CN.md).
 
+## 2.1.2-beta2 (versionCode 128)
+
+A test version. It adds a command for watching videos and fixes the floating window standing still while a task runs. Installs over 2.1.2-beta1; the first start replaces a running screen service.
+
+### New
+
+- **Watching a video**: with the new `video` command the phone plays it, takes the pictures and answers once. Without an argument it samples the whole video and returns its length with the picture and words of each part; `video 1:20-1:40` watches a stretch and returns its scenes in one sheet and the subtitles with their times; `video seek 1:20` goes to one moment. Stretches of 30 s or more play at 2x by default, and `--every 0.2s` takes pictures at a fixed interval for fast movement. The video is paused afterwards.
+- Seeking and pausing go through the system's media session, or the progress bar where an app keeps none. `video 20s` films any moving page without a player. Speech is not recognised yet.
+
+### Performance
+
+- The floating window and the edge tab no longer stand still for one to several seconds while a task runs: the glow of the border was redrawn at the display's refresh rate, about 100 frames a second. It now has 12, and the edge tab is not redrawn at all, which also reduces heat and battery use.
+- Reading a page with a video or an animation on it takes less time.
+- Diagnostics list how long each stage of reading the screen took.
+
 ## 2.1.2-beta1 (versionCode 127)
 
 A test version. It rebuilds how input, connections and accessibility are managed, and adds support for dual apps. Installs over 2.1.1; the first start replaces a running screen service.

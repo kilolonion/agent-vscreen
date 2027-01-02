@@ -3,7 +3,7 @@
 Agent-VScreen 是一个独立的 Android 应用。它在一块看不见的副屏（虚拟屏）上打开和操作别的应用，用户的主屏不受打扰，屏幕上只有一个悬浮小窗显示进度。它不依赖任何特定的 agent 软件：任何 agent 都可以通过命令行、HTTP 或 MCP 调用它。
 
 <!-- version:start -->
-- 包名 `com.kilon.agentvscreen`，`main` 分支版本 2.1.2-beta1（versionCode 127）。官方测试版与正式版同签名可覆盖安装；安装前可按 [README 的说明](README.zh-CN.md#验证下载的-apk)验证签名。
+- 包名 `com.kilon.agentvscreen`，`main` 分支版本 2.1.2-beta2（versionCode 128）。官方测试版与正式版同签名可覆盖安装；安装前可按 [README 的说明](README.zh-CN.md#验证下载的-apk)验证签名。
 <!-- version:end -->
 - 需要 Android 11 及以上、arm64。
 - **2.1.0**：全应用统一原生白紫 Miuix 设计语言；「设置 › 通用 › 运行与关闭行为」支持「从最近任务中隐藏」、自定义各入口关闭策略，以及按需模式下由特权 `Gate`（协议 26）托管系统 Tailscale、内置 Tailscale 与公网 MCP 远程唤醒；手动释放 Agent 占用；公网 OAuth 换票成功后再落盘接入记录与 MCP 线缆/图片块诊断（`McpDiag`）；按应用视觉图标库（`note icon` / `tap|until|if icon:<name>`）、智能示教分镜拼图与通用结果圈选（`ask --field` / `look --field`）；引导式反馈与本地自动初诊；全部 Agent 提示词与回复统一为英文单一真源并按 CLI / MCP / HTTP 三端差异做渐进式披露。
@@ -235,6 +235,7 @@ ssh -p 8022 -L 18765:127.0.0.1:18765 <手机地址>
 - **anything timed that will use the phone: the user asks for daily or at 8:00 (check-ins, periodic checks), or I set up my own timer, cron or reminder**: set both: my timer wakes me, not the phone. Book the same time with `vscreen schedule "<when>" --name <name>`; change or cancel both together
 - **something will happen later: back in stock, a price drop, a reply, a download finishing; or I want to look again in a while**: `vscreen act --stop "text:In stock" --keep notify` makes the phone keep watching and notify the user when seen (`--keep wake` wakes me; fetch with `vscreen events`)
 - **a long list or a whole page has to be read (all orders, a chat history, search results, comments)**: `vscreen collect --pages 10` pages through it and returns every item once
+- **a video has to be watched, or something moves too fast for single pictures**: `vscreen video` shows the whole video in one sheet, `vscreen video 1:20-1:40` watches a part with its subtitles
 - **it is unclear which thing on the screen the user means, the user should pick one, or I need the user to confirm one result to re-read later**: `vscreen ask "Which one?"` lets the user point it out; for one result use `vscreen ask --field`, then re-read via `vscreen look --field <id>`
 - **a flow is hard to describe, keeps failing, or the user knows better how to do it**: `vscreen teach "what to show"` asks the user to demonstrate once, returning a reusable segment and storyboard; replay with `vscreen act "use <name> <values>"`
 - **the same app comes up repeatedly: fixed entry, recurring popups, textless icons, or machine-timing sensitivity**: `vscreen note` keeps app notes, `note save` stores steps, `note icon` saves textless buttons for `tap icon:<name>`

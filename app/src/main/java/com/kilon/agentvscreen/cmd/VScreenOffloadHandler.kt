@@ -372,6 +372,7 @@ class VScreenOffloadHandler(internal val context: Context) : NativeOffloadHandle
             "zoom" -> lookCmd(sid, args, "zoom")
             "frames" -> lookCmd(sid, args, "frames")
             "collect" -> collectCmd(sid, args)
+            "video" -> videoCmd(sid, args)
             "fix" -> fix(sid, args)
             "diag" -> diagCmd(sid)
             else -> unknown(sub)

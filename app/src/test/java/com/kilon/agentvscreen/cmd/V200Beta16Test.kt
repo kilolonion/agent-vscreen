@@ -172,7 +172,7 @@ class V200Beta16Test {
             }
             // Compact English tools/list payload stays well below the legacy 33.5K EN ceiling.
             val totalChars = tools.toString().length
-            val budget = 28_000
+            val budget = 29_200
             println("MCP tools/list baseline ($lang): ${tools.length()} tools, $totalChars chars")
             assertTrue("($lang) tools/list grew past budget ($totalChars > $budget)", totalChars <= budget)
         }

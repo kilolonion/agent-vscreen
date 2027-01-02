@@ -1417,8 +1417,9 @@ private fun RoundBtn(icon: ImageVector, desc: String, bg: Color, tint: Color, bo
 }
 
 /**
- * The folded window: a half capsule peeking from the edge, holding a tiny phone whose outline breathes in the same
- * colour as the big window (rainbow while the AI acts) — the app's own mark, so it reads as "the background screen".
+ * The folded window: a half capsule peeking from the edge, holding a tiny phone whose outline has the colour of the big
+ * window (rainbow while the AI acts) — the app's own mark, so it reads as "the background screen". Nothing in it moves
+ * unless someone is asked: folded away, it draws no frames at all.
  */
 @Composable
 internal fun DockTab(mode: Mode, right: Boolean, asking: Int = 0) {
@@ -1427,10 +1428,8 @@ internal fun DockTab(mode: Mode, right: Boolean, asking: Int = 0) {
     // No Compose .shadow() on the WRAP_CONTENT overlay root: WindowManager clips elevation shadows at the
     // rectangular window bounds, leaving a greyish-purple square box behind the rounded corners.
     if (asking > 0) {
-        val pulse = if (shouldAnimateLook()) {
-            val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "ask")
-            t.animateFloat(0.45f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse").value
-        } else 1f
+        val at = slowClock(true).value
+        val pulse = if (shouldAnimateLook()) 0.725f + 0.275f * kotlin.math.cos(at * 3.5f) else 1f
         Box(
             Modifier.width(Overlay.TAB_W.dp).height(Overlay.TAB_H.dp)
                 .clip(shape)
@@ -1451,7 +1450,7 @@ internal fun DockTab(mode: Mode, right: Boolean, asking: Int = 0) {
     ) {
         Box(
             Modifier.offset(x = if (right) 2.dp else (-2).dp).size(width = 12.dp, height = 21.dp)
-                .glowBorder(mode, 4.dp, width = 1.8.dp, pad = 2.dp)
+                .glowBorder(mode, 4.dp, width = 1.8.dp, pad = 2.dp, turns = false)
                 .clip(RoundedCornerShape(4.dp)).background(Color(0xFF231C4A)),
             contentAlignment = Alignment.BottomCenter,
         ) {

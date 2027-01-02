@@ -28,7 +28,9 @@ import java.util.Locale
 // of sheet for any stretch the track still holds, as many frames as asked, over several pictures when needed.
 
 /** One cell of a sheet: when, the frame, what to write under it, the actions drawn on it (numbered [nums]). */
-internal class Cell(val t: Long, val bmp: Bitmap, val tag: String, val marks: List<VScreenRecorder.Mark>, val nums: List<Int>)
+internal class Cell(val t: Long, val bmp: Bitmap, val tag: String, val marks: List<VScreenRecorder.Mark>, val nums: List<Int>,
+    /** When it is, where that is not a time of the clock (a place in a video). */
+    val at: String? = null)
 
 /** What `frames` with no range shows: the stretch the last four-block reply covered, per session. */
 internal val lastWindows: HashMap<String, LongArray> = VScreenOffloadHandler.recent()
@@ -195,7 +197,7 @@ internal fun drawCells(c: Canvas, x0: Int, y0: Int, cells: List<Cell>, cols: Int
             val cx = (bx + 18f).coerceAtMost((x + b.width - 10).toFloat()); val cy = (by - 18f).coerceAtLeast((y + 10).toFloat())
             c.drawCircle(cx, cy, 10f, badge); c.drawText("${cell.nums.getOrNull(mi) ?: ""}", cx, cy + 5f, num)
         }
-        c.drawText("${first + i}  ${Report.ago(cell.t, to)}", x.toFloat(), (y + ch + 16).toFloat(), tp)
+        c.drawText("${first + i}  ${cell.at ?: Report.ago(cell.t, to)}", x.toFloat(), (y + ch + 16).toFloat(), tp)
         if (cell.tag.isNotEmpty()) {
             val n = sp.breakText(cell.tag, true, cw.toFloat(), null)
             c.drawText(cell.tag.take(n), x.toFloat(), (y + ch + 33).toFloat(), sp)
@@ -279,34 +281,45 @@ internal fun VScreenOffloadHandler.framesCmd(sid: String?, args: OffloadArgs): N
         val per = layout.per ?: if (big) 6 else 12
         val cols0 = layout.cols ?: if (landscape) (if (big) 2 else 3) else (if (big) 3 else 4)
         val data = org.json.JSONArray()
-        // 1.4.0-beta2: one look carries at most LookBudget.MAX_PICS pictures / MAX_BYTES; --page N picks up after that.
-        val pages = picked.cells.chunked(per)
-        val first = (page - 1) * LookBudget.MAX_PICS
-        var bytes = 0L; var shown = 0
-        if (first >= pages.size) { picked.cells.forEach { it.bmp.recycle() }; throw ActionError("INVALID_ARGS", tr(S.vscreen_frames_this_stretch_has_only_page, (pages.size + LookBudget.MAX_PICS - 1) / LookBudget.MAX_PICS)) }
-        pages.forEachIndexed { pi, page ->
-            if (pi < first || shown >= LookBudget.MAX_PICS || bytes >= LookBudget.MAX_BYTES) return@forEachIndexed
-            val cols = minOf(cols0, page.size)
-            val cw = page.maxOf { it.bmp.width }; val ch = page.maxOf { it.bmp.height }
-            val rows = (page.size + cols - 1) / cols
-            val usedCols = cols
-            val out = Bitmap.createBitmap(usedCols * (cw + CELL_PAD) + CELL_PAD, rows * (ch + CAPTION + CELL_PAD) + CELL_PAD, Bitmap.Config.ARGB_8888)
-            val c = Canvas(out); c.drawColor(Color.WHITE)
-            drawCells(c, 0, 0, page, usedCols, cw, ch, fw, fh, now, first = pi * per + 1, marks = marks)
-            val ref = savePic(s, out, "frames", detail.use); out.recycle()
-            shown++; bytes += ref?.let { r -> ShotStore.refs(r).firstOrNull()?.let { ShotStore.file(context, it)?.length() } } ?: 0L
-            sb.append(tr(S.vscreen_frames_picture, pi + 1)).append(ref ?: tr(S.vscreen_frames_not_saved)).append('\n')
-            page.forEachIndexed { k, cell ->
-                val n = pi * per + k + 1
-                sb.append("  $n  ${clock(cell.t)}  ${Report.ago(cell.t, now)}").append(if (cell.tag.isNotEmpty()) "  ${cell.tag}" else "").append('\n')
-                data.put(org.json.JSONObject().put("n", n).put("at_ms", cell.t).put("ago_s", (now - cell.t) / 1000.0).put("tag", cell.tag).put("image", ref ?: org.json.JSONObject.NULL)
-                    .put("actions", org.json.JSONArray(cell.marks.map { it.json() })))
-            }
+        val (pages, shown) = sheets(s, picked.cells, per, cols0, detail, fw, fh, now, marks, page, sb) { n, cell, ref ->
+            sb.append("  $n  ${clock(cell.t)}  ${Report.ago(cell.t, now)}").append(if (cell.tag.isNotEmpty()) "  ${cell.tag}" else "").append('\n')
+            data.put(org.json.JSONObject().put("n", n).put("at_ms", cell.t).put("ago_s", (now - cell.t) / 1000.0).put("tag", cell.tag).put("image", ref ?: org.json.JSONObject.NULL)
+                .put("actions", org.json.JSONArray(cell.marks.map { it.json() })))
         }
-        picked.cells.forEach { it.bmp.recycle() }
-        val rest = pages.size - first - shown
+        val rest = pages - (page - 1) * LookBudget.MAX_PICS - shown
         if (rest > 0) sb.append(tr(S.vscreen_frames_more_pictures_not_sent_at, rest, LookBudget.MAX_PICS, LookBudget.MAX_BYTES / 1_000_000, page + 1))
         sb.append(tr(S.vscreen_frames_kept_every_frame_of_the, Report.ago(oldest, now)))
         NativeOffloadResult(0, sb.toString() + "\n", null, org.json.JSONObject().put("from_ms", from).put("to_ms", to).put("frames", data))
     }
+}
+
+/**
+ * [cells] as contact sheets of [per] in [cols] columns, each named in [sb] and followed by what [line] writes for its
+ * cells. One reply carries at most [LookBudget.MAX_PICS] pictures / [LookBudget.MAX_BYTES], from the [page]th lot on.
+ * The cells' pictures are used up. Returns how many sheets there are and how many were made.
+ */
+internal fun VScreenOffloadHandler.sheets(
+    sid: String, cells: List<Cell>, per: Int, cols: Int, detail: Detail, fw: Int, fh: Int, now: Long, marks: Boolean, page: Int, sb: StringBuilder,
+    line: (n: Int, cell: Cell, ref: String?) -> Unit,
+): Pair<Int, Int> {
+    val pages = cells.chunked(per)
+    val first = (page - 1) * LookBudget.MAX_PICS
+    var bytes = 0L; var shown = 0
+    try {
+        if (first >= pages.size) throw ActionError("INVALID_ARGS", tr(S.vscreen_frames_this_stretch_has_only_page, (pages.size + LookBudget.MAX_PICS - 1) / LookBudget.MAX_PICS))
+        pages.forEachIndexed { pi, p ->
+            if (pi < first || shown >= LookBudget.MAX_PICS || bytes >= LookBudget.MAX_BYTES) return@forEachIndexed
+            val used = minOf(cols, p.size)
+            val cw = p.maxOf { it.bmp.width }; val ch = p.maxOf { it.bmp.height }
+            val rows = (p.size + used - 1) / used
+            val out = Bitmap.createBitmap(used * (cw + CELL_PAD) + CELL_PAD, rows * (ch + CAPTION + CELL_PAD) + CELL_PAD, Bitmap.Config.ARGB_8888)
+            val c = Canvas(out); c.drawColor(Color.WHITE)
+            drawCells(c, 0, 0, p, used, cw, ch, fw, fh, now, first = pi * per + 1, marks = marks)
+            val ref = savePic(sid, out, "frames", detail.use); out.recycle()
+            shown++; bytes += ref?.let { r -> ShotStore.refs(r).firstOrNull()?.let { ShotStore.file(context, it)?.length() } } ?: 0L
+            sb.append(tr(S.vscreen_frames_picture, pi + 1)).append(ref ?: tr(S.vscreen_frames_not_saved)).append('\n')
+            p.forEachIndexed { k, cell -> line(pi * per + k + 1, cell, ref) }
+        }
+    } finally { cells.forEach { it.bmp.recycle() } }
+    return pages.size to shown
 }

@@ -73,6 +73,14 @@ object Abilities {
             commands = listOf("collect"),
         ),
         Ability(
+            id = "video", since = 128, changed = 128,
+            whenText = "a video has to be watched, or something moves too fast for single pictures",
+            can = "`vscreen video` shows the whole video in one sheet, `vscreen video 1:20-1:40` watches a part with its subtitles",
+            how = "Open the video and its full screen page, turn danmaku off, then `vscreen video` (no argument): length, one picture and the words for each part. Pick the parts that matter and watch them: `vscreen video 1:20-2:10` (2x by itself from 30 s on; `--speed 1` for fast action, `--every 0.2s` to see a movement, `--every 10s` to skim). `vscreen video seek 1:35` goes to one moment and shows it. Never watch with repeated `wait` and `look`. Where the page offers a transcript or an AI summary, reading that is quicker. Spoken words without subtitles are not heard: say so instead of guessing.",
+            commands = listOf("video"),
+            news = "New: video watches a video in one call: the whole course in one sheet, then any stretch with scenes and timed subtitles.",
+        ),
+        Ability(
             id = "ask", since = 14, changed = 113,
             whenText = "it is unclear which thing on the screen the user means, the user should pick one, or I need the user to confirm one result to re-read later",
             can = "`vscreen ask \"Which one?\"` lets the user point it out; for one result use `vscreen ask --field`, then re-read via `vscreen look --field <id>`",

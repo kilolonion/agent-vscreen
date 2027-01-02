@@ -103,16 +103,29 @@ object Change {
         if (skip.isEmpty() || b == null || a.isRecycled || b.isRecycled || a.width != b.width || a.height != b.height) return false
         val w = a.width
         val pa = IntArray(w * STRIP); val pb = IntArray(w * STRIP)
+        // Which columns of the row count, kept for as long as the same rectangles cross it. Asking every rectangle about
+        // every pixel made this the slowest part of reading a page with a video on it.
+        val counts = BooleanArray(w)
+        val edges = java.util.TreeSet<Int>().apply { for (r in skip + keep) { add(r.top); add(r.bottom) } }
+        var until = 0
         for (top in 0 until a.height step STRIP) {
             val h = minOf(STRIP, a.height - top)
             a.getPixels(pa, 0, w, 0, top, w, h); b.getPixels(pb, 0, w, 0, top, w, h)
-            for (i in 0 until w * h) if (pa[i] != pb[i]) {
-                val x = i % w; val y = top + i / w
-                if (skip.none { it.contains(x, y) } || keep.any { it.contains(x, y) }) return false
+            for (j in 0 until h) {
+                val y = top + j
+                if (y >= until) {
+                    until = edges.higher(y) ?: a.height
+                    counts.fill(true)
+                    for (r in skip) if (y in r.top until r.bottom) counts.span(r, false)
+                    for (r in keep) if (y in r.top until r.bottom) counts.span(r, true)
+                }
+                val row = j * w
+                for (x in 0 until w) if (pa[row + x] != pb[row + x] && counts[x]) return false
             }
         }
         return true
     }
+    private fun BooleanArray.span(r: Rect, v: Boolean) { val from = r.left.coerceIn(0, size); if (r.right > from) fill(v, from, r.right.coerceAtMost(size)) }
     private const val STRIP = 32
 
     /**

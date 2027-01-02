@@ -97,7 +97,7 @@ class PromptDisclosureTest {
         assertFalse("remote HTTP memory must not fall back to Bearer auth", httpRemoteMem.contains("Authorization: Bearer"))
         assertTrue(httpGuide.contains("{\"cmd\": \"help <topic>\"}"))
         assertTrue("picture URL" in httpGuide)
-        assertTrue(Mcp.toolsList().toString().length <= 28_000)
+        assertTrue(Mcp.toolsList().toString().length <= 29_200)
         assertTrue(Meter.of(httpGuide, emptyList()).estTokens <= AgentGuide.CORE_GUIDE_MAX_TOKENS)
     }
 

@@ -64,6 +64,7 @@ internal object Codes {
         // screen and connection
         Code("NO_SCREEN", Next.FIX, "There is no screen now: launch an app first."),
         Code("NO_APP", Next.FIX, "No such app, or no app on the screen. apps <keyword> finds packages."),
+        Code("NO_PLAYER", Next.LOOK, "No player that says where it is and can be told where to go. Open the video itself and tap its picture so that the progress bar shows, or go there by hand; video 20s watches from here without a player."),
         Code("NO_FRAME", Next.WAIT, "The screen has no picture yet; try again shortly."),
         Code("NO_SESSION", Next.FIX, "The request names no session."),
         Code("BUSY", Next.WAIT, "The screen belongs to another session now. The reply says whose (owner) and when it frees up by itself (frees_in_s seconds; null while it is running a command)."),

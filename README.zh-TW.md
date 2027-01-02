@@ -22,7 +22,7 @@
 Agent-VScreen 在看不見的虛擬螢幕上開啟並操作其他應用程式，不影響你使用主螢幕。透過小型浮動視窗，你可以看到 AI 正在做什麼，隨時接管或讓它停止。不限模型，支援 `vscreen` CLI、MCP，也能直接透過 HTTP 操作。
 
 <!-- version:start -->
-- `main` 分支版本：2.1.2-beta1（versionCode 127） · [最新正式版 APK](https://github.com/kilolonion/agent-vscreen/releases/latest) · [所有版本 / 測試版](https://github.com/kilolonion/agent-vscreen/releases)
+- `main` 分支版本：2.1.2-beta2（versionCode 128） · [最新正式版 APK](https://github.com/kilolonion/agent-vscreen/releases/latest) · [所有版本 / 測試版](https://github.com/kilolonion/agent-vscreen/releases)
 <!-- version:end -->
 - 系統需求：Android 11 以上（arm64，建議使用 Android 14 以上版本） · 套件名稱 `com.kilon.agentvscreen` · 權限來源：[Shizuku](https://shizuku.rikka.app/) / 相容分支或 Root
 

@@ -3122,6 +3122,28 @@ vscreen_typing_hint_paste_no_focus	agent	粘贴没进去：副屏上的应用没
 vscreen_typing_hint_paste_not_taken	agent	粘贴没进去：这个框不接受粘贴（有的网页和自绘框只认按键或自己的键盘）。ASCII 用 type "…" keys；其它文字可试 type "…" slow，或用页面自己的输入方式。剪贴板由手机以系统 shell 身份写入，和谁在前台、屏幕亮不亮无关：不要改用你自己的剪贴板，也不要让用户把别的应用切到前台	The paste did not go in: this box does not take pastes (some web pages and self-drawn boxes take only keys or their own keyboard). For ASCII use type "…" keys; for other text try type "…" slow, or the page's own way of entering text. The phone writes the clipboard as the system shell, whatever is in front and whether the screen is on: do not switch to your own clipboard or ask the user to bring another app to the front
 vscreen_typing_key_injection	agent	按键注入	key injection
 vscreen_typing_nothing_typed_no_input_box	agent	没有输入：画面上没有获得焦点的输入框（这段字要走剪贴板，没有框接收时不动用户的剪贴板）。先点输入框，等【现在】里标“有焦点”再 type	Nothing typed: no input box has focus (this text would go through the clipboard, and the user's clipboard is not touched when nothing would take it). Tap the input box first and type once [Now] marks it "focused"
+vscreen_video_always	agent	画面上一直有：{0}	always on the picture: {0}
+vscreen_video_cannot_pause	agent	这个播放器没有给出暂停方式，请用 act 点画面	this player offers no way to pause it: tap the picture with act
+vscreen_video_filmed	agent	连拍 {0} 秒，给出 {1} 张	filmed for {0}, {1} pictures
+vscreen_video_next_overview	agent	想细看哪段：video 1:20-1:40；看快速动作加 --speed 1 --every 0.2s；只看一刻：video seek 1:20	to see a part: video 1:20-1:40; for fast action add --speed 1 --every 0.2s; one moment: video seek 1:20
+vscreen_video_no_controls	agent	没有读到播放进度	no playing position to read
+vscreen_video_no_length	agent	播放器没有说明总时长（直播？），可用 video 20s 从当前位置看	the player does not say how long this is (a live stream?): video 20s watches from here
+vscreen_video_no_player	agent	没有找到能读取进度并跳转的播放器。先打开视频本身，点一下画面让进度条显示出来；或自行跳到位置，再用 video 20s 从当前位置看	found no player that says where it is and can be told where to go. Open the video itself and tap its picture so that the progress bar shows, or go there by hand and use video 20s to watch from here
+vscreen_video_no_words	agent	画面下方没有读到字幕	no subtitles read under the picture
+vscreen_video_overview	agent	{0}⏎全长 {1}，分成 {2} 段，每段约 {3}，各取一张	{0}⏎{1} long, in {2} parts of about {3}, one picture each
+vscreen_video_past_the_end	agent	起点超过了视频长度（{0}）	that is past the end of the video ({0})
+vscreen_video_paused	agent	已暂停	paused
+vscreen_video_playing	agent	播放中	playing
+vscreen_video_speed	agent	--speed 写 0.25 到 4 之间的数，例如 2（收到 {0}）	write --speed as a number from 0.25 to 4, e.g. 2 (got {0})
+vscreen_video_still_playing	agent	视频仍在播放（没有找到暂停方式）	the video goes on playing (no way found to pause it)
+vscreen_video_stopped_early	agent	只看到 {0}，没有到 {1}；接着看请从 {0} 开始	watched only up to {0}, not {1}; go on from {0}
+vscreen_video_times_guessed	agent	加速后没能读到真实进度，以上时间按 2 倍速估算，可能有偏差；需要准确时间请加 --speed 1	the player's position could not be read after speeding up: the times assume 2x and may be off; use --speed 1 for exact times
+vscreen_video_too_many	agent	图片超过一次能给的数量，后面的没有给出：缩短时间段、减小 --count 或用 --detail low	more pictures than one reply carries, the rest are left out: a shorter stretch, a smaller --count or --detail low
+vscreen_video_watched	agent	看了 {0}–{1}，{2} 倍速，给出 {3} 张	watched {0}–{1} at {2}x, {3} pictures
+vscreen_video_watching	agent	观看视频	watch the video
+vscreen_video_words	agent	字幕与画面下方文字：	subtitles and words under the picture:
+vscreen_video_words_cut	agent	（文字太多，{0} 之后的没有列出：分段看）	(too many words: those after {0} are not listed; watch shorter stretches)
+vscreen_video_write	agent	写法：video（全片概览）、video 1:20-1:40、video 20s、video seek 1:20、video play、video pause	write video (the whole video), video 1:20-1:40, video 20s, video seek 1:20, video play or video pause
 vscreen_wake_cannot_read_the_time_forms	agent	看不懂时间「{0}」：{1}。写法："07:00"（每天）、"07:00,19:30"、"weekdays 08:30"、"mon,wed,fri 21:00"、"every 2h from 08:00 to 22:00"（间隔至少 {2} 分钟）；只约一次："today 10:30"、"tomorrow 07:00"、"once 10:30"、"11-15 10:30"	Cannot read the time "{0}": {1}. Forms: "07:00", "07:00,19:30", "weekdays 08:30", "mon,wed,fri 21:00", "every 2h from 08:00 to 22:00" (at least {2} minutes apart); once only: "today 10:30", "tomorrow 07:00", "once 10:30", "11-15 10:30"
 vscreen_wake_each_window_is_checked_minutes	agent	每个窗口开始前 {0} 分钟检查一次，结果在 last_check，也会作为事件发给预约的会话（vscreen events）	Each window is checked {0} minutes before it starts; the result is in last_check and is sent to the booking session as an event (vscreen events)
 vscreen_wake_no_schedule_called_schedule_lists	agent	没有叫「{0}」的预约：schedule 看列表	no schedule called "{0}": schedule lists them

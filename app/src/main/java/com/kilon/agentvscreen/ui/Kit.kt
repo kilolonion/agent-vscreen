@@ -103,10 +103,10 @@ fun rememberNow(everyMs: Long = 1000L, time: () -> Long = Clock::wallMs): Long {
     return now
 }
 
-/** A one-line title too long for its room scrolls through in a loop instead of ending in "…"; one that fits stays still. */
+/** A one-line title too long for its room scrolls through twice, then rests at its start; one that fits stays still. Not for ever: see [slowClock]. */
 @Composable
 fun Modifier.scrollIfLong(): Modifier =
-    if (shouldAnimateLook()) this.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500, repeatDelayMillis = 2000, velocity = 28.dp)
+    if (shouldAnimateLook()) this.basicMarquee(iterations = 2, initialDelayMillis = 1500, repeatDelayMillis = 2000, velocity = 28.dp)
     else this
 
 fun Modifier.eatTouches(): Modifier = this.pointerInput(Unit) {

@@ -453,6 +453,24 @@ internal object CommandSpec {
             long = true,
         ),
         Cmd(
+            name = "video",
+            positional = "[<from>-<to> | <length> | seek <time> | play | pause]",
+            body = listOf(
+                "watch the video on the screen: the phone plays it, looks and answers once. With no argument it goes through the whole video in 12 jumps (--count) and returns its length and a sheet with one picture and the words on it for each part: do this first, then pick the parts that matter.",
+                "1:20-1:40 goes there and watches that stretch: a sheet of its scenes and the subtitles as lines with their times. 20s watches the next 20 seconds from here; without a player (an animation, a game, a page that moves) it films the screen. seek 1:20 goes to that moment and shows it. The video is paused afterwards, so nothing is missed while you think.",
+                "Choose the pace: a stretch of 30s or more plays at 2x by itself, --speed 1 is for fast action, --every 0.2s takes pictures at a fixed rate (at least 0.1s apart) to see how something moves, --every 10s skims. Watch several short stretches rather than one long one. Full screen first gives larger pictures; turn danmaku off so they do not cover the subtitles. What is only spoken is not heard.",
+            ),
+            opts = listOf(
+                Opt("every", Kind.DURATION, "interval", "one picture per interval (default: per scene)"),
+                Opt("count", Kind.VALUE, "count", "at most so many pictures (12 parts, or 24 for a stretch; max 96)"),
+                Opt("speed", Kind.VALUE, "factor", "0.25–4; held down for 2x where the player has no control for it"),
+                Opt("detail", Kind.VALUE, "low|normal|high", "picture size"),
+            ),
+            long = true,
+            sum = "watch a video: its whole course in one sheet, or a stretch with scenes and subtitles",
+            mcp = "Watch the video on the screen in one call. No `args`: length and a picture per part (first). `1:20-1:40`: that stretch, scenes and timed subtitles. `20s`: from here. `seek 1:20`. Paused afterwards; speech is not heard.",
+        ),
+        Cmd(
             name = "fix",
             positional = "[code]",
             body = listOf("fix the problems listed in status and give sound back to apps left silent; each is checked again afterwards and fixed is that check. Steps that change system settings or open a settings page on the main screen: the phone asks the user to confirm."),

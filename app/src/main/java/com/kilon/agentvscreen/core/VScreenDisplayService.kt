@@ -232,6 +232,7 @@ class VScreenDisplayService : Binder {
     private val sound = Sound()
     /** What silences an app where the system keeps no PLAY_AUDIO app-op (#154). */
     private val silentRoute = SilentRoute { ShellContext(base ?: systemContext(), recorder = true) }
+    private val playerSession = PlayerSession { ShellContext(base ?: systemContext()) }
     /** 2.0.0-beta2: byte-level TCP forwarder holding the public loopback port (survives app freeze/kill). */
     private val gate = Gate(this)
     private val egress = Egress()
@@ -592,6 +593,11 @@ class VScreenDisplayService : Binder {
                         6 -> { val s = silentRoute.state(); out.writeInt(0); out.writeInt(s.size); s.forEach { (uid, heard) -> out.writeInt(uid); out.writeInt(if (heard) 1 else 0) } }
                         else -> { val l = sound.list(); out.writeInt(0); out.writeInt(l.size); l.forEach { out.writeString(it) } }
                     }
+                }
+                PLAYER -> {
+                    val what = data.readInt(); val pkg = PackageNames.requireValid(data.readString().orEmpty()); val user = data.readInt()
+                    if (what == 0) { val p = playerSession.read(pkg, user); out.writeInt(0); out.writeInt(if (p == null) 0 else 1); p?.write(out) }
+                    else { val ok = playerSession.tell(pkg, user, what, data.readLong()); out.writeInt(0); out.writeInt(if (ok) 1 else 0) }
                 }
                 // 1.4.2-beta3: the protocol follows the uid, so a launcher that adopts a running service (root) can tell
                 // whether it is this build's. Older readers read the uid only.
@@ -1971,6 +1977,12 @@ class VScreenDisplayService : Binder {
          * op 2 CLOSE
          */
         const val EGRESS = FIRST_CALL_TRANSACTION + 32
+        /**
+         * Protocol 37: the player of one app, through its media session ([PlayerSession]). in op, package, user
+         * op 0 READ out: status, found(0/1), [Playing]
+         * op 1 SEEK in ms, 2 PLAY, 3 PAUSE, 4 SPEED in thousandths (each with one long)  out: status, taken(0/1)
+         */
+        const val PLAYER = FIRST_CALL_TRANSACTION + 33
         private const val WAKE_REASON_APPLICATION = 2 // PowerManager.WAKE_REASON_APPLICATION (@hide).
         private const val USER_ACTIVITY_EVENT_OTHER = 0 // PowerManager.USER_ACTIVITY_EVENT_OTHER (@hide).
         /** The rule of [mayInject]: never the main screen; a display this service created, or one the app owns. */
@@ -2003,7 +2015,7 @@ class VScreenDisplayService : Binder {
             }.getOrDefault(false)
         }
         /** The newest call code; onTransact serves CREATE..LAST_CALL. A new code moves this. */
-        const val LAST_CALL = EGRESS
+        const val LAST_CALL = PLAYER
         /** Apps the service silenced, so a service that was killed gives them back on its next start. Shell-owned. */
         const val FILE = "/data/local/tmp/agent-vscreen-muted.json"
         /** How long a new helper waits for an old one to leave the port before its Gate moves on. */
@@ -2023,7 +2035,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 36
+        const val PROTOCOL = 37
         /** How long an app silenced ahead of its start may take to appear on the screen. */
         const val EXPECTED_MS = 20_000L
         /** Shizuku's reserved "destroy user service" transaction. */
