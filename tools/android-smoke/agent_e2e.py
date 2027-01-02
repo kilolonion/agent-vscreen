@@ -484,10 +484,36 @@ def open_settings(name):
     return s
 
 
+def sdk():
+    return int(shell("getprop", "ro.build.version.sdk") or 0)
+
+
+def phone_off_old():
+    """Before Android 13 no display has a power group of its own: it draws on while the phone is off, and nothing has to be woken."""
+    name = "phone off"
+    before = phone_asleep(name)
+    s = open_settings(name)
+    lit = lambda s: (s.get("keep_screen_on") or {}).get("woke", 0)
+    check(name + ": the phone stays dark", s.get("display_state") == "ON" and s.get("phone_screen_off") is True and lit(s) == lit(before),
+          "%s, lit %s -> %s" % (s.get("display_state"), lit(before), lit(s)))
+    page = lambda r: [e.get("text") for e in (r.get("screen") or {}).get("elements") or []]
+    r = api("act", timeout=60)
+    el = next((e for e in (r.get("screen") or {}).get("elements") or [] if str(e.get("text")).startswith("Connected devices")), {})
+    was = page(r)
+    r = api('act "tap %s,%s; wait 2s"' % (el.get("x"), el.get("y")))
+    brief("touched", screen_off_state())
+    check(name + ": a touch at a point arrives", r.get("ok") is True and page(r) and page(r) != was, "%s -> %s, %s" % (was[:6], page(r)[:6], why(r)))
+    api("release")
+    shell("input", "keyevent", "KEYCODE_WAKEUP")
+    shell("wm", "dismiss-keyguard")
+
+
 def phone_off():
     """#158: open an app with the phone's screen off, after the system went to sleep between two turns."""
     shell("settings", "put", "global", "stay_on_while_plugged_in", "0")
     shell("settings", "put", "system", "screen_off_timeout", "15000")
+    if sdk() < 33:
+        return phone_off_old()
     lit = lambda s: (s.get("keep_screen_on") or {}).get("woke", 0)
     for name, saving in (("phone off", "on"), ("phone off, no power saving", "off")):
         control("saving:" + saving)
@@ -550,13 +576,16 @@ def sounds(what):
 def muting():
     """#154: apps on the background screen are silent, also where the system keeps no PLAY_AUDIO app-op."""
     run("adb", "install", "-r", "-g", str(APK.parent / "torture-debug.apk"), timeout=240)
-    for way, by in (("app-op", "app_op"), ("route", "route")):
+    # Before Android 13 the list of players does not say whether one is muted, and the shell may not route sound: there
+    # the record of the app-op is what can be seen.
+    old = sdk() < 33
+    for way, by in (("app-op", "app_op"),) if old else (("app-op", "app_op"), ("route", "route")):
         name = "mute by " + way
         shell("setprop", "debug.vscreen.drop_ops", "1" if by == "route" else "0")
         shell("am", "force-stop", TONE)
         tone(True)
         heard, _, n, w = sounds(name + ", before")
-        check(name + ": the tone is heard at first", heard and n > 0, w)
+        check(name + ": the tone is heard at first", (old or heard) and n > 0, w)
         r = api("launch " + TONE, timeout=180)
         check(name + ": launch", r.get("ok") is True, why(r))
         tone(True)  # launch may have started the app anew
@@ -570,7 +599,7 @@ def muting():
         time.sleep(4)
         tone(True)
         heard, how, n, w = sounds(name + ", released")
-        check(name + ": heard again after release", heard and how is None, "heard=%s by=%s players=%d" % (heard, how, n))
+        check(name + ": heard again after release", (old or heard) and how is None, "heard=%s by=%s players=%d" % (heard, how, n))
         r = api("sound mute " + TONE)
         time.sleep(1)
         heard, how, n, w = sounds(name + ", muted by hand")
@@ -587,7 +616,7 @@ def muting():
         r = api("sound unmute " + TONE)
         tone(True)
         heard, how, n, w = sounds(name + ", unmuted")
-        check(name + ": heard again when unmuted", r.get("ok") is True and heard and how is None, "heard=%s by=%s %s" % (heard, how, why(r)))
+        check(name + ": heard again when unmuted", r.get("ok") is True and (old or heard) and how is None, "heard=%s by=%s %s" % (heard, how, why(r)))
         tone(False)
     shell("setprop", "debug.vscreen.drop_ops", "0")
 

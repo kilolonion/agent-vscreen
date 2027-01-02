@@ -36,7 +36,8 @@ internal object InputReach {
 
     private data class CacheKey(val displayId: Int, val screenOff: Boolean)
     private data class CachedProbe(val result: ProbeResult, val atMs: Long)
-    private const val DISPATCHER_CACHE_MS = 1_000L
+    /** How long one answer serves. A virtual power group can fall asleep again with no main-screen broadcast, whatever the answer rests on. */
+    private const val CACHE_MS = 1_000L
     private const val DUMPSYS_TIMEOUT_MS = 4_000L
 
     /** What our own input showed on a display while the phone screen was off. */
@@ -117,15 +118,7 @@ internal object InputReach {
         val key = CacheKey(displayId, true)
         if (!force) {
             val cached = synchronized(cache) {
-                val hit = cache[key]
-                when {
-                    hit == null -> null
-                    // Respect OBSERVED_OK_MS even on cached screen-reaction probes (without requiring force=true).
-                    hit.result.via == "screen" && observedForLocked(displayId) == null -> { cache.remove(key); null }
-                    // A virtual power group can fall asleep again with no main-screen broadcast.
-                    hit.result.via == "dumpsys" && clock() - hit.atMs >= DISPATCHER_CACHE_MS -> null
-                    else -> hit.result
-                }
+                cache[key]?.takeIf { clock() - it.atMs < CACHE_MS }?.result
             }
             if (cached != null) return cached
         }

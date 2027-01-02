@@ -1730,10 +1730,11 @@ def run_beta8_checks(token, out_dir, app_version):
             disp_id = _launch_scene_session(token, "S14", 914, session)
             _start_scene_on_display(disp_id, "S14", 914)
             t0 = time.monotonic()
-            while time.monotonic() - t0 < 4.0:
-                if any(e.get("ev") == "tick" for e in read_avst_events("S14")):
-                    break
-                time.sleep(0.2)
+            ticked = False
+            while not ticked and time.monotonic() - t0 < 4.0:
+                ticked = any(e.get("ev") == "tick" for e in read_avst_events("S14"))
+                if not ticked:
+                    time.sleep(0.2)
             h_rep = call_api(token, ["act", "--hold"], session=session, timeout=60)
             hold_obj = h_rep.get("hold") if isinstance(h_rep.get("hold"), dict) else {}
             verified = bool(hold_obj.get("verified") is True)
@@ -1758,6 +1759,9 @@ def run_beta8_checks(token, out_dir, app_version):
                 "ticks_after_resume": ticks_after,
                 "resumed_after_ms": resumed_ms,
                 "hold": hold_obj,
+                # The log is cleared on both sides of the hold: without these a failure leaves nothing to go by.
+                "ticked_before": ticked,
+                "said": {} if s14_ok else {k: f"{r.get('code')} {str(r.get('text') or '')[:400]}" for k, r in (("act", h_rep), ("look", u_rep))},
             }
             print(
                 f"[BETA8-S14] verified={verified} ticks_during={ticks_during} ticks_after={ticks_after} "

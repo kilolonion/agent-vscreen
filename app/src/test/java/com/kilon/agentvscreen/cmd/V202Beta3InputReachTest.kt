@@ -188,6 +188,35 @@ class V202Beta3InputReachTest {
         assertEquals("08:00:00 wake failed (was DOZE)", I18n.with("en") { f.describe() })
     }
 
+    /** #164: a display's power group falls asleep with no word of it; a touch that got through just before says nothing about that. */
+    @Test
+    fun aTouchThatArrivedDoesNotHideThatTheDisplayFellAsleep() {
+        try {
+            screenOffNoDumpLine()
+            var now = 2_000_000L
+            InputReach.clock = { now }
+            InputReach.noteObserved(40, reached = true, via = "screen")
+            assertEquals(InputReach.Reach.OK, InputReach.probe(40))
+            InputReach.interactiveProbe = { false }
+            now += 1_000L
+            assertEquals(InputReach.Reach.BLOCKED, InputReach.probe(40))
+            InputReach.interactiveProbe = { true }
+            now += 1_000L
+            assertEquals(InputReach.Reach.OK, InputReach.probe(40))
+        } finally {
+            VScreenAwake.setScreenOffForTest(false)
+            InputReach.resetForTest()
+        }
+    }
+
+    /** Before Android 13 the shell may not make a trusted display; whatever it gets, its tasks never go to the phone's screen. */
+    @Test
+    fun appsCanBeParkedWithoutATrustedDisplay() {
+        val rungs = com.kilon.agentvscreen.core.VScreenDisplayService.parkingFlagLadder()
+        assertEquals(listOf(true, false), rungs.map { com.kilon.agentvscreen.core.VScreenDisplayService.isTrusted(it) })
+        for (f in rungs) assertEquals(listOf("OWN_CONTENT_ONLY", "DESTROY_CONTENT_ON_REMOVAL"), com.kilon.agentvscreen.core.VScreenDisplayService.flagNames(f) - "TRUSTED")
+    }
+
     @Test
     fun cachedScreenObservationExpiresWithoutForce() {
         try {

@@ -543,7 +543,7 @@ class VScreenDisplayService : Binder {
                     val w = data.readInt(); val h = data.readInt(); val dpi = data.readInt()
                     val requested = data.readInt()
                     val surface = Surface.CREATOR.createFromParcel(data)
-                    val vd = create(name, w, h, dpi, requested, surface)
+                    val vd = create(name, w, h, dpi, if (requested != 0) listOf(requested) else defaultFlagLadder(), surface)
                     val id = vd.display.displayId
                     // From the later releases of Android 16 the system may put every virtual display into the phone's own
                     // power group, whatever was asked for: it sleeps with the phone, and who asks has to know that (#161).
@@ -564,10 +564,8 @@ class VScreenDisplayService : Binder {
                     val id = synchronized(displays) {
                         check(active in meta) { "active display $active not found" }
                         check(parking == null) { "previous parking display is still being cleaned up" }
-                        // Private, own content only, display OFF (no Surface). Don't fall back to flags that
-                        // might transfer its tasks to display 0 when torn down.
-                        val vd = create("agent-vscreen-parking", w, h, dpi,
-                            OWN_CONTENT_ONLY or DESTROY_CONTENT_ON_REMOVAL or TRUSTED, null)
+                        // Private, own content only, display OFF (no Surface).
+                        val vd = create("agent-vscreen-parking", w, h, dpi, parkingFlagLadder(), null)
                         vd.display.displayId.also {
                             displays[it] = vd
                             touched[it] = SystemClock.elapsedRealtime()
@@ -1798,9 +1796,8 @@ class VScreenDisplayService : Binder {
         throw IllegalStateException("tried root ${ids.joinToString("/")}: ${e?.javaClass?.simpleName}: ${e?.message}")
     }
 
-    private fun create(name: String, w: Int, h: Int, dpi: Int, requested: Int, surface: Surface?): VirtualDisplay {
+    private fun create(name: String, w: Int, h: Int, dpi: Int, candidates: List<Int>, surface: Surface?): VirtualDisplay {
         val dm = displayManager()
-        val candidates = if (requested != 0) listOf(requested) else defaultFlagLadder()
         var last: Throwable? = null
         val rejected = ArrayList<String>()
         for (f in candidates) {
@@ -2009,7 +2006,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 45
+        const val PROTOCOL = 46
         /** How long an app silenced ahead of its start may take to appear on the screen. */
         const val EXPECTED_MS = 20_000L
         /** Shizuku's reserved "destroy user service" transaction. */
@@ -2053,6 +2050,12 @@ class VScreenDisplayService : Binder {
             out += PUBLIC or OWN_CONTENT_ONLY
             return out
         }
+
+        /**
+         * The shell may make a trusted display from Android 13 on. Every rung destroys its content when it goes: without that
+         * the tasks would move to display 0.
+         */
+        internal fun parkingFlagLadder(): List<Int> = (OWN_CONTENT_ONLY or DESTROY_CONTENT_ON_REMOVAL).let { listOf(it or TRUSTED, it) }
 
         /** The flags as they came out: a group of its own only counts when the system did give one. */
         internal fun grantedFlags(asked: Int, group: Int?): Int = if (group == 0) asked and OWN_DISPLAY_GROUP.inv() else asked
