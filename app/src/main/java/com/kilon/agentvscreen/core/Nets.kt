@@ -41,11 +41,16 @@ internal object Nets {
     /** A network interface, as far as the rules ask. */
     class Link(val name: String, val index: Int, val addresses: List<InetAddress>, val up: Boolean = true, val loopback: Boolean = false, val pointToPoint: Boolean = false)
 
-    fun links(): List<Link> = runCatching { NetworkInterface.getNetworkInterfaces()?.toList() }.getOrNull().orEmpty().mapNotNull { n ->
-        runCatching { Link(n.name.orEmpty(), n.index, n.interfaceAddresses.mapNotNull { it?.address }, n.isUp, n.isLoopback, n.isPointToPoint) }.getOrNull()
-    }
+    /**
+     * The phone's interfaces, for [want]. Every flag of one costs a socket, and a phone has a dozen it never uses: those of no
+     * interest are left out, unless Tailscale is wanted, whose own address must not be on any other.
+     */
+    fun links(want: Set<Net> = Net.entries.toSet()): List<Link> = runCatching { NetworkInterface.getNetworkInterfaces()?.toList() }.getOrNull().orEmpty()
+        .filter { Net.TAILSCALE in want || LOCAL.containsMatchIn(it.name.orEmpty()) }.mapNotNull { n ->
+            runCatching { Link(n.name.orEmpty(), n.index, n.interfaceAddresses.mapNotNull { it?.address }, n.isUp, n.name == "lo", n.name == "tailscale0" && n.isPointToPoint) }.getOrNull()
+        }
 
-    fun find(want: Set<Net>, links: List<Link> = links(), privileged: Boolean = RootMain.isRootOrShell(android.os.Process.myUid())): List<At> {
+    fun find(want: Set<Net>, links: List<Link> = links(want), privileged: Boolean = RootMain.isRootOrShell(android.os.Process.myUid())): List<At> {
         val live = links.filter { it.up && !it.loopback }
         return want.flatMap { net -> when (net) {
             Net.TAILSCALE -> listOfNotNull(live.filter { it.name.startsWith("tun") }.firstNotNullOfOrNull { l -> l.addresses.firstOrNull(::isTailnet)?.let { at(net, l, it) } }

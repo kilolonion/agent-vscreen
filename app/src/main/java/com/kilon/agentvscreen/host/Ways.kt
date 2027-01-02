@@ -36,17 +36,16 @@ internal object Ways {
     }
 
     /** Every address this phone has at this moment. */
-    fun present(): Set<String> = Nets.links().filter { it.up }.flatMapTo(HashSet()) { l -> l.addresses.map { it.hostAddress.orEmpty() } }
+    fun present(): Set<String> = Nets.links(ApiConfig.nets).filter { it.up }.flatMapTo(HashSet()) { l -> l.addresses.map { it.hostAddress.orEmpty() } }
 
     /** Where it listens, on addresses it still has; the local ones with their link, the phone's own hotspot last. Asks the Gate: not on the main thread. */
     fun listening(ctx: Context, server: ApiServer?, present: Set<String> = present()): List<Pair<ApiServer.Listening, LinkKind?>> =
         server?.listening().orEmpty().filter { it.host in present }.map { it to if (it.net == Net.LAN) linkKind(ctx, it) else null }.sortedBy { (_, k) -> k?.ordinal ?: -1 }
 
     /** Keep the local addresses this phone has now. A known network usually gives the same one again, and a computer may not have asked while the phone was in it. */
-    fun note() {
-        if (Net.LAN !in ApiConfig.nets) return
+    fun note(now: List<String>) {
         val before = ApiConfig.lanRecent
-        val after = recent(before, Nets.find(setOf(Net.LAN)).map { it.host })
+        val after = recent(before, now)
         if (after != before) ApiConfig.lanRecent = after
     }
 
@@ -59,7 +58,6 @@ internal object Ways {
 
     /** What the CLI is given: a line with the hash it compares, then one address and its network per line: the current ones, then the local ones it had lately. */
     fun text(ctx: Context, server: ApiServer?): String {
-        note()
         val now = listening(ctx, server)
         val before = if (Net.LAN in ApiConfig.nets) ApiConfig.lanRecent.map { "http://$it:${now.firstOrNull { l -> l.first.net == Net.LAN }?.first?.port ?: ApiConfig.port}" to Net.LAN.key } else emptyList()
         return text(now.map { (l, _) -> l.url to l.net.key } + listOfNotNull(builtin()?.let { "http://$it:${ApiConfig.port}" to Net.TAILSCALE.key }) + before)

@@ -339,15 +339,17 @@ remote_why() {
 }
 
 # ── a phone that changes its network ───────────────────────────────────────────────────────────────────────────────
-# The phone says where else it can be reached in a signed reply; the list is kept in $CONF_DIR/ways: "<token id> <hash>",
+# The phone says where else it can be reached in a signed reply; the list is kept in $CONF_DIR/ways: "<token id> <hash> [lan]",
 # then "<address> <network>" per line, the current ones first. Only these and the gateway are tried, never a range. When none of them
 # is the phone, the network is asked once, in one signed question only the phone answers (shout).
-# No command goes to another device before it has proved itself: /v2/ping?me=<id>&n=<nonce> answers
+# No command goes to another device before it has proved itself: /v2/ping?q=<sha256hex(K \n nonce \n ask \n K)>&n=<nonce>
+# names no token to whoever has the address now, and answers
 #   you  = sha256hex(K \n nonce \n ping \n K)               it holds this token
 #   here = sha256hex(K \n nonce \n here \n <address> \n K)  and it was asked at this address, so nobody passed it on.
 # An address the phone has named itself must give "here"; one the user set (a name, a forwarded port) may be known to
 # the phone by another address, there "you" is enough.
 WAYS_FILE="$CONF_DIR/ways"
+PQ=
 is_local() { case "$1" in http://127.0.0.1:*|http://localhost:*) return 0 ;; esac; return 1; }
 plain_url() {
   _pu=${1#http://}; [ "$_pu" != "$1" ] || return 1
@@ -355,11 +357,11 @@ plain_url() {
   return 1
 }
 load_ways() {
-  WAYS_HASH=; WAY_LIST=
+  WAYS_HASH=; WAY_LIST=; LAN_OK=
   [ -f "$WAYS_FILE" ] || return 0
   _lw=
   while read -r _u _k _x; do
-    if [ -z "$_lw" ]; then [ "$_u" = "$KID" ] || return 0; WAYS_HASH=$_k; _lw=1; continue; fi
+    if [ -z "$_lw" ]; then [ "$_u" = "$KID" ] || return 0; WAYS_HASH=$_k; LAN_OK=$_x; _lw=1; continue; fi
     plain_url "$_u" || continue
     WAY_LIST="$WAY_LIST$_u $_k
 "
@@ -373,7 +375,9 @@ $WAY_LIST
 EOF
   return 1
 }
-ask_ping() { c -s --connect-timeout "$3" -m 12 -o "$2" "$1/v2/ping?me=$KID&n=$PN" >/dev/null 2>&1 </dev/null; }
+# One question for the whole command, asked with the nonce in $PN.
+question() { take 8; PN=$R; PQ="?q=$(printf '%s\n%s\nask\n%s' "$K" "$PN" "$K" | sha)&n=$PN"; }
+ask_ping() { c -s --connect-timeout "$3" -m 8 -o "$2" "$1/v2/ping$PQ" >/dev/null 2>&1 </dev/null; }
 # proves URL REPLYFILE [strict]
 proves() {
   [ -s "$2" ] || return 1
@@ -401,7 +405,9 @@ $1 "*) return 0 ;; esac
   _wl="$_wl$1 $_wk
 "; _wc=$((_wc + 1))
 }
-# Fetch the list, signed. Addresses it no longer has stay behind the current ones: the phone often gets the same one again.
+# Fetch the list, signed, in place of the old one. It is for the phone to say where it may be looked for: a network the
+# user has closed there is not in it. "lan" in the first line: this client was set up, or moved by the user, over the local
+# network. One that came over Tailscale, which encrypts, never changes to the local network by itself.
 sync_ways() {
   [ -z "$NOSIGN" ] && [ -d "$CONF_DIR" ] && ! is_local "$URL" || return 0
   req GET /v2/ways "$tmp/empty" "$tmp/w.h" "$tmp/w.b" --connect-timeout 5 -m 8 2>/dev/null && [ "$(http_status "$tmp/w.h")" = 200 ] || return 0
@@ -409,11 +415,10 @@ sync_ways() {
   while read -r _u _k _x; do
     case "$_u" in ways) case "$_k" in *[!0-9a-f]*) ;; *) _wh=$_k ;; esac ;; *) add_way "$_u" "$_k" ;; esac
   done < "$tmp/w.b"
-  while read -r _u _k; do add_way "$_u" "$_k"; done <<EOF
-$WAY_LIST
-EOF
+  case "$_wl" in *"$URL lan
+"*) LAN_OK=lan ;; esac
   _wf=$(mktemp "$CONF_DIR/.ways.XXXXXX") || return 0
-  { printf '%s %s\n%s' "$KID" "$_wh" "$_wl" > "$_wf" && mv -f "$_wf" "$WAYS_FILE"; } 2>/dev/null || rm -f "$_wf"
+  { printf '%s %s %s\n%s' "$KID" "$_wh" "$LAN_OK" "$_wl" > "$_wf" && mv -f "$_wf" "$WAYS_FILE"; } 2>/dev/null || rm -f "$_wf"
 }
 # ask_all TIMEOUT [NETWORK]: ask every address of $ASK (one per line) at once; replies in $tmp/way.<line>. Ends with the
 # first that proves itself (of that network, when one is named), not with the last that stays silent.
@@ -426,7 +431,10 @@ ask_all() {
   done <<EOF
 $ASK
 EOF
+  _an=0
   while [ -n "$_pids" ]; do
+    # The network used before has the first word, not the last.
+    _an=$((_an + 1)); [ $_an -lt 12 ] || set -- "$1"
     _left=; for _p in $_pids; do ! kill -0 "$_p" 2>/dev/null || _left="$_left $_p"; done; _pids=$_left
     pick "$2" && break
     [ -z "$_pids" ] || sleep 0.1 2>/dev/null || sleep 1
@@ -489,7 +497,7 @@ EOF
 settle() {
   [ -z "$NOSIGN" ] && [ -n "$TOKEN" ] && ! is_local "$URL" || return 0
   load_ways; _known=; way_net "$URL" && _known=1; _was=$NET
-  take 8; PN=$R
+  question
   # An address in a local network answers at once or not at all.
   _ct=5; [ "$_was" != lan ] || _ct=3
   ask_ping "$URL" "$tmp/way.0" $_ct; _src=$?
@@ -499,10 +507,16 @@ settle() {
   case "$_known:$_said" in :*'"app":"agent-vscreen"'*)
     if req GET /v2/cli "$tmp/empty" "$tmp/verify.h" "$tmp/verify.b" -m 15 2>/dev/null && [ "$(http_status "$tmp/verify.h")" = 200 ]; then port_proven=1; return 0; fi ;;
   esac
-  ASK=$WAY_LIST; FOUND=
+  ASK=; FOUND=; _lan=
+  [ "$_was" != lan ] || LAN_OK=lan
+  while read -r _u _k; do
+    [ -n "$_u" ] && { [ "$_k" != lan ] || [ -n "$LAN_OK" ]; } && ASK="$ASK$_u $_k
+"
+  done <<EOF
+$WAY_LIST
+EOF
   # Only for a phone that lets the local network in.
-  _lan=
-  case "$WAY_LIST" in *' lan
+  case "$ASK" in *' lan
 '*) _lan=1; for _gw in $(gateways | while read -r _g _i; do printf '%s\n' "$_g"; done); do
       way_net "http://$_gw:${URL##*:}" || ASK="${ASK}http://$_gw:${URL##*:} lan
 "
@@ -527,7 +541,7 @@ settle() {
     ?*) echo "vscreen: NOT_READY «$URL 上应答的不是 Agent-VScreen，命令没有发出。|what answers at $URL is not Agent-VScreen; the command was not sent.» $_new" >&2 ;;
     *)
       if [ -n "$PROXY" ]; then case $_src in 5|7|97)
-        echo "vscreen: «连不上本机的代理 $PROXY（curl $_src），请求没有发出去：检查代理是否在运行（例如 userspace tailscaled 的 SOCKS5 端口）。|cannot reach the local proxy $PROXY (curl $_src); the request never left this machine: check the proxy is running (e.g. the SOCKS5 port of a userspace tailscaled).»" >&2; return 3 ;; esac; fi
+        echo "vscreen: «连不上本机的代理 ${PROXY##*@}（curl $_src），请求没有发出去：检查代理是否在运行（例如 userspace tailscaled 的 SOCKS5 端口）。|cannot reach the local proxy ${PROXY##*@} (curl $_src); the request never left this machine: check the proxy is running (e.g. the SOCKS5 port of a userspace tailscaled).»" >&2; return 3 ;; esac; fi
       remote_probe; echo "vscreen: NOT_READY «连不上手机（$URL，curl $_src），命令没有发出。|could not reach the phone ($URL, curl $_src); the command was not sent.» $(remote_why) $_new" >&2 ;;
   esac
   return 3
@@ -545,7 +559,7 @@ if [ "$1" = "move" ] && [ "$#" -ge 2 ]; then
     ASK="$ASK$a -
 "
   done
-  _old=$URL; URL=; take 8; PN=$R; ask_all 5
+  _old=$URL; URL=; question; ask_all 5
   if pick; then
     URL=$FOUND; BASE_URL=$FOUND
     if save_url "$URL"; then echo "«已确认是这台手机，地址已更新为 $URL。|Verified: this is the user's phone. Its address is now $URL.»"
@@ -591,7 +605,9 @@ if [ "$1" = "install" ]; then
     esac
   fi
   [ -n "$code$tok" ] || { echo "«用法: VSCREEN_URL=<地址> VSCREEN_CODE=<接入码> sh -s -- install [--strict] [安装目录] 或 vscreen install [--strict] <令牌> [安装目录]|usage: VSCREEN_URL=<address> VSCREEN_CODE=<code> sh -s -- install [--strict] [dir] or vscreen install [--strict] <token> [dir]»" >&2; exit 2; }
-  if [ -n "$strict" ] && [ -n "$NOSIGN" ]; then
+  # In a local network everybody could read the code, and the phone would refuse it anyway.
+  _lanurl=; case "${BASE_URL#http://}" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) _lanurl=1 ;; esac
+  if [ -n "$NOSIGN" ] && [ -n "$strict$_lanurl" ]; then
     install_failed cli_connect_signing_needed
   fi
   if [ -z "$dest" ]; then
@@ -650,9 +666,9 @@ if [ "$1" = "install" ]; then
     cat "$tmp/check.text" >&2
     install_failed cli_connect_verification_no_write
   fi
-  # A strict install fetches only the authenticated script. Default install keeps support for older phones.
-  if [ -n "$strict" ]; then
-    req GET /v2/cli "$tmp/empty" "$tmp/cli.h" "$stage_bin" -m 15 2>/dev/null
+  # Over a network the script comes signed like everything else. On this phone the default install keeps support for older apps.
+  if [ -n "$strict" ] || { [ -z "$NOSIGN" ] && ! is_local "$URL"; }; then
+    req GET "/v2/cli?via=install" "$tmp/empty" "$tmp/cli.h" "$stage_bin" -m 15 2>/dev/null
     if [ $? -ne 0 ] || [ "$(http_status "$tmp/cli.h" 2>/dev/null)" != 200 ]; then
       install_failed cli_connect_signed_download_failed
     fi
@@ -756,7 +772,7 @@ watch_post() {
     i=0; while [ "$i" -lt "$delay" ] && kill -0 "$1" 2>/dev/null; do sleep 1; i=$((i + 1)); done
     kill -0 "$1" 2>/dev/null || break
     to=8; [ -z "$first" ] || to=5
-    if c -sS -m "$to" -o "$tmp/ping2" "$URL/v2/ping" 2>/dev/null; then
+    if c -sS -m "$to" -o "$tmp/ping2" "$URL/v2/ping$PQ" 2>/dev/null; then
       # An HTTP refusal (e.g. busy) is still a response; only an app ping can supply a PID.
       miss=0
       if grep -q '"app":"agent-vscreen"' "$tmp/ping2"; then
@@ -815,7 +831,7 @@ if [ $rc -ne 0 ]; then
   case "$URL" in
     http://127.0.0.1:*|http://localhost:*) echo "vscreen: NOT_READY «Agent-VScreen 没在运行（$URL，curl $rc）。这不是故障，不用修：请用户打开一次 Agent-VScreen；手机重启过的话先启动 Shizuku。|Agent-VScreen is not running ($URL, curl $rc). This is not a fault and needs no repair: ask the user to open Agent-VScreen once; after a phone restart, start Shizuku first.»" >&2 ;;
     *) if [ -n "$PROXY" ]; then case $rc in 5|7|97)
-         echo "vscreen: «连不上本机的代理 $PROXY（curl $rc），请求没有发出去：检查代理是否在运行（例如 userspace tailscaled 的 SOCKS5 端口）。|cannot reach the local proxy $PROXY (curl $rc); the request never left this machine: check the proxy is running (e.g. the SOCKS5 port of a userspace tailscaled).»" >&2; exit 3 ;; esac; fi
+         echo "vscreen: «连不上本机的代理 ${PROXY##*@}（curl $rc），请求没有发出去：检查代理是否在运行（例如 userspace tailscaled 的 SOCKS5 端口）。|cannot reach the local proxy ${PROXY##*@} (curl $rc); the request never left this machine: check the proxy is running (e.g. the SOCKS5 port of a userspace tailscaled).»" >&2; exit 3 ;; esac; fi
        remote_probe; echo "vscreen: «连不上手机上的 Agent-VScreen（$URL，curl $rc）。$(remote_why)|cannot reach Agent-VScreen on the phone ($URL, curl $rc). $(remote_why en)»" >&2 ;;
   esac
   exit 3

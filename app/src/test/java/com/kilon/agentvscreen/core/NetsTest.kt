@@ -57,7 +57,9 @@ class NetsTest {
             assertFalse("the old address is closed", reach("127.0.0.2", port)); assertTrue("the other network is left alone", l.bound.any { it.socket === kept && it.alive })
             l.bound.first { it.at.host == "127.0.0.4" }.socket.close()
             until("a closed socket is opened again") { l.bound.any { it.at.host == "127.0.0.4" && it.alive } }
-            l.set(emptySet(), listOf(port)); assertTrue(l.bound.isEmpty()); assertFalse(reach("127.0.0.3", port))
+            l.set(emptySet(), listOf(port)); assertTrue(l.bound.isEmpty())
+            // A connection the system took in the moment of closing may still come through.
+            until("closed") { !reach("127.0.0.3", port) }
         } finally { l.stop() }
     }
 }

@@ -62,21 +62,23 @@ internal class PlayerSession(private val context: () -> Context) {
 
     private fun lengthOf(c: MediaController): Long = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
 
-    fun read(pkg: String, user: Int): Playing? = asOurselves {
-        val c = of(pkg, user) ?: return null
+    fun read(pkg: String, user: Int): Playing? = asOurselves { of(pkg, user)?.let(::read) }
+
+    private fun read(c: MediaController): Playing? {
         val s = c.playbackState ?: return null
         val playing = s.state == PlaybackState.STATE_PLAYING
-        val length = lengthOf(c)
+        val about = c.metadata
+        val length = about?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
         val at = s.position + if (playing) ((SystemClock.elapsedRealtime() - s.lastPositionUpdateTime) * s.playbackSpeed).toLong() else 0L
-        Playing(playing, s.state == PlaybackState.STATE_BUFFERING || s.state == PlaybackState.STATE_CONNECTING,
+        return Playing(playing, s.state == PlaybackState.STATE_BUFFERING || s.state == PlaybackState.STATE_CONNECTING,
             at.coerceAtLeast(0L).let { if (length > 0L) it.coerceAtMost(length) else it }, length, s.playbackSpeed, s.actions,
-            c.metadata?.description?.title?.toString().orEmpty())
+            about?.description?.title?.toString().orEmpty())
     }
 
     /** False when the app has no session, or its player does not take [what]. */
     fun tell(pkg: String, user: Int, what: Int, value: Long): Boolean = asOurselves {
         val c = of(pkg, user) ?: return false
-        val now = read(pkg, user) ?: return false
+        val now = read(c) ?: return false
         val t = c.transportControls
         when (what) {
             SEEK -> if (now.seeks) t.seekTo(value.coerceAtLeast(0L)) else return false

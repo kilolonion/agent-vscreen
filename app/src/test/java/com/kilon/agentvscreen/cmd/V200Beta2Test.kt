@@ -435,7 +435,7 @@ class V200Beta2Test {
 
     @Test
     fun serviceGateBinderTransactionLifecycleAndProtocolVersion() {
-        assertEquals(43, VScreenDisplayService.PROTOCOL)
+        assertEquals(44, VScreenDisplayService.PROTOCOL)
         assertEquals(VScreenDisplayService.PLAYER, VScreenDisplayService.LAST_CALL)
         val svc = VScreenDisplayService().apply { ownAppUidFn = { android.os.Binder.getCallingUid() } }
         val wantPort = freePort()

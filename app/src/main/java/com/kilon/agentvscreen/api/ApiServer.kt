@@ -765,13 +765,18 @@ class ApiServer(private val ctx: Context) {
             "/", "/v1/ping", "/v2/ping" -> return Resp.json(JSONObject().put("ok", true).put("app", "agent-vscreen")
                 // 1.4.0-beta15: proof that this instance holds the caller's token (the CLI looks along the port span and
                 // takes only the one that answers this): sha256hex(K \n n \n ping \n K). Says nothing to anyone else.
-                .also { o -> val kid = r.q("me"); val n = r.q("n")
-                    if (kid != null && n != null && n.length in 8..64 && n.all { it.isLetterOrDigit() })
-                        Tokens.byId(kid)?.takeIf { !it.publicOnly && it.key.isNotEmpty() }?.let { t ->
-                            o.put("you", Tokens.sha256("${t.key}\n$n\nping\n${t.key}"))
-                            // For another device: the same, bound to the address it called.
-                            com.kilon.agentvscreen.host.Ways.calledAt(r)?.let { at -> o.put("here", com.kilon.agentvscreen.host.Ways.here(t.key, n, at)) }
-                        } }
+                // Another device does not name its token, which would tell whoever has the address now who is looking:
+                // it asks with q = sha256hex(K \n n \n ask \n K).
+                .also { o -> val n = r.q("n")?.takeIf { it.length in 8..64 && it.all { c -> c.isLetterOrDigit() } }; val q = r.q("q")
+                    val t = if (n == null) null else if (r.remote) q?.let { Tokens.list.value.firstOrNull { t -> !t.publicOnly && !t.revoked && !t.expired && t.key.isNotEmpty() && constTimeEq(it.lowercase(), Tokens.sha256("${t.key}\n$n\nask\n${t.key}")) } }
+                        else r.q("me")?.let(Tokens::byId)?.takeIf { !it.publicOnly && it.key.isNotEmpty() }
+                    if (t != null) {
+                        o.put("you", Tokens.sha256("${t.key}\n$n\nping\n${t.key}"))
+                        // For another device: the same, bound to the address it called.
+                        com.kilon.agentvscreen.host.Ways.calledAt(r)?.let { at -> o.put("here", com.kilon.agentvscreen.host.Ways.here(t.key, n!!, at)) }
+                    }
+                    // Whoever else is in the local network learns no more than that something answers here.
+                    if (r.net == Net.LAN) { if (t != null) o.put("pid", android.os.Process.myPid()); return Resp.json(o) } }
                 .put("version", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE).put("pid", android.os.Process.myPid())
                 .put("time", System.currentTimeMillis() / 1000).put("api", JSONArray(listOf("v2", "v1")))
                 // 1.3: ready + the codes of what blocks (no details before the token is checked).
@@ -796,7 +801,7 @@ class ApiServer(private val ctx: Context) {
                 else if (r.path == "/v2/cli") {
                     if (com.kilon.agentvscreen.host.ThermalGuard.locked)
                         Resp.err(503, "THERMAL_STOP", com.kilon.agentvscreen.host.ThermalGuard.reason(), com.kilon.agentvscreen.host.ThermalGuard.thermalErrorData())
-                    else r.admit(HttpAdmission.Lane.NORMAL) ?: Resp.text(cliScript())
+                    else r.admit(HttpAdmission.Lane.NORMAL) ?: Resp.text(cliScript()).also { if (r.q("via") == "install") AgentLedger.installed(auth.token.id) }
                 }
                 else r.admit(HttpAdmission.Lane.CONTROL) ?: run {
                     val ready = com.kilon.agentvscreen.host.Readiness.passive(ctx)
@@ -839,7 +844,7 @@ class ApiServer(private val ctx: Context) {
     /** Tells the CLI whether its list of this phone's addresses is the current one. Only a hint: the list itself comes signed. */
     private fun waysHash(): String {
         val now = android.os.SystemClock.elapsedRealtime()
-        waysSeen?.let { (at, hash) -> if (now - at < 3_000L) return hash }
+        waysSeen?.let { (at, hash) -> if (now - at < 10_000L) return hash }
         return com.kilon.agentvscreen.host.Ways.run { hash(text(ctx, this@ApiServer)) }.also { waysSeen = now to it }
     }
     @Volatile private var waysSeen: Pair<Long, String>? = null
@@ -904,9 +909,8 @@ class ApiServer(private val ctx: Context) {
             JSONObject()
                 .put("ok", true)
                 .apply { if (redeemed != null) put("sealed", redeemed.seal(rawToken, nonce!!)).put("proof", redeemed.proof(rawToken, nonce)) else put("token", rawToken) }
-                .put("token_id", tok.id)
-                .put("name", tok.name)
-                .put("level", tok.level),
+                // Readable on the way in a local network, and of no use to the CLI.
+                .apply { if (r.net?.encrypted != false) put("token_id", tok.id).put("name", tok.name).put("level", tok.level) },
         )
     }
 

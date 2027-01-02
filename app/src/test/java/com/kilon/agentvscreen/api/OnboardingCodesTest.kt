@@ -256,8 +256,9 @@ class OnboardingCodesTest {
             assertEquals("signed comes in", 200, apiServer.route(asked).status)
             assertEquals("a deferred run keeps where it came from", lan, DeferredCaller(asked).request()?.net)
             // The proof the CLI asks for before it sends a command: for the address it called, and never to this phone itself.
-            val ping = JSONObject(String(apiServer.route(lanReq("GET", "/v2/ping?me=${t.id}&n=abcdef0123456789")).body))
+            val ping = JSONObject(String(apiServer.route(lanReq("GET", "/v2/ping?q=${Tokens.sha256("${t.key}\nabcdef0123456789\nask\n${t.key}")}&n=abcdef0123456789")).body))
             assertEquals(Tokens.sha256("${t.key}\nabcdef0123456789\nhere\n192.168.1.7\n${t.key}"), ping.getString("here"))
+            assertEquals("a stranger learns nothing, nor whose token it is", setOf("ok", "app"), JSONObject(String(apiServer.route(lanReq("GET", "/v2/ping?me=${t.id}&n=abcdef0123456789")).body)).keys().asSequence().toSet())
             assertFalse(JSONObject(String(apiServer.route(localReq("GET", "/v2/ping?me=${t.id}&n=abcdef0123456789")).body)).has("here"))
         } finally { ApiConfig.openNet(lan, false); ApiConfig.tailnetMode = com.kilon.agentvscreen.host.Tailnet.Mode.OFF; ApiConfig.remoteSigned = true }
     }

@@ -232,6 +232,21 @@ class GateNetsTest {
         } finally { gate.stop() }
     }
 
+    /** Programs that look for devices knock at every port of a local network; each would have woken the sleeping app. */
+    @Test
+    fun aKnockWithoutARequestWakesNobody() {
+        val wakes = AtomicInteger(0); val now = AtomicLong(10_000L)
+        val gate = Gate(service = null, clock = { now.get() }, shell = { _, _ -> wakes.incrementAndGet(); 0 }, startWatchThread = false,
+            findNets = { listOf(Nets.At(Net.LAN, InetAddress.getByName("127.0.0.2"), 3)) }, peerOk = { _, _ -> true })
+        try {
+            gate.setNets(setOf(Net.LAN), "knock-token")
+            val port = gate.start(freePort("127.0.0.2"), freePort(), "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35)
+            now.addAndGet(Gate.BEAT_STALE_MS + 500L); val before = wakes.get()
+            repeat(3) { Socket("127.0.0.2", port).close() }
+            Thread.sleep(400); assertEquals(before, wakes.get())
+        } finally { gate.stop() }
+    }
+
     @Test
     fun otherDevicesCannotTakeEveryPlace() {
         // The app side accepts and says nothing, so every connection stays open.

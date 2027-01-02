@@ -615,7 +615,8 @@ def lan():
         return shell("printf '%s' | nc -w 5 %s %s" % (req, ip, port), timeout=30)
 
     n = "0123456789abcdef"
-    check("the address proves itself", h(k, n, "here", ip, k) in get("/v2/ping?me=%s&n=%s" % (kid, n)))
+    check("the address proves itself", h(k, n, "here", ip, k) in get("/v2/ping?q=%s&n=%s" % (h(k, n, "ask", k), n)))
+    check("a stranger learns nothing", "version" not in get("/v2/ping"))
     check("no bare token in a local network", "SIGNATURE_REQUIRED" in get("/v2/ready", Authorization="Bearer " + TOKEN))
     ts = shell("date", "+%s")
     nonce = "abcdef0123456789"

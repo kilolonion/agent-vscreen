@@ -285,7 +285,8 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
                 small.recycle()
                 if (changed || SystemClock.elapsedRealtime() - t0 > 2_000L) { deck.nap(200); return at }
             }
-            deck.nap(100)
+            // Asking the player, or its page, costs more than looking at the picture.
+            deck.nap(if (SystemClock.elapsedRealtime() - t0 < 1_500L) 100 else 300)
         }
         return deck.now()?.atMs?.takeIf { deck.bySession && Math.abs(it - at) >= 5_000L } ?: at
     }
@@ -453,15 +454,15 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
                 if (now != null && (now.second != seen || every != null && at >= due)) {
                     if (now.second != seen) stillSince = SystemClock.elapsedRealtime()
                     seen = now.second
-                    val cell = cut(now.first, a, detail.cellSide)
-                    val tiny = VScreenPerception.small(cell, 64)
+                    // Most frames are looked at only, and for that a tiny copy will do; at a fixed rate not even that.
+                    val tiny = if (every == null) cut(now.first, a, 64) else null
                     // Asked for a rate: every tick. Else a new scene at once, and one in a while of a long one.
-                    val scene = every == null && shots.size < (most * 3).coerceAtMost(120) && at - (due - gap) >= gap / 3 && kept?.let { Change.ratio(it, tiny) >= Change.PAGE_OVER_MOTION } ?: true
+                    val scene = every == null && shots.size < (most * 3).coerceAtMost(120) && at - (due - gap) >= gap / 3 && kept?.let { Change.ratio(it, tiny!!) >= Change.PAGE_OVER_MOTION } ?: true
                     if (at >= due || scene) {
-                        shots += Shot(at, cell, null)
+                        shots += Shot(at, cut(now.first, a, detail.cellSide), null)
                         due = if (every != null) maxOf(due + gap, at - gap / 2) else at + gap
                         kept?.recycle(); kept = tiny
-                    } else { cell.recycle(); tiny.recycle() }
+                    } else tiny?.recycle()
                     if (real - readAt >= READ_EVERY_MS) {
                         readAt = real
                         if (reads.count { !it.second.isDone } < WAITING) words(now.first, strip)?.let { reads += at to it } else dropped++
@@ -543,7 +544,7 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
     private companion object {
         const val READ_EVERY_MS = 400L
         /** Pictures waiting to be read at one time. */
-        const val WAITING = 6
+        const val WAITING = 3
         const val MAX_WORDS = 6_000
     }
 }

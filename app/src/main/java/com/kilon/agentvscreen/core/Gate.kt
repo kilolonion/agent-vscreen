@@ -712,7 +712,9 @@ internal class Gate(
                 sendNotReady(client)
                 return
             }
-            if (tryWakeAndForward(client, requireNewBeat = false, at = at)) return
+            // Things that only knock are common in a local network; the app is woken for a request.
+            val first = if (at == null) -1 else firstByte(client).also { if (it < 0) return }
+            if (tryWakeAndForward(client, requireNewBeat = false, at = at, first = first)) return
             sendNotReady(client)
         } finally {
             openSockets.remove(client)
@@ -721,11 +723,19 @@ internal class Gate(
         }
     }
 
-    private fun tryWakeAndForward(client: Socket, requireNewBeat: Boolean, at: Nets.At?): Boolean {
+    /** What [client] sends first; -1 when nothing comes. */
+    private fun firstByte(client: Socket): Int = try {
+        client.soTimeout = FIRST_BYTE_MS
+        client.getInputStream().read().also { client.soTimeout = 0 }
+    } catch (_: IOException) { -1 }
+
+    /** [first]: a byte already taken from [client], or -1. */
+    private fun tryWakeAndForward(client: Socket, requireNewBeat: Boolean, at: Nets.At?, first: Int = -1): Boolean {
         if (!ensureAwake(requireNewBeat)) return false
         val snap = forwardTarget
         val up = connectInternalWithAck(snap.internalPort) ?: return false
         if (at != null && !writeNetPreface(up, client, at, snap)) return false
+        if (first >= 0) try { up.getOutputStream().write(first) } catch (_: IOException) { runCatching { up.close() }; return false }
         relayConfirmed(client, up)
         return true
     }
@@ -1023,6 +1033,7 @@ internal class Gate(
         const val NET_PREFACE_BYTE = 0x01
         const val ACCEPT_ACK_MS = 300
         const val NET_WATCH_MS = 10_000L
+        private const val FIRST_BYTE_MS = 3_000
         const val COPY_BUF_SIZE = 16_384
         const val WAKE_POLL_MS = 100L
         const val WAKE_WAIT_MS = 3_000L

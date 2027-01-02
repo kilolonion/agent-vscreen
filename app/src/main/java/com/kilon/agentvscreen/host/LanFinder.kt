@@ -26,15 +26,18 @@ import java.net.SocketTimeoutException
  * before it sends a command.
  *
  * The socket listens while the local network is open and the service runs. Wi-Fi chips drop multicast to save power,
- * most surely with the screen off; the lock against that is held for a while after a change of address only.
+ * most surely with the screen off; the lock against that costs power for every packet of the network, so it is held for a
+ * few minutes after a change of address only, and longer where the user is about to connect a computer.
  */
 internal object LanFinder {
     /** In the range for local use of RFC 2365. */
     const val GROUP = "239.255.76.86"
     const val PORT = 18766
-    private const val LOCK_MS = 10 * 60_000L
-    private const val LOOK_MS = 5_000
+    private const val MOVED_MS = 3 * 60_000L
+    private const val PAGE_MS = 10 * 60_000L
+    private const val LOOK_MS = 15_000
     private const val TAG = "LanFinder"
+    private val WIRED = listOf("eth", "usb", "rndis", "ncm", "bt")
 
     @Volatile private var loop: LoopWatchdog.Handle? = null
     @Volatile private var lockUntil = 0L
@@ -50,7 +53,8 @@ internal object LanFinder {
     }
 
     /** The user is about to connect a computer. */
-    fun expect() { lockUntil = SystemClock.elapsedRealtime() + LOCK_MS }
+    fun expect() = hold(PAGE_MS)
+    private fun hold(ms: Long) { lockUntil = maxOf(lockUntil, SystemClock.elapsedRealtime() + ms) }
 
     @SuppressLint("WifiManagerLeak") // the application's context
     private fun listen(ctx: Context, c: LoopWatchdog.LoopContext) {
@@ -60,18 +64,23 @@ internal object LanFinder {
         MulticastSocket(null as java.net.SocketAddress?).use { s ->
             s.reuseAddress = true; s.bind(InetSocketAddress(PORT)); s.soTimeout = LOOK_MS
             val buf = ByteArray(600)
+            var looked = -LOOK_MS.toLong(); var wifi = false
             try {
                 while (c.active && Net.LAN in ApiConfig.nets) {
                     c.beat()
-                    val now = Nets.find(setOf(Net.LAN)).associate { it.host to it.iface }
-                    if (now.keys != joined.keys) {
+                    val since = SystemClock.elapsedRealtime()
+                    val now = if (since - looked >= LOOK_MS) { looked = since; Nets.find(setOf(Net.LAN)).associate { it.host to it.iface } } else null
+                    if (now != null && now.keys != joined.keys) {
                         joined.values.distinctBy { it.name }.forEach { i -> quiet("LanFinder:leave") { s.leaveGroup(group, i) } }
                         joined = now.entries.mapNotNull { (host, name) -> runCatching { NetworkInterface.getByName(name) }.getOrNull()?.let { host to it } }.toMap()
-                        joined.values.distinctBy { it.name }.forEach { i -> runCatching { s.joinGroup(group, i) }.onFailure { AppLogger.info(TAG, "cannot listen on ${i.name}: ${it.message}") } }
+                        val heard = joined.values.distinctBy { it.name }.filter { i -> runCatching { s.joinGroup(group, i) }.onFailure { AppLogger.info(TAG, "cannot listen on ${i.name}: ${it.message}") }.isSuccess }
                         listening = joined.keys.toList()
-                        if (joined.isNotEmpty()) expect()
+                        Ways.note(listening)
+                        // Only Wi-Fi drops anything.
+                        wifi = heard.any { i -> WIRED.none { i.name.startsWith(it) } }
+                        hold(MOVED_MS)
                     }
-                    val hold = SystemClock.elapsedRealtime() < lockUntil && joined.isNotEmpty()
+                    val hold = wifi && since < lockUntil
                     if (lock != null && lock.isHeld != hold) quiet("LanFinder:lock") { if (hold) lock.acquire() else lock.release() }
                     val p = DatagramPacket(buf, buf.size)
                     try { s.receive(p) } catch (_: SocketTimeoutException) { continue }
@@ -82,7 +91,7 @@ internal object LanFinder {
                     val (host, iface) = joined.entries.firstOrNull { (_, i) -> sameSubnet(i, from) }?.toPair() ?: continue
                     val say = answer(name, System.currentTimeMillis() / 1000, Tokens.list.value.filter { !it.publicOnly && !it.revoked && !it.expired && it.key.isNotEmpty() }.map { it.key },
                         "http://$host:${HostService.server?.boundPort?.takeIf { it > 0 } ?: ApiConfig.port}") ?: continue
-                    runCatching { reply(ctx, host, iface, p, say) }.onSuccess { answered++ }.onFailure { AppLogger.info(TAG, "no answer to ${from.hostAddress}: ${it.message}") }
+                    runCatching { reply(ctx, host, iface, p, say) }.onSuccess { answered++ }.onFailure { AppLogger.info(TAG, "could not answer: ${it.message}") }
                 }
             } finally {
                 listening = emptyList()

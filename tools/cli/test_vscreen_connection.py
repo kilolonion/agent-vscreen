@@ -65,7 +65,14 @@ class Phone(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         uri = urlsplit(self.path)
         if uri.path == "/v2/ping":
-            n = parse_qs(uri.query).get("n", [None])[0]
+            q = parse_qs(uri.query)
+            n = q.get("n", [None])[0]
+            if "q" in q:  # from another device, which does not name its token
+                assert "me" not in q and self.server.here is not None
+                if q["q"][0] != check_hash(self.server.key, n, "ask", self.server.key):
+                    self.record("stranger")
+                    self.reply(200, b'{"ok":true,"app":"agent-vscreen"}')
+                    return
             self.record("challenge" if n else "health")
             body = dict(app="agent-vscreen", pid=self.server.pid)
             if n:
@@ -490,7 +497,7 @@ class ConnectionTest(unittest.TestCase):
 
     def test_a_new_address_the_phone_named_before_is_found_and_kept(self):
         a, b_url = self.joined()
-        self.assertEqual([f"{'main'} {a.ways.split()[1]}", f"{a.url} lan", f"{b_url} lan"], (self.cfg.parent / "ways").read_text().splitlines())
+        self.assertEqual([f"{'main'} {a.ways.split()[1]} lan", f"{a.url} lan", f"{b_url} lan"], (self.cfg.parent / "ways").read_text().splitlines())
         self.assertEqual(0, self.cli("guide").returncode)
         self.assertEqual(["challenge", "/v2/run"], a.trace)  # verified first; the list is the current one
         self.close(a)
@@ -501,8 +508,7 @@ class ConnectionTest(unittest.TestCase):
         self.assertIn(f"the phone was found at {b.url} (lan) and verified", p.stderr)
         self.assertEqual(["challenge", "/v2/run", "ways"], b.trace)
         self.assertEqual(b.url, self.saved())
-        # The address it no longer has is remembered behind the current one: coming back needs nothing either.
-        self.assertEqual([f"{b.url} lan", f"{a.url} lan"], (self.cfg.parent / "ways").read_text().splitlines()[1:])
+        self.assertEqual([f"{b.url} lan"], (self.cfg.parent / "ways").read_text().splitlines()[1:])
         p = self.cli("guide")
         self.assertEqual((0, ""), (p.returncode, p.stderr))
 
@@ -534,7 +540,7 @@ class ConnectionTest(unittest.TestCase):
         router = self.elsewhere("127.0.0.8", token="someone-else")
         self.gateway("127.0.0.8")
         self.assertEqual(3, self.cli("guide").returncode)
-        self.assertEqual(["challenge"], router.trace)
+        self.assertEqual(["stranger"], router.trace)
 
     def in_network(self, url, key=None, false_proof=False):
         """A phone that hears the question asked to the whole network, as LanFinder.kt does."""
@@ -603,6 +609,24 @@ class ConnectionTest(unittest.TestCase):
             self.assertLess(time.monotonic() - t0, 2.5)
         self.assertIn("/v2/run", b.trace)
 
+    def test_what_came_over_tailscale_does_not_change_to_the_local_network_by_itself(self):
+        a = self.elsewhere("127.0.0.2")
+        self.port = a.server_port
+        b = self.elsewhere("127.0.0.3")
+        body = f"{a.url} tailscale\n{b.url} lan\n"
+        a.ways = b.ways = f"ways {sha(body.encode())[:16]}\n{body}"
+        self.assertEqual(0, self.install(TOKEN, str(self.bin), VSCREEN_URL=a.url).returncode)
+        del self.env["VSCREEN_URL"]
+        self.close(a)
+        self.gateway("127.0.0.3")
+        heard = self.in_network(b.url)
+        self.assertEqual(3, self.cli("guide").returncode)
+        self.assertEqual(([], []), (b.trace, heard))
+        # The user's own word changes that, for good.
+        self.assertEqual(0, self.cli("move", b.url).returncode)
+        self.assertEqual(0, self.cli("guide").returncode)
+        self.assertTrue((self.cfg.parent / "ways").read_text().splitlines()[0].endswith(" lan"))
+
     def test_a_stranger_at_the_old_address_gets_no_command(self):
         a, b_url = self.joined()
         self.close(a)
@@ -613,7 +637,7 @@ class ConnectionTest(unittest.TestCase):
         self.assertIn("BAD_TOKEN", p.stderr)
         self.assertIn("the command was not sent", p.stderr)
         self.assertIn("vscreen move", p.stderr)
-        self.assertEqual(["challenge"], other.trace)
+        self.assertEqual(["stranger"], other.trace)
         # And the phone is still found where it is now.
         b = self.elsewhere("127.0.0.3")
         self.assertEqual(0, self.cli("guide").returncode)
@@ -645,7 +669,7 @@ class ConnectionTest(unittest.TestCase):
         self.assertEqual(new.url, self.saved())
         self.assertIn(f"{new.url} lan", (self.cfg.parent / "ways").read_text())
         self.assertEqual(0, self.cli("guide").returncode)
-        self.assertEqual(["challenge"], stranger.trace)
+        self.assertEqual(["stranger"], stranger.trace)
         for bad in ("http://evil.example:18765", "https://127.0.0.5:1", "127.0.0.5;id", "http://127.0.0.5:1/x"):
             self.assertEqual(2, self.cli("move", bad).returncode, bad)
         self.assertEqual(0o600, self.cfg.stat().st_mode & 0o777)

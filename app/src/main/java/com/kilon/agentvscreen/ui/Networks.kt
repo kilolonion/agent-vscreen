@@ -47,6 +47,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import androidx.lifecycle.repeatOnLifecycle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Copy
@@ -85,7 +86,7 @@ private fun nameOf(k: Ways.LinkKind) = when (k) {
 }
 
 /** A way an agent on another device can take: what it is called, the address it uses, and the network when this phone itself listens in it. */
-internal class RemoteWay(val name: String, val base: String, val net: Net?)
+internal data class RemoteWay(val name: String, val base: String, val net: Net?)
 
 /** The way the user chose, or the first while nothing is chosen. One that is gone is not replaced by another: the setup message would name an address nobody picked. */
 internal fun chosenWay(ways: List<RemoteWay>, base: String?): RemoteWay? = if (base == null) ways.firstOrNull() else ways.firstOrNull { it.base == base }
@@ -97,15 +98,17 @@ internal fun rememberRemoteWays(mode: Tailnet.Mode, nets: Set<Net>): List<Remote
     val ctx = LocalContext.current
     val ts by Tailnet.status.collectAsState()
     var seen by remember { mutableStateOf<List<RemoteWay>>(emptyList()) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(nets) {
-        while (true) {
+        if (nets.isEmpty()) { seen = emptyList(); return@LaunchedEffect }
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { while (true) {
             val (now, has) = withContext(Dispatchers.IO) {
                 val has = Ways.present()
                 Ways.listening(ctx, HostService.server, has).map { (l, k) -> RemoteWay(listOfNotNull(l.net.label, k?.let(::nameOf)).joinToString(" · "), l.url, l.net) } to has
             }
             seen = now + seen.filter { old -> old.net in nets && now.none { it.base == old.base } && old.base.substringAfter("://").substringBeforeLast(':') in has }
             delay(1_000)
-        }
+        } }
     }
     val builtin = ts.ip?.takeIf { ts.loggedIn && mode == Tailnet.Mode.BUILTIN }?.let { "http://$it:${ApiConfig.port}" }
     var last by remember(mode) { mutableStateOf<String?>(null) }

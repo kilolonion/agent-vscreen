@@ -46,7 +46,7 @@ object AgentGuide {
             if (others.isEmpty()) null else "If nothing answers there, my phone can also be reached at ${others.joinToString(" or ")}: use that address in its place.",
             if (shell) "On Windows, run the line in Git Bash (for example \"C:\\Program Files\\Git\\bin\\bash.exe\" -lc '<the line>'), not in PowerShell or cmd: it needs sh and curl." else null,
             if (where == null || !shell) null else "When my phone changes networks, vscreen looks for it at the addresses it has given before; if it cannot find it, it says what to ask me for. Nothing has to be set up again.",
-            if (where == null) null else "If it cannot be reached, tell me which address you tried and this device's own IP address.")
+            if (where == null) null else "If it cannot be reached, tell me which address you tried and whether this device is in the same network.")
         return if (lines.isEmpty()) "" else "\n\nAbout the connection:\n" + lines.joinToString("\n") { "- $it" }
     }
 
