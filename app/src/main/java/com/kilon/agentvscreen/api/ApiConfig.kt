@@ -161,6 +161,11 @@ object ApiConfig {
         get() = prefs.getString("tailnet_peers", "").orEmpty().split(',', '\n', ' ').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
         set(v) { prefs.edit().putString("tailnet_peers", v.joinToString(",")).apply() }
 
+    /** The local addresses this phone had lately, the latest first ([com.kilon.agentvscreen.host.Ways.recent]). */
+    internal var lanRecent: List<String>
+        get() = prefs.getString("lan_recent", null)?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
+        set(v) { prefs.edit().putString("lan_recent", v.joinToString(",")).apply() }
+
     /** Is [host] a name this phone answers to in [net]. A local network has none that a web page could not also claim. */
     internal fun hostOk(net: Net, host: String): Boolean = when (net) {
         Net.TAILSCALE -> host.endsWith(".ts.net") || ownSuffix(host)

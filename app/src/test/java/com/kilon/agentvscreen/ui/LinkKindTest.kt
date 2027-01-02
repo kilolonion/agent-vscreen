@@ -38,4 +38,12 @@ class LinkKindTest {
         assertEquals(t.lines()[0], "ways " + Ways.hash(t))
         assertEquals(16, Ways.hash(t).length)
     }
+
+    /** A computer that never asked while the phone was in a network still learns the address it had there. */
+    @Test fun thePhoneRemembersItsLatestLocalAddresses() {
+        assertEquals(listOf("b", "a"), Ways.recent(listOf("a"), listOf("b")))
+        assertEquals("nothing new, nothing written", listOf("b", "a", "c"), Ways.recent(listOf("b", "a", "c"), listOf("a", "b")))
+        assertEquals("one in use again is not the next to go", listOf("b", "a"), Ways.recent(listOf("a", "b"), listOf("b")))
+        assertEquals(listOf("f", "a", "b", "c", "d"), Ways.recent(listOf("a", "b", "c", "d", "e"), listOf("f")))
+    }
 }

@@ -53,7 +53,7 @@ object AgentGuide {
     /** What the user sends after a change of network: no secret in it, and the address is taken only once the phone has proved itself there. */
     internal fun moved(bases: List<String>): String = "My phone has changed networks, so its address is new. The pairing stays as it is: do not set it up again. Run this line (on Windows in Git Bash):\n" +
         "vscreen move ${bases.joinToString(" ")}\n" +
-        "It checks that my phone really is at that address before it saves it. If the command is not found, try ~/.local/bin/vscreen. Then go on with what you were doing."
+        "One of these addresses is enough. It checks that my phone really is there before it saves the address. If the command is not found, try ~/.local/bin/vscreen. Then go on with what you were doing."
 
     /** Local port fallback span (`port .. port + PORT_SPAN - 1`), or null for remote addresses. */
     private fun localPortRange(base: String): Pair<Int, Int>? {

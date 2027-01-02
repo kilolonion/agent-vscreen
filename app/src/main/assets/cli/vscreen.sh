@@ -322,6 +322,7 @@ check_connection() {
 # from "the node is up but the app does not answer". Either way the user gets the one place to look.
 remote_probe() {
   _rh=$(printf '%s' "$URL" | sed 's#^[a-z]*://##; s#[:/].*##'); _rv=
+  case "$_rh" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) _rv=lan; return 0 ;; esac
   if command -v tailscale >/dev/null 2>&1; then
     # Only a ping that went out and got nothing back says "offline"; a tailscale command that cannot reach its own
     # daemon (userspace or another socket) knows nothing about the phone.
@@ -332,6 +333,7 @@ remote_why() {
   case $_rv in
     up) echo "The phone is online in Tailscale, but Agent-VScreen did not answer: the app may be frozen or restarting, or the privileged service may need a moment. Ask the user to open Agent-VScreen." ;;
     down) echo "The phone's Tailscale node is offline. Usually a setting or state rather than a fault: the service is Off, or it is On demand without remote wake enabled under Settings > General > Running & close behavior (or the privileged service is not ready, the phone is offline, or Tailscale needs signing in again). Ask the user to check the top of Agent-VScreen's home page and Running & close behavior." ;;
+    lan) echo "The phone did not answer at its local address. This device and the phone are probably in different networks: both have to be on the same Wi-Fi, or this device on the phone's hotspot; no VPN and no Tailscale is needed. It is also possible that the service is Off." ;;
     *) echo "The phone did not answer. Usually a setting or state rather than a fault: the service is Off, or it is On demand without the matching remote wake toggle enabled under Settings > General > Running & close behavior (or the privileged service is not ready, the phone is offline, Tailscale signed out, or the OS froze the app). Ask the user to check Agent-VScreen's home page and Running & close behavior." ;;
   esac
 }
@@ -493,7 +495,7 @@ if [ "$1" = "move" ] && [ "$#" -ge 2 ]; then
     else echo "«已确认是这台手机。地址由 VSCREEN_URL 指定，请改为 $URL。|Verified: this is the user's phone. VSCREEN_URL sets the address here: change it to $URL.»"; fi
     sync_ways; exit 0
   fi
-  echo "vscreen: NOT_READY «这些地址上没有找到这台手机，仍使用 $_old。请确认这台设备与手机在同一网络。|the user's phone was not found at these addresses; still using $_old. Check that this device is on the same network as the phone.»" >&2
+  echo "vscreen: NOT_READY «这些地址上没有找到这台手机，仍使用 $_old。请确认这台设备与手机在同一网络；手机在复制消息后又换过网络时，请重新复制。|the user's phone was not found at these addresses; still using $_old. This device and the phone have to be on the same Wi-Fi, or this device on the phone's hotspot; only a 100.x address needs Tailscale here. If the phone joined another network after the message was copied, ask the user to copy it again.»" >&2
   exit 3
 fi
 

@@ -42,12 +42,28 @@ internal object Ways {
     fun listening(ctx: Context, server: ApiServer?, present: Set<String> = present()): List<Pair<ApiServer.Listening, LinkKind?>> =
         server?.listening().orEmpty().filter { it.host in present }.map { it to if (it.net == Net.LAN) linkKind(ctx, it) else null }.sortedBy { (_, k) -> k?.ordinal ?: -1 }
 
+    /** Keep the local addresses this phone has now. A known network usually gives the same one again, and a computer may not have asked while the phone was in it. */
+    fun note() {
+        if (Net.LAN !in ApiConfig.nets) return
+        val before = ApiConfig.lanRecent
+        val after = recent(before, Nets.find(setOf(Net.LAN)).map { it.host })
+        if (after != before) ApiConfig.lanRecent = after
+    }
+
+    /** [now] in front of what was there [before]; the same list while nothing changed. */
+    fun recent(before: List<String>, now: List<String>): List<String> = if (before.take(now.size).toSet() == now.toSet()) before else (now + before).distinct().take(RECENT)
+    private const val RECENT = 5
+
     /** The built-in node's address; it is no [Net]. */
     private fun builtin(): String? = Tailnet.status.value.takeIf { it.loggedIn && ApiConfig.tailnetMode == Tailnet.Mode.BUILTIN }?.ip
 
-    /** What the CLI is given: a line with the hash it compares, then one address and its network per line. */
-    fun text(ctx: Context, server: ApiServer?): String =
-        text(listening(ctx, server).map { (l, _) -> l.url to l.net.key } + listOfNotNull(builtin()?.let { "http://$it:${ApiConfig.port}" to Net.TAILSCALE.key }))
+    /** What the CLI is given: a line with the hash it compares, then one address and its network per line: the current ones, then the local ones it had lately. */
+    fun text(ctx: Context, server: ApiServer?): String {
+        note()
+        val now = listening(ctx, server)
+        val before = if (Net.LAN in ApiConfig.nets) ApiConfig.lanRecent.map { "http://$it:${now.firstOrNull { l -> l.first.net == Net.LAN }?.first?.port ?: ApiConfig.port}" to Net.LAN.key } else emptyList()
+        return text(now.map { (l, _) -> l.url to l.net.key } + listOfNotNull(builtin()?.let { "http://$it:${ApiConfig.port}" to Net.TAILSCALE.key }) + before)
+    }
 
     fun text(ways: List<Pair<String, String>>): String = ways.distinctBy { it.first }.joinToString("") { (url, net) -> "$url $net\n" }.let { "ways ${Tokens.sha256(it).take(16)}\n$it" }
     fun hash(text: String): String = text.substringBefore('\n').substringAfter(' ')

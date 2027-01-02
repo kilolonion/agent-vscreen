@@ -125,6 +125,9 @@ internal class NetListeners(
         bound.forEach(::close); bound = emptyList()
     }
 
+    /** Look at the addresses now. For whoever asks where it listens: a network joined a moment ago is part of the answer. */
+    fun refresh(): List<Bound> = synchronized(lock) { if (nets.isNotEmpty() && ports.isNotEmpty()) sync(); bound }
+
     private fun nudge() = wake.withLock { woken.signalAll() }
     private fun close(b: Bound) { names -= b.loopName; b.loop?.stop(); runCatching { b.socket.close() } }
 

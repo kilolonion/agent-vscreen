@@ -103,7 +103,7 @@ class ApiServer(private val ctx: Context) {
 
     /** Where other devices reach this phone in the networks the user opened. Asks the Gate: not on the main thread. */
     internal class Listening(val net: Net, val host: String, val port: Int, val iface: String = "") { val url: String get() = "http://$host:$port" }
-    internal fun listening(): List<Listening> = ownNets.bound.map { Listening(it.at.net, it.at.host, it.port, it.at.iface) } +
+    internal fun listening(): List<Listening> = ownNets.refresh().map { Listening(it.at.net, it.at.host, it.port, it.at.iface) } +
         if (gateHas.isEmpty()) emptyList() else VScreenRemoteDisplay.gateStatusIfConnected()?.let(::listeningOf).orEmpty()
 
     @Volatile private var acceptHandle: com.kilon.agentvscreen.core.LoopWatchdog.Handle? = null

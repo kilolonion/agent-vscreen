@@ -182,7 +182,7 @@ internal fun MovedRow(ways: List<RemoteWay>) {
     val host = LocalHost.current
     val title = tr(S.connect_update_agent_address)
     BasicComponent(title = title, summary = tr(S.connect_update_agent_address_hint), startAction = { SettingsIconBadge(Icons.Outlined.SyncAlt) },
-        endActions = { Icon(MiuixIcons.Copy, tr(S.connect_copy)) }, onClick = { host.copy(title, com.kilon.agentvscreen.api.AgentGuide.moved(ways.map { it.base })) })
+        endActions = { Icon(MiuixIcons.Copy, tr(S.connect_copy)) }, onClick = { host.copy(title, com.kilon.agentvscreen.api.AgentGuide.moved(ways.sortedBy { it.net != Net.LAN }.map { it.base })) })
 }
 
 /** Tailscale: off, our own node, or the app on this phone, and what state it is in. */

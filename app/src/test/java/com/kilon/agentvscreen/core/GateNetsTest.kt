@@ -216,6 +216,22 @@ class GateNetsTest {
         } finally { gate.stop() }
     }
 
+    /** Reported: the message for the agent was copied seconds after the phone had joined a Wi-Fi, and its address was missing. */
+    @Test
+    fun askingWhereItListensFindsANetworkJoinedJustNow() {
+        fun at(host: String) = Nets.At(Net.LAN, InetAddress.getByName(host), 24, "wlan0")
+        val has = AtomicReference(listOf(at("127.0.0.2")))
+        val gate = Gate(service = null, shell = { _, _ -> 0 }, startWatchThread = false, findNets = { has.get() }, netWatchMs = 60_000L, peerOk = { _, _ -> true })
+        fun told() = com.kilon.agentvscreen.api.ApiServer.listeningOf(gate.statusJson().toString()).map { it.host }
+        try {
+            gate.setNets(setOf(Net.LAN), "ask-token")
+            val port = gate.start(freePort("127.0.0.2"), freePort(), "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35)
+            assertEquals(listOf("127.0.0.2"), told())
+            has.set(listOf(at("127.0.0.3"))); assertEquals(listOf("127.0.0.3"), told())
+            Socket("127.0.0.3", port).close()
+        } finally { gate.stop() }
+    }
+
     @Test
     fun otherDevicesCannotTakeEveryPlace() {
         // The app side accepts and says nothing, so every connection stays open.

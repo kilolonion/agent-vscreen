@@ -533,6 +533,7 @@ class ConnectionTest(unittest.TestCase):
         self.assertEqual(["challenge"], relay.trace)
         p = self.cli("move", relay.url)
         self.assertEqual(3, p.returncode, p.stdout)
+        self.assertIn("ask the user to copy it again", p.stderr)
         self.assertEqual(a.url, self.saved())
 
     def test_move_takes_the_address_only_from_the_phone_itself(self):
