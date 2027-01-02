@@ -32,6 +32,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
@@ -149,6 +150,8 @@ internal fun SelectRow(
     selected: Boolean,
     icon: ImageVector? = null,
     summary: String? = null,
+    /** Not a choice yet: says so at the end and leads to the page where it becomes one. */
+    goes: String? = null,
     onClick: () -> Unit,
 ) {
     val c = MiuixTheme.colorScheme
@@ -156,7 +159,7 @@ internal fun SelectRow(
     val color by animateColorAsState(if (selected) c.primary else c.onSurface, tween(180), label = "rowTitle")
     Row(
         Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(12.dp)).background(bg)
-            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .then(if (goes != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick))
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -171,7 +174,10 @@ internal fun SelectRow(
                 Text(summary, style = MiuixTheme.textStyles.footnote1, color = c.onSurfaceVariantSummary)
             }
         }
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        if (goes != null) {
+            Value(goes)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.onSurfaceVariantActions, modifier = Modifier.size(20.dp))
+        } else Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = selected, enter = fadeIn() + scaleIn(initialScale = 0.7f),
                 exit = fadeOut() + scaleOut(targetScale = 0.7f),

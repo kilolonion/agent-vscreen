@@ -579,7 +579,7 @@ fun PublicChecklistSection(
                 item = item,
                 onAction = {
                     when (item.action) {
-                        PublicAccess.CheckAction.OPEN_REMOTE -> nav.go(Route.Remote)
+                        PublicAccess.CheckAction.OPEN_REMOTE -> nav.go(Route.Networks(Network.TAILSCALE.key))
                         PublicAccess.CheckAction.OPEN_URL -> item.actionUrl?.let(::openUrl)
                         PublicAccess.CheckAction.OPEN_LOCKSCREEN -> openLockScreenSettings()
                         PublicAccess.CheckAction.RETRY_CHECK -> triggerRecheck()
