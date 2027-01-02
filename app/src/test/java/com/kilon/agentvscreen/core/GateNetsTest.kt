@@ -196,6 +196,24 @@ class GateNetsTest {
     }
 
     @Test
+    fun otherDevicesCannotTakeEveryPlace() {
+        // The app side accepts and says nothing, so every connection stays open.
+        val app = ServerSocket(0, 100, InetAddress.getByName("127.0.0.1"))
+        val open = java.util.Collections.synchronizedList(ArrayList<Socket>())
+        Thread { while (!app.isClosed) runCatching { app.accept().also { open += it; GateSeal.answer(it) } } }.apply { isDaemon = true; start() }
+        val lan = InetAddress.getByName("127.0.0.2"); val want = freePort("127.0.0.2")
+        val gate = Gate(service = null, shell = { _, _ -> 0 }, startWatchThread = false, findNets = { listOf(Nets.At(Net.LAN, lan, 3)) }, peerOk = { _, _ -> true })
+        try {
+            val port = gate.configure(want, app.localPort, "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35, setOf(Net.LAN), "s")
+            fun stays(host: InetAddress) = Socket(host, port).let { s -> open += s; s.soTimeout = 300; try { s.getInputStream().read(); false } catch (_: java.net.SocketTimeoutException) { true } catch (_: java.io.IOException) { false } }
+            repeat(Gate.MAX_CONN_REMOTE) { open += Socket(lan, port) }
+            Thread.sleep(300)
+            assertTrue("one more from outside is turned away", !stays(lan))
+            assertTrue("this phone still gets in", stays(InetAddress.getByName("127.0.0.1")))
+        } finally { gate.stop(); app.close(); open.toList().forEach { runCatching { it.close() } } }
+    }
+
+    @Test
     fun theServiceConfiguresTheGateInOneCall() {
         val svc = VScreenDisplayService().apply { ownAppUidFn = { android.os.Binder.getCallingUid() } }
         val data7 = Parcel.obtain()

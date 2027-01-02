@@ -684,7 +684,9 @@ internal class Gate(
 
     /** One connection, [at]: the network it came over (null: this phone itself). */
     private fun take(client: Socket, at: Nets.At?) {
-        if (activeConns.incrementAndGet() > MAX_CONN) {
+        if (at != null && !peerOk(at, client.inetAddress)) { runCatching { client.close() }; return }
+        // Other devices cannot take every place: an agent on this phone still gets in.
+        if (activeConns.incrementAndGet() > if (at == null) MAX_CONN else MAX_CONN_REMOTE) {
             activeConns.decrementAndGet()
             runCatching { client.close() }
             return
@@ -695,7 +697,6 @@ internal class Gate(
     private fun handleClient(client: Socket, at: Nets.At?) {
         openSockets.add(client)
         try {
-            if (at != null && !peerOk(at, client.inetAddress)) return
             val stale = isBeatStale(clock.nowMs())
             if (!stale) {
                 val snap = forwardTarget
@@ -1014,6 +1015,7 @@ internal class Gate(
     companion object {
         private const val TAG = "Gate"
         const val MAX_CONN = 64
+        const val MAX_CONN_REMOTE = 40
         const val BEAT_STALE_MS = 2_500L
         const val CONNECT_TIMEOUT_MS = 500
         const val ACCEPT_ACK_BYTE = 0x06
