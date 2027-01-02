@@ -30,31 +30,28 @@ object Access {
             ServiceControl.State.BLOCKED -> tr(S.access_blocked)
         }, st != ServiceControl.State.BLOCKED, led.lastLocalAt > 0 && now - led.lastLocalAt < IN_USE_MS)
         val remoteInUse = led.lastRemoteAt > 0 && now - led.lastRemoteAt < IN_USE_MS
-        val remote = when (ApiConfig.tailnetMode) {
-            Tailnet.Mode.OFF -> null
-            Tailnet.Mode.SYSTEM -> Reach.now(ctx, Reach.Way.TAILSCALE_APP).let { r ->
-                Way("Tailscale App", Reach.label(r), r == Reach.State.ONLINE, remoteInUse)
-            }
-            Tailnet.Mode.BUILTIN -> {
-                val p = Tailnet.phase(ctx)
-                Way("Tailscale", when (p) {
-                    Tailnet.Phase.CONNECTED -> tr(S.access_connected)
-                    Tailnet.Phase.SERVICE_OFF -> Reach.label(Reach.now(ctx, Reach.Way.TAILSCALE_BUILTIN))
-                    Tailnet.Phase.STARTING -> tr(S.access_connecting)
-                    Tailnet.Phase.NEEDS_LOGIN -> tr(S.access_log_in)
-                    Tailnet.Phase.EXPIRED -> tr(S.access_log_in_again)
-                    Tailnet.Phase.NEEDS_APPROVAL -> tr(S.access_awaiting_approval)
-                    Tailnet.Phase.ERROR -> tr(S.access_error_retrying)
-                    Tailnet.Phase.UNSTABLE -> tr(S.access_dropped_reconnecting)
-                    Tailnet.Phase.OFF -> tr(S.access_off)
-                }, p == Tailnet.Phase.CONNECTED, remoteInUse)
-            }
+        val builtin = if (ApiConfig.tailnetMode != Tailnet.Mode.BUILTIN) null else {
+            val p = Tailnet.phase(ctx)
+            Way("Tailscale", when (p) {
+                Tailnet.Phase.CONNECTED -> tr(S.access_connected)
+                Tailnet.Phase.SERVICE_OFF -> Reach.label(Reach.now(ctx, Reach.Way.TAILSCALE_BUILTIN))
+                Tailnet.Phase.STARTING -> tr(S.access_connecting)
+                Tailnet.Phase.NEEDS_LOGIN -> tr(S.access_log_in)
+                Tailnet.Phase.EXPIRED -> tr(S.access_log_in_again)
+                Tailnet.Phase.NEEDS_APPROVAL -> tr(S.access_awaiting_approval)
+                Tailnet.Phase.ERROR -> tr(S.access_error_retrying)
+                Tailnet.Phase.UNSTABLE -> tr(S.access_dropped_reconnecting)
+                Tailnet.Phase.OFF -> tr(S.access_off)
+            }, p == Tailnet.Phase.CONNECTED, false)
         }
+        val nets = Reach.Way.entries.filter { it.net in ApiConfig.nets }.map { w -> Reach.now(ctx, w).let { r -> Way(w.net!!.label, Reach.label(r), r == Reach.State.ONLINE, false) } }
+        // Which of several the last call came by is not recorded.
+        val remote = (listOfNotNull(builtin) + nets).let { l -> if (l.size == 1 && remoteInUse) listOf(l[0].run { Way(name, state, ok, true) }) else l }
         // 2.0.4: public access is a way in too, listed while it is open, with the same online rule ([Reach]).
         val public = if (!PublicAccess.enabled) null else Reach.now(ctx, Reach.Way.PUBLIC).let { r ->
             Way(PublicAccess.channel.title, Reach.label(r), r == Reach.State.ONLINE, false)
         }
-        return listOfNotNull(local, remote, public)
+        return listOf(local) + remote + listOfNotNull(public)
     }
 
     /** The Connect tile: one line per way. */

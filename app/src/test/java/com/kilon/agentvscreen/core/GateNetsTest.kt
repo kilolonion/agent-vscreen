@@ -2,8 +2,6 @@ package com.kilon.agentvscreen.core
 
 import android.os.Parcel
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,21 +26,10 @@ import java.util.concurrent.atomic.AtomicReference
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class)
-class GateTailnetRebindTest {
+class GateNetsTest {
 
     private fun freePort(addr: String = "127.0.0.1"): Int =
         ServerSocket(0, 1, InetAddress.getByName(addr)).use { it.localPort }
-
-    @Test
-    fun isTailnetMatchesCgnatRangeOnly() {
-        assertTrue(Gate.isTailnet(InetAddress.getByName("100.64.0.1")))
-        assertTrue(Gate.isTailnet(InetAddress.getByName("100.67.93.118")))
-        assertTrue(Gate.isTailnet(InetAddress.getByName("100.127.255.254")))
-        assertFalse(Gate.isTailnet(InetAddress.getByName("100.63.255.255")))
-        assertFalse(Gate.isTailnet(InetAddress.getByName("100.128.0.1")))
-        assertFalse(Gate.isTailnet(InetAddress.getByName("127.0.0.1")))
-        assertFalse(Gate.isTailnet(InetAddress.getByName("192.168.1.1")))
-    }
 
     @Test
     fun gateTailnetWakesStaleAppAndSendsAuthenticatedPreface() {
@@ -89,16 +76,16 @@ class GateTailnetRebindTest {
                 0
             },
             startWatchThread = false,
-            tailnetEndpoint = { Gate.TailnetEndpoint(tailAddr, 25) },
-            tailWatchMs = 50L,
-            allowLoopbackTailnetPeer = true,
+            findNets = { listOf(Nets.At(Net.TAILSCALE, tailAddr, 25)) },
+            netWatchMs = 50L,
+            peerOk = { _, _ -> true },
         )
 
         try {
-            gate.setTailnet(true, testToken)
+            gate.setNets(setOf(Net.TAILSCALE), testToken)
             val bound = gate.start(wantPort, internalPort, "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35)
             assertEquals(wantPort, bound)
-            assertEquals("127.0.0.2", gate.tailAddress)
+            assertEquals("127.0.0.2", gate.listening.single().at.host)
 
             // Make heartbeat stale to simulate On-Demand sleep / frozen app process.
             now.addAndGet(Gate.BEAT_STALE_MS + 500L)
@@ -122,13 +109,13 @@ class GateTailnetRebindTest {
             assertTrue("response should be 200 OK, got: $resp", resp.startsWith("HTTP/1.1 200 OK"))
             assertTrue("expected wake command to be invoked", wakeCalls.get() >= 1)
             val preface = receivedPreface.get().orEmpty()
-            assertTrue("preface must start with 0x01 and token, got: $preface", preface.startsWith("${Gate.TAIL_PREFACE_BYTE.toChar()}$testToken "))
-            assertTrue("preface must end with local tail address, got: $preface", preface.endsWith(" 127.0.0.2"))
+            assertTrue("preface must start with 0x01 and token, got: $preface", preface.startsWith("${Gate.NET_PREFACE_BYTE.toChar()}$testToken "))
+            assertTrue("preface names our address and the network, got: $preface", preface.endsWith(" 127.0.0.2 tailscale"))
             assertEquals("GET /v2/ping HTTP/1.1", receivedReqLine.get())
 
             val st = gate.statusJson()
-            assertEquals("127.0.0.2", st.getString("tail_address"))
-            assertEquals(bound, st.getInt("tail_port"))
+            val l = com.kilon.agentvscreen.api.ApiServer.listeningOf(st.toString()).single()
+            assertEquals(Triple(Net.TAILSCALE, "127.0.0.2", bound), Triple(l.net, l.host, l.port))
         } finally {
             gate.stop()
             runCatching { internalServer.close() }
@@ -169,24 +156,24 @@ class GateTailnetRebindTest {
             clock = { now.get() },
             shell = { _, _ -> 0 },
             startWatchThread = false,
-            tailnetEndpoint = { Gate.TailnetEndpoint(tailAddr, ifIndex.get()) },
-            tailWatchMs = 40L,
-            allowLoopbackTailnetPeer = true,
+            findNets = { listOf(Nets.At(Net.TAILSCALE, tailAddr, ifIndex.get())) },
+            netWatchMs = 40L,
+            peerOk = { _, _ -> true },
         )
 
         try {
-            gate.setTailnet(true, "rebind-token")
+            gate.setNets(setOf(Net.TAILSCALE), "rebind-token")
             val bound = gate.start(wantPort, internalPort, "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35)
             assertEquals(wantPort, bound)
-            assertEquals("127.0.0.2", gate.tailAddress)
+            assertEquals("127.0.0.2", gate.listening.single().at.host)
 
             // Simulate Tailscale tun0 teardown/rebuild with the exact same IP but a new kernel ifIndex.
-            val genBefore = gate.tailBindGeneration
+            val before = gate.listening.single().socket
             ifIndex.set(11)
             val deadline = System.currentTimeMillis() + 1_500L
-            while (gate.tailBindGeneration == genBefore && System.currentTimeMillis() < deadline) Thread.sleep(20)
-            assertTrue("tailBindGeneration must advance on same-IP ifIndex change", gate.tailBindGeneration > genBefore)
-            assertEquals("127.0.0.2", gate.tailAddress)
+            while (gate.listening.singleOrNull()?.socket.let { it == null || it === before } && System.currentTimeMillis() < deadline) Thread.sleep(20)
+            assertEquals("bound again on the new interface", 11, gate.listening.single().at.ifIndex)
+            assertEquals("127.0.0.2", gate.listening.single().at.host)
 
             Socket().use { s ->
                 s.connect(InetSocketAddress(tailAddr, bound), 2_000)
@@ -198,9 +185,9 @@ class GateTailnetRebindTest {
             assertTrue(reboundSeen.await(2, TimeUnit.SECONDS))
 
             // Turning tailnet off closes the tailnet listener cleanly.
-            assertNull(gate.setTailnet(false, ""))
-            assertNull(gate.tailAddress)
-            assertTrue(gate.statusJson().isNull("tail_address"))
+            assertTrue(gate.setNets(emptySet(), "").isEmpty())
+            assertTrue(gate.listening.isEmpty())
+            assertEquals(0, gate.statusJson().getJSONArray("listening").length())
         } finally {
             gate.stop()
             runCatching { internalServer.close() }
@@ -209,24 +196,8 @@ class GateTailnetRebindTest {
     }
 
     @Test
-    fun serviceGateBinderSupportsSetTailnetOp6AndAtomicConfigureOp7() {
+    fun theServiceConfiguresTheGateInOneCall() {
         val svc = VScreenDisplayService().apply { ownAppUidFn = { android.os.Binder.getCallingUid() } }
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        try {
-            data.writeInterfaceToken(VScreenDisplayService.DESCRIPTOR)
-            data.writeInt(6)
-            data.writeInt(0) // disabled
-            data.writeString("")
-            assertTrue(svc.transact(VScreenDisplayService.GATE, data, reply, 0))
-            reply.setDataPosition(0)
-            assertEquals(0, reply.readInt())
-            assertEquals("", reply.readString())
-        } finally {
-            data.recycle()
-            reply.recycle()
-        }
-
         val data7 = Parcel.obtain()
         val reply7 = Parcel.obtain()
         try {
@@ -239,14 +210,13 @@ class GateTailnetRebindTest {
             data7.writeString(com.kilon.agentvscreen.BuildConfig.APPLICATION_ID)
             data7.writeString(com.kilon.agentvscreen.BuildConfig.APPLICATION_ID)
             data7.writeInt(35)
-            data7.writeInt(0) // tailnet disabled
+            data7.writeInt(0) // no network open
             data7.writeString("")
             data7.writeByteArray(GateSeal.key)
             assertTrue(svc.transact(VScreenDisplayService.GATE, data7, reply7, 0))
             reply7.setDataPosition(0)
             assertEquals(0, reply7.readInt())
             assertEquals(want, reply7.readInt())
-            assertEquals("", reply7.readString())
         } finally {
             data7.recycle()
             reply7.recycle()
@@ -299,20 +269,20 @@ class GateTailnetRebindTest {
                 // Simulate new process coming up with a BRAND NEW internal port and tailnet secret.
                 Thread {
                     Thread.sleep(25)
-                    gate.configure(wantPort, newInternalPort, "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35, true, "new-secret-v2")
+                    gate.configure(wantPort, newInternalPort, "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35, setOf(Net.TAILSCALE), "new-secret-v2")
                 }.apply { isDaemon = true; start() }
                 0
             },
             startWatchThread = false,
-            tailnetEndpoint = { Gate.TailnetEndpoint(tailAddr, 33) },
-            tailWatchMs = 50L,
-            allowLoopbackTailnetPeer = true,
+            findNets = { listOf(Nets.At(Net.TAILSCALE, tailAddr, 33)) },
+            netWatchMs = 50L,
+            peerOk = { _, _ -> true },
         )
 
         try {
-            val (bound, addr) = gate.configure(wantPort, oldInternalPort, "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35, true, "old-secret-v1")
+            val bound = gate.configure(wantPort, oldInternalPort, "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35, setOf(Net.TAILSCALE), "old-secret-v1")
             assertEquals(wantPort, bound)
-            assertEquals("127.0.0.2", addr)
+            assertEquals("127.0.0.2", gate.listening.single().at.host)
             // Heartbeat goes stale while old app dies; Gate stays alive on tailnet port.
             now.addAndGet(Gate.BEAT_STALE_MS + 500L)
 
@@ -332,7 +302,7 @@ class GateTailnetRebindTest {
                 buf.toString(Charsets.US_ASCII.name())
             }
             assertTrue("cold wake with rotated port+secret must succeed on first request, got: $resp", resp.startsWith("HTTP/1.1 200 OK"))
-            assertEquals("${Gate.TAIL_PREFACE_BYTE.toChar()}new-secret-v2 127.0.0.1 127.0.0.2", receivedPreface.get())
+            assertEquals("${Gate.NET_PREFACE_BYTE.toChar()}new-secret-v2 127.0.0.1 127.0.0.2 tailscale", receivedPreface.get())
         } finally {
             gate.stop()
             runCatching { newInternalServer.close() }

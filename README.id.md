@@ -83,7 +83,7 @@ Buka "**Hubungkan › Hubungkan agent baru**", pilih lokasi agent berjalan dan c
 | Mode | Cara terhubung | Catatan |
 |---|---|---|
 | **Lokal** (default) | CLI `vscreen` / MCP / HTTP / [Operit ToolPkg](integrations/operit/) | Hanya menerima koneksi di `127.0.0.1:18765` dan tidak bisa diakses dari luar ponsel |
-| **Jarak jauh via jaringan pribadi** | Tailscale terintegrasi (disarankan, mendukung Headscale) / aplikasi Tailscale / SSH | Hanya untuk perangkat di tailnet pribadi. Secara default, permintaan jarak jauh yang tidak melalui Tailscale terintegrasi harus ditandatangani |
+| **Jarak jauh via jaringan pribadi** | Tailscale terintegrasi (disarankan, mendukung Headscale) / aplikasi Tailscale / EasyTier / jaringan lokal / SSH | Hanya untuk perangkat di tailnet pribadi. Secara default, permintaan jarak jauh yang tidak melalui Tailscale terintegrasi harus ditandatangani |
 | **MCP publik untuk cloud** (default nonaktif) | Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 | Kartu penyandingan di ponsel menampilkan kode penyandingan dan alamat sumber serta meminta konfirmasi biometrik atau PIN. `system` tidak pernah bisa diakses lewat jalur ini. Akses otomatis ditutup jika tidak ada permintaan terautentikasi selama 24 jam |
 
 Lihat [API.md](API.md) untuk rincian lengkap protokol, batas keamanan, daftar kemampuan, dan keterbatasan yang diketahui.

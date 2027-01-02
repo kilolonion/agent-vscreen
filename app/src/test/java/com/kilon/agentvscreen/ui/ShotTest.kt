@@ -767,3 +767,58 @@ class LanguageShotTest {
         } finally { com.kilon.agentvscreen.I18n.choice = was }
     }
 }
+
+/** The networks other devices may use: none open, both open, and the choice between them for a new agent (only when AVS_SHOTS is set). */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = android.app.Application::class, qualifiers = "w400dp-h1100dp-xhdpi")
+class NetsShotTest {
+    private val app get() = org.robolectric.RuntimeEnvironment.getApplication()
+    private val host = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AppHost::class.java)) { _, _, _ -> null } as AppHost
+    private val d get() = app.resources.displayMetrics.density
+
+    private fun wait(n: Int = 40) = repeat(n) { ShadowLooper.idleMainLooper(); Thread.sleep(30) }
+    private fun shoot(a: android.app.Activity, name: String) {
+        wait(); val v = a.window.decorView
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
+        FileOutputStream(File(System.getenv("AVS_SHOTS")!!, "$name.png")).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    private fun tap(a: android.app.Activity, x: Float, y: Float) {
+        val t = android.os.SystemClock.uptimeMillis()
+        for (op in intArrayOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            a.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 40L * op, op, x * d, y * d, 0)); wait(3)
+        }
+    }
+
+    @Test fun networks() {
+        System.getenv("AVS_SHOTS") ?: return
+        animateLook = false; Glass.blurOk = false
+        com.kilon.agentvscreen.host.AppLogger.init(app)
+        val cfg = com.kilon.agentvscreen.api.ApiConfig; cfg.init(app); com.kilon.agentvscreen.api.Tokens.init(app)
+        com.kilon.agentvscreen.Changes.markSeen(app)
+        runCatching { com.kilon.agentvscreen.core.BackgroundOperation.init(app) }
+        fun remote() = Robolectric.buildActivity(MainActivity::class.java, android.content.Intent().putExtra(MainActivity.EXTRA_PAGE, "REMOTE")).setup().get()
+        try {
+            remote().let { shoot(it, "net-off"); it.finish() }
+            for (n in com.kilon.agentvscreen.core.Net.entries.drop(1)) cfg.openNet(n, true)
+            remote().let { shoot(it, "net-waiting"); it.finish() }
+            val s = com.kilon.agentvscreen.api.ApiServer(app); s.start(cfg.port)
+            com.kilon.agentvscreen.host.HostService.Companion::class.java.methods.firstOrNull { it.name.startsWith("setServer") }?.invoke(com.kilon.agentvscreen.host.HostService.Companion, s)
+                ?: com.kilon.agentvscreen.host.HostService::class.java.getDeclaredField("server").apply { isAccessible = true }.set(null, s)
+            remote().let { shoot(it, "net-on"); it.finish() }
+            com.kilon.agentvscreen.I18n.choice = com.kilon.agentvscreen.I18n.Lang.entries.first { it.key == "ru" }
+            remote().let { shoot(it, "net-ru"); it.finish() }
+            com.kilon.agentvscreen.I18n.choice = com.kilon.agentvscreen.I18n.Lang.ZH
+            val a = Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup().get()
+            a.setContent { AvsTheme {
+                val stack = top.yukonga.miuix.kmp.nav.core.rememberNavBackStack<Route>(Route.Main)
+                androidx.compose.runtime.CompositionLocalProvider(LocalHost provides host, LocalNav provides Nav(stack) {}, LocalApp provides androidx.compose.runtime.remember { AppState() }) {
+                    top.yukonga.miuix.kmp.basic.Scaffold { _ -> NewAgentPage() }
+                }
+            } }
+            shoot(a, "wizard-1")
+            System.getenv("AVS_TAPS")?.split(';')?.forEachIndexed { i, p -> p.split(',').let { (x, y) -> tap(a, x.toFloat(), y.toFloat()) }; shoot(a, "wizard-${i + 2}") }
+            s.stop()
+        } finally { for (n in com.kilon.agentvscreen.core.Net.entries.drop(1)) cfg.openNet(n, false) }
+    }
+}

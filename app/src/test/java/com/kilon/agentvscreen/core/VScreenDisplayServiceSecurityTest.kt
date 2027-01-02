@@ -199,7 +199,7 @@ class VScreenDisplayServiceSecurityTest {
             val reply = Parcel.obtain()
             try {
                 data.writeInterfaceToken(VScreenDisplayService.DESCRIPTOR)
-                data.writeInt(0)
+                data.writeInt(7)
                 data.writeInt(18765)
                 data.writeInt(18775)
                 data.writeString(pkg)

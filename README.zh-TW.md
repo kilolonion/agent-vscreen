@@ -83,7 +83,7 @@ apksigner verify --print-certs downloaded.apk
 | 模式 | 連線方式 | 說明 |
 |---|---|---|
 | **本機**（預設） | `vscreen` CLI / MCP / HTTP / [Operit ToolPkg](integrations/operit/) | 僅在 `127.0.0.1:18765` 監聽，其他裝置無法連線 |
-| **私人遠端連線** | 內建 Tailscale（建議使用，支援 Headscale）/ Tailscale 應用程式 / SSH | 僅限私人 tailnet 內的裝置連線。若未使用內建 Tailscale，遠端要求預設須附簽章 |
+| **私人遠端連線** | 內建 Tailscale（建議使用，支援 Headscale）/ Tailscale 應用程式 / EasyTier / 區域網路 / SSH | 僅限私人 tailnet 內的裝置連線。若未使用內建 Tailscale，遠端要求預設須附簽章 |
 | **雲端公開 MCP**（預設關閉） | Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 | 手機會顯示配對卡片（列出配對碼與來源位址，須透過生物辨識或 PIN 碼確認）。一律不開放 `system`。若連續 24 小時未收到通過驗證的要求，就會自動關閉 |
 
 完整的通訊協定、安全界線、功能清單與已知限制，請參閱 [API.md](API.md)。

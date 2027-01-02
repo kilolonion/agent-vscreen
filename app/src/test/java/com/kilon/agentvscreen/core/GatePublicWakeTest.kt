@@ -67,7 +67,7 @@ class GatePublicWakeTest {
             holdFile = File(tmp.root, "hold.txt"),
         )
         try {
-            val boundMain = gate.configure(mainListen, mainInternal, "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35, false, "").first
+            val boundMain = gate.configure(mainListen, mainInternal, "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35, emptySet(), "")
             assertTrue(boundMain > 0)
             // Configure public listener with internalPort=0 (app is asleep!).
             val boundPub = gate.configurePublic(pubListen, 0)

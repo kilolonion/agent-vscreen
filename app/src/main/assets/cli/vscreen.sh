@@ -326,6 +326,17 @@ install_failed() {
   exit 3
 }
 
+# unseal KEY NONCE HEX PROOF: the token locked by OnboardingCodes.Redeemed.seal; nothing when the proof does not fit.
+unseal() {
+  _uh=$3; _uo=; _ui=0; _up=
+  while [ -n "$_uh" ]; do
+    [ -n "$_up" ] || { _up=$(printf '%s\n%s\n%s' "$1" "$2" "$_ui" | sha); _ui=$((_ui+1)); }
+    _ua=${_uh%"${_uh#??}"}; _ub=${_up%"${_up#??}"}; _uh=${_uh#??}; _up=${_up#??}
+    _uo="$_uo$(printf "\\$(printf '%03o' $(( 0x$_ua ^ 0x$_ub )))")"
+  done
+  [ -n "$_uo" ] && [ "$(printf '%s\n%s\n%s\n%s' "$1" "$2" "$_uo" "$1" | sha)" = "$4" ] && printf '%s' "$_uo"
+}
+
 if [ "$1" = "install" ]; then
   code=""; tok=""; dest=""
   if [ -n "$VSCREEN_CODE" ]; then
@@ -358,13 +369,25 @@ if [ "$1" = "install" ]; then
     esac
     # Only to the address in the setup message: anything on this phone can claim to be Agent-VScreen on another port.
     _ex="$tmp"
-    printf '{"code":"%s"}' "$code" > "$_ex/req"
+    # Neither the code nor the token crosses the network where this machine can hash: the code is named by its hash,
+    # and the token comes back locked with the code.
+    if [ -z "$NOSIGN" ]; then
+      _xn="$(date +%s)$$$(head -c 16 /dev/urandom 2>/dev/null | hex)"; _xn=$(printf '%.48s' "$_xn")
+      printf '{"id":"%s","nonce":"%s"}' "$(printf '%s' "$code" | sha)" "$_xn" > "$_ex/req"
+    else
+      printf '{"code":"%s"}' "$code" > "$_ex/req"
+    fi
     c -sS -m 15 -X POST -H "Content-Type: application/json; charset=utf-8" -H "Accept: application/json" \
       -D "$_ex/h" -o "$_ex/b" --data-binary "@$_ex/req" "$URL/v2/pair/exchange"
     _rc=$?
     _st=$( [ $_rc -eq 0 ] && http_status "$_ex/h" || echo 0 )
     if [ "$_st" = "200" ]; then
-      tok=$(sed -n 's/.*"token":"\([^"]*\)".*/\1/p' "$_ex/b" | head -n1)
+      if [ -z "$NOSIGN" ]; then
+        tok=$(unseal "$(printf '%s\nseal' "$code" | sha)" "$_xn" "$(sed -n 's/.*"sealed":"\([0-9a-f]*\)".*/\1/p' "$_ex/b" | head -n1)" \
+          "$(sed -n 's/.*"proof":"\([0-9a-f]*\)".*/\1/p' "$_ex/b" | head -n1)")
+      else
+        tok=$(sed -n 's/.*"token":"\([^"]*\)".*/\1/p' "$_ex/b" | head -n1)
+      fi
     fi
     if [ -z "$tok" ]; then
       _err=$(sed -n 's/.*"code":"\([^"]*\)".*/\1/p' "$_ex/b" | head -n1)

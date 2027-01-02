@@ -2,7 +2,11 @@ package com.kilon.agentvscreen.host
 
 import android.content.Context
 import com.kilon.agentvscreen.S
+import com.kilon.agentvscreen.core.Net
 import com.kilon.agentvscreen.tr
+
+/** What the user calls it. */
+internal val Net.label: String get() = if (this == Net.LAN) tr(S.reach_local_network) else title
 
 /**
  * 2.0.4 (rainbow: "三个开启级别尤其是按需开启的设计不够闭环，例如到底能不能开启公网，什么时候能开启"): the one rule for
@@ -25,9 +29,12 @@ import com.kilon.agentvscreen.tr
  * A way's switch means "open" (allowed), not "running": changing the level never changes it.
  */
 object Reach {
-    enum class Way(val kind: Kind) {
+    /** [net]: the network this phone itself listens in for it. */
+    internal enum class Way(val kind: Kind, val net: Net? = null) {
         LOCAL(Kind.WAKES),
-        TAILSCALE_APP(Kind.FOLLOWS_SERVICE),
+        TAILSCALE_APP(Kind.FOLLOWS_SERVICE, Net.TAILSCALE),
+        EASYTIER(Kind.FOLLOWS_SERVICE, Net.EASYTIER),
+        LAN(Kind.FOLLOWS_SERVICE, Net.LAN),
         TAILSCALE_BUILTIN(Kind.FOLLOWS_SERVICE),
         PUBLIC(Kind.FOLLOWS_SERVICE),
     }
@@ -37,7 +44,7 @@ object Reach {
     /** ONLINE: should answer now. STANDBY: open, online once the service runs. CLOSED: not opened. OFF: service off. */
     enum class State { ONLINE, STANDBY, CLOSED, OFF }
 
-    fun state(
+    internal fun state(
         level: ServiceControl.State,
         way: Way,
         open: Boolean,
@@ -51,19 +58,19 @@ object Reach {
         else -> State.STANDBY
     }
 
-    fun wakesOnDemand(ctx: Context, way: Way): Boolean = when (way) {
+    internal fun wakesOnDemand(ctx: Context, way: Way): Boolean = when (way) {
         Way.LOCAL -> true
-        Way.TAILSCALE_APP -> Privileged.isReady() && CloseBehavior.onDemandSystemTailnetAllowed(ctx)
+        Way.TAILSCALE_APP, Way.EASYTIER, Way.LAN -> Privileged.isReady() && CloseBehavior.onDemandSystemTailnetAllowed(ctx)
         Way.TAILSCALE_BUILTIN -> Privileged.isReady() && CloseBehavior.wantsGateBuiltinTailnet(ctx)
         Way.PUBLIC -> Privileged.isReady() && CloseBehavior.onDemandKeepPublicMcp(ctx)
     }
 
-    fun now(ctx: Context, way: Way): State =
+    internal fun now(ctx: Context, way: Way): State =
         state(ServiceControl.now(ctx), way, open(way), HostService.isAlive, wakesOnDemand(ctx, way))
 
     private fun open(way: Way): Boolean = when (way) {
         Way.LOCAL -> true
-        Way.TAILSCALE_APP -> com.kilon.agentvscreen.api.ApiConfig.tailnetMode == Tailnet.Mode.SYSTEM
+        Way.TAILSCALE_APP, Way.EASYTIER, Way.LAN -> com.kilon.agentvscreen.api.ApiConfig.netOpen(way.net!!)
         Way.TAILSCALE_BUILTIN -> com.kilon.agentvscreen.api.ApiConfig.tailnetMode == Tailnet.Mode.BUILTIN
         Way.PUBLIC -> PublicAccess.enabled
     }

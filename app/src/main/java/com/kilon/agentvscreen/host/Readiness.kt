@@ -152,7 +152,7 @@ object Readiness {
         val phase = if (mode == Tailnet.Mode.BUILTIN) runCatching { Tailnet.phase(ctx) }.getOrNull() else null
         val remoteUp = when (mode) {
             Tailnet.Mode.BUILTIN -> phase == Tailnet.Phase.CONNECTED
-            Tailnet.Mode.SYSTEM -> HostService.server?.tailAddress != null
+            Tailnet.Mode.SYSTEM -> HostService.server?.listening().orEmpty().any { it.net == com.kilon.agentvscreen.core.Net.TAILSCALE }
             else -> true
         }
         val unhealthy = buildList {

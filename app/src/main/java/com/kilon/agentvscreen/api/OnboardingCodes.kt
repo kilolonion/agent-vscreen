@@ -27,6 +27,8 @@ object OnboardingCodes {
         val tokenId: String,
         val expiresMonoAt: Long,
         val expiresAt: Long,
+        /** Made from the code and kept in its place; not derivable from the hash it is found by. */
+        val sealKey: String,
     )
 
     private val rng = SecureRandom()
@@ -54,7 +56,7 @@ object OnboardingCodes {
         }
         val raw = PREFIX + randomBody()
         val hash = Tokens.sha256(raw)
-        active[hash] = Entry(tokenId = tokenId, expiresMonoAt = now + TTL_MS, expiresAt = Clock.wallMs() + TTL_MS)
+        active[hash] = Entry(tokenId = tokenId, expiresMonoAt = now + TTL_MS, expiresAt = Clock.wallMs() + TTL_MS, sealKey = Tokens.sha256("$raw\nseal"))
         return raw
     }
 
@@ -63,12 +65,28 @@ object OnboardingCodes {
      * or `null` if malformed, unknown, expired, or already redeemed.
      */
     @Synchronized
-    fun consume(rawCode: String?): String? {
+    fun consume(rawCode: String?): String? = rawCode?.trim()?.takeIf(::looksLikeCode)?.let { take(Tokens.sha256(it))?.tokenId }
+
+    /**
+     * Redeem the code whose hash is [id], for a network where others can read along: neither the code nor the token is
+     * sent. [seal] answers with the token so that only the holder of the code can read it. Null as for [consume].
+     */
+    @Synchronized
+    internal fun consumeHashed(id: String): Redeemed? = id.lowercase().takeIf { it.length == 64 }?.let(::take)?.let { Redeemed(it.tokenId, it.sealKey) }
+    internal class Redeemed(val tokenId: String, private val key: String) {
+        /** [token] xor sha256hex(K \n nonce \n 0), sha256hex(K \n nonce \n 1)… as bytes, in hex; K = sha256hex(code \n "seal"). */
+        fun seal(token: String, nonce: String): String {
+            val b = token.toByteArray(Charsets.US_ASCII)
+            val pad = (0..b.size / 32).joinToString("") { Tokens.sha256("$key\n$nonce\n$it") }
+            return b.indices.joinToString("") { "%02x".format((b[it].toInt() and 0xff) xor pad.substring(it * 2, it * 2 + 2).toInt(16)) }
+        }
+        /** Shows that the answer is this phone's and was not changed on the way. */
+        fun proof(token: String, nonce: String): String = Tokens.sha256("$key\n$nonce\n$token\n$key")
+    }
+
+    private fun take(wantHash: String): Entry? {
         val now = clock()
         pruneExpiredLocked(now)
-        val trimmed = rawCode?.trim() ?: return null
-        if (!looksLikeCode(trimmed)) return null
-        val wantHash = Tokens.sha256(trimmed)
         var matchedKey: String? = null
         for (k in active.keys) {
             if (ApiServer.constTimeEq(k, wantHash)) {
@@ -77,8 +95,7 @@ object OnboardingCodes {
         }
         val key = matchedKey ?: return null
         val entry = active.remove(key) ?: return null
-        if (entry.expiresMonoAt <= now) return null
-        return entry.tokenId
+        return entry.takeIf { it.expiresMonoAt > now }
     }
 
     /** Revoke any active onboarding code for [tokenId]. */

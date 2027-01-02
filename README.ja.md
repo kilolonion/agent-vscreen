@@ -83,7 +83,7 @@ apksigner verify --print-certs downloaded.apk
 | 接続先 | 接続方法 | 説明 |
 |---|---|---|
 | **この端末**（既定） | `vscreen` CLI / MCP / HTTP / [Operit ToolPkg](integrations/operit/) | `127.0.0.1:18765` でのみ待ち受け、端末の外からは接続できません |
-| **プライベートなリモート** | 内蔵 Tailscale（推奨、Headscale 対応）/ Tailscale アプリ / SSH | 自分の tailnet 内の端末のみ。内蔵以外の方法では、既定でリクエストの署名が必要です |
+| **プライベートなリモート** | 内蔵 Tailscale（推奨、Headscale 対応）/ Tailscale アプリ / EasyTier / ローカルネットワーク / SSH | 自分の tailnet 内の端末のみ。内蔵以外の方法では、既定でリクエストの署名が必要です |
 | **クラウド（公開 MCP）**（既定でオフ） | Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 | 端末にペアリング確認カード（ペアリングコードと接続元アドレスを表示、生体認証 / PIN で承認）が出ます。`system` は公開されません。認証済みのリクエストが24時間ないと自動で閉じます |
 
 接続プロトコルの詳細、セキュリティの境界、機能一覧、既知の制限は [API.md](API.md) を参照してください。

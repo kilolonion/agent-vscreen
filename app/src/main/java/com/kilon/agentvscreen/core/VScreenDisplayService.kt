@@ -821,24 +821,6 @@ class VScreenDisplayService : Binder {
                 }
                 GATE -> {
                     when (val op = data.readInt()) {
-                        0 -> {
-                            val wantPort = data.readInt()
-                            val internalPort = data.readInt()
-                            val pkg = data.readString().orEmpty()
-                            val processName = data.readString().orEmpty()
-                            val sdk = data.readInt()
-                            val seal = data.createByteArray() ?: ByteArray(0)
-                            val ownPkg = com.kilon.agentvscreen.BuildConfig.APPLICATION_ID
-                            if (pkg != ownPkg || processName != ownPkg) {
-                                System.err.println("vscreen-service: GATE start refused for pkg=$pkg proc=$processName")
-                                throw SecurityException("GATE start restricted to own package")
-                            }
-                            runCatching { takeOverPort(caller / 100_000, wantPort) }
-                                .onFailure { System.err.println("vscreen-service: port takeover: ${it.javaClass.simpleName}: ${it.message}") }
-                            val bound = gate.start(wantPort, internalPort, pkg, processName, sdk, seal)
-                            out.writeInt(0)
-                            out.writeInt(bound)
-                        }
                         1 -> {
                             gate.beat()
                             out.writeInt(0); out.writeInt(gate.boundPort); out.writeInt(gate.internalPort)
@@ -866,21 +848,14 @@ class VScreenDisplayService : Binder {
                             out.writeInt(0)
                             out.writeInt(thawed)
                         }
-                        6 -> {
-                            val enabled = data.readInt() != 0
-                            val secret = data.readString().orEmpty()
-                            val addr = gate.setTailnet(enabled, secret)
-                            out.writeInt(0)
-                            out.writeString(addr.orEmpty())
-                        }
                         7 -> {
                             val wantPort = data.readInt()
                             val internalPort = data.readInt()
                             val pkg = data.readString().orEmpty()
                             val processName = data.readString().orEmpty()
                             val sdk = data.readInt()
-                            val tailEnabled = data.readInt() != 0
-                            val tailSecret = data.readString().orEmpty()
+                            val nets = Net.of(data.readInt())
+                            val netSecret = data.readString().orEmpty()
                             val seal = data.createByteArray() ?: ByteArray(0)
                             val ownPkg = com.kilon.agentvscreen.BuildConfig.APPLICATION_ID
                             if (pkg != ownPkg || processName != ownPkg) {
@@ -889,10 +864,9 @@ class VScreenDisplayService : Binder {
                             }
                             runCatching { takeOverPort(caller / 100_000, wantPort) }
                                 .onFailure { System.err.println("vscreen-service: port takeover: ${it.javaClass.simpleName}: ${it.message}") }
-                            val (bound, tailAddr) = gate.configure(wantPort, internalPort, pkg, processName, sdk, tailEnabled, tailSecret, seal)
+                            val bound = gate.configure(wantPort, internalPort, pkg, processName, sdk, nets, netSecret, seal)
                             out.writeInt(0)
                             out.writeInt(bound)
-                            out.writeString(tailAddr.orEmpty())
                         }
                         8 -> {
                             val listenPort = data.readInt()
@@ -2035,7 +2009,7 @@ class VScreenDisplayService : Binder {
         /** A display nobody touched for this long (app gone) is released. */
         const val ORPHAN_MS = 20 * 60_000L
         /** Bump when the protocol changes, so Shizuku restarts an old service process. */
-        const val PROTOCOL = 37
+        const val PROTOCOL = 38
         /** How long an app silenced ahead of its start may take to appear on the screen. */
         const val EXPECTED_MS = 20_000L
         /** Shizuku's reserved "destroy user service" transaction. */

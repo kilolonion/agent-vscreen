@@ -247,7 +247,7 @@ private fun TailscaleSteps() {
     val open = openUrl()
     Group(tr(S.public_guide_steps)) {
         Step(1, tr(S.public_guide_sign_in_to_the_built),
-            tr(S.public_guide_in_connect_other_devices_tailscale),
+            tr(S.public_guide_in_connect_other_devices),
             buttons = listOf(Btn(tr(S.public_guide_open_tailscale_settings)) { nav.go(Route.Remote) }))
         Step(2, tr(S.public_guide_turn_on_https_certificates),
             tr(S.public_guide_open_dns_settings_goes_straight),

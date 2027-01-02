@@ -173,7 +173,7 @@ Please connect Agent-VScreen so that from now on you can open and operate apps o
     fun onboardMcp(base: String = ApiConfig.baseUrl, token: String = ApiConfig.token): String {
         val extra = localPortRange(base)?.let {
             "(If it won't connect, returns 401, or another service answers, follow the port rule in the text of step 2, then use the port you found in the MCP config above. Don't send the token to other ports without it.)\n"
-        } ?: if (local(base)) "" else "(MCP clients do not sign requests: with the built-in Tailscale none is needed; with the external Tailscale app I have to turn off \"signed requests only\" under Other devices in Agent-VScreen. Remind me if the connection is refused.)\n"
+        } ?: if (local(base)) "" else "(MCP clients do not sign requests: with the built-in Tailscale none is needed; with the external Tailscale app or EasyTier I have to turn off \"signed requests only\" under Other devices in Agent-VScreen. Remind me if the connection is refused.)\n"
         return """
 Please connect Agent-VScreen so that from now on you can open and operate apps on my phone in the background (without disturbing the screen I'm using).
 

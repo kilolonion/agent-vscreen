@@ -310,7 +310,7 @@ object ServiceControl {
             else {
                 val builtin = Tailnet.Mode.BUILTIN == com.kilon.agentvscreen.api.ApiConfig.tailnetMode
                 val remoteWake = (builtin && Reach.wakesOnDemand(ctx, Reach.Way.TAILSCALE_BUILTIN)) ||
-                    (Tailnet.Mode.SYSTEM == com.kilon.agentvscreen.api.ApiConfig.tailnetMode && Reach.wakesOnDemand(ctx, Reach.Way.TAILSCALE_APP))
+                    Reach.Way.entries.any { it.net in com.kilon.agentvscreen.api.ApiConfig.nets && Reach.wakesOnDemand(ctx, it) }
                 val publicWake = PublicAccess.enabled && Reach.wakesOnDemand(ctx, Reach.Way.PUBLIC)
                 when {
                     remoteWake || publicWake -> tr(S.service_control_on_demand_remote_wake)

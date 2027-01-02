@@ -83,7 +83,7 @@ Open **Connect › Connect a new agent**, pick where the agent runs and how it c
 | Mode | Transports | Notes |
 |---|---|---|
 | **Local** (default) | `vscreen` CLI / MCP / HTTP / [Operit ToolPkg](integrations/operit/) | Listens on `127.0.0.1:18765` only; unreachable off-device |
-| **Private remote** | Built-in Tailscale (recommended, supports Headscale) / Tailscale app / SSH | Private tailnet only; non-built-in remote calls require signed requests by default |
+| **Private remote** | Built-in Tailscale (recommended, supports Headscale) / Tailscale app / EasyTier / local network / SSH | Private tailnet only; non-built-in remote calls require signed requests by default |
 | **Cloud Public MCP** (off by default) | Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 | Pairing card on the phone (shows pairing code and source address, biometric/PIN); `system` never exposed; auto-closes after 24h without authenticated requests |
 
 For full protocol details, security boundaries, ability list, and known limits, see [API.md](API.md).

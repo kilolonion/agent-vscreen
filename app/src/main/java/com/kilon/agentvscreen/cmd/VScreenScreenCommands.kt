@@ -72,6 +72,7 @@ internal fun VScreenOffloadHandler.status(sid: String?, args: OffloadArgs): Nati
     if (a11y && !BackgroundOperation.state.value.accessibilityConnected) BackgroundOperation.refreshStatus()
     val s = BackgroundOperation.state.value
     val d = BackgroundOperation.previewDisplayFor(sid ?: "")
+    val nets = com.kilon.agentvscreen.host.HostService.server?.listening().orEmpty()
     val idleAt = BackgroundOperation.idleReleaseAt
     // 1.3: the one yes/no an agent (above all a timed one) reads first; the same rules as ping and the schedule check.
     val me = Call.current()?.tokenId ?: com.kilon.agentvscreen.api.Agents.ofSession(sid ?: VScreenOffloadHandler.DEFAULT_SESSION)
@@ -117,9 +118,11 @@ internal fun VScreenOffloadHandler.status(sid: String?, args: OffloadArgs): Nati
         .put("remote", when (com.kilon.agentvscreen.api.ApiConfig.tailnetMode) {
             // A cloud client has no use for the private network's name (often the user's mail address), address and devices.
             com.kilon.agentvscreen.host.Tailnet.Mode.BUILTIN -> if (Call.current()?.source == Call.Source.PUBLIC) JSONObject().put("mode", "builtin") else com.kilon.agentvscreen.host.Tailnet.json(context)
-            com.kilon.agentvscreen.host.Tailnet.Mode.SYSTEM -> JSONObject().put("mode", "system").also { if (Call.current()?.source != Call.Source.PUBLIC) it.put("ip", com.kilon.agentvscreen.host.HostService.server?.tailAddress ?: JSONObject.NULL) }
+            com.kilon.agentvscreen.host.Tailnet.Mode.SYSTEM -> JSONObject().put("mode", "system").also { if (Call.current()?.source != Call.Source.PUBLIC) it.put("ip", nets.firstOrNull { n -> n.net == com.kilon.agentvscreen.core.Net.TAILSCALE }?.host ?: JSONObject.NULL) }
             else -> JSONObject().put("mode", "off")
         })
+        .also { o -> if (com.kilon.agentvscreen.api.ApiConfig.nets.isNotEmpty() && Call.current()?.source != Call.Source.PUBLIC)
+            o.put("networks", JSONObject().also { m -> com.kilon.agentvscreen.api.ApiConfig.nets.forEach { n -> m.put(n.key, org.json.JSONArray(nets.filter { it.net == n }.map { it.url })) } }) }
         .also { o -> d?.let { o.put("accessibility_sees_display", BackgroundOperation.nodeRoots(it.displayId).isNotEmpty()) } }
         .put("user_takeover", s.takeoverSessionId != null)
         .put("screen", "${s.screenWidth}x${s.screenHeight}@${s.screenDpi}dpi")

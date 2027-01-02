@@ -435,7 +435,7 @@ class V200Beta2Test {
 
     @Test
     fun serviceGateBinderTransactionLifecycleAndProtocolVersion() {
-        assertEquals(37, VScreenDisplayService.PROTOCOL)
+        assertEquals(38, VScreenDisplayService.PROTOCOL)
         assertEquals(VScreenDisplayService.PLAYER, VScreenDisplayService.LAST_CALL)
         val svc = VScreenDisplayService().apply { ownAppUidFn = { android.os.Binder.getCallingUid() } }
         val wantPort = freePort()
@@ -457,8 +457,9 @@ class V200Beta2Test {
         try {
             var bound = -1
             transactGate({
-                it.writeInt(0); it.writeInt(wantPort); it.writeInt(18775)
+                it.writeInt(7); it.writeInt(wantPort); it.writeInt(18775)
                 it.writeString("com.kilon.agentvscreen"); it.writeString("com.kilon.agentvscreen"); it.writeInt(34)
+                it.writeInt(0); it.writeString("")
                 it.writeByteArray(com.kilon.agentvscreen.core.GateSeal.key)
             }) { bound = it.readInt() }
             assertEquals(wantPort, bound)

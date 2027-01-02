@@ -97,7 +97,20 @@ class Phone(http.server.BaseHTTPRequestHandler):
         self.record(self.path.split("?", 1)[0])
         b = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path == "/v2/pair/exchange":
-            if json.loads(b)["code"] == CODE:
+            ask = json.loads(b)
+            if "id" in ask:  # as OnboardingCodes.Redeemed.seal does it
+                self.server.trace.append("sealed")
+                assert CODE.encode() not in b
+                if ask["id"] != sha(CODE.encode()):
+                    self.reply(401, b"invalid code")
+                    return
+                k, n = sha((CODE + "\nseal").encode()), ask["nonce"]
+                pad = bytes.fromhex("".join(sha(f"{k}\n{n}\n{i}".encode()) for i in range(len(TOKEN) // 32 + 1)))
+                self.reply(200, json.dumps({
+                    "sealed": bytes(x ^ y for x, y in zip(TOKEN.encode(), pad)).hex(),
+                    "proof": "0" * 64 if self.server.bad_seal else sha(f"{k}\n{n}\n{TOKEN}\n{k}".encode()),
+                }, separators=(",", ":")).encode())
+            elif ask["code"] == CODE:
                 self.reply(200, json.dumps({"token": TOKEN}, separators=(",", ":")).encode())
             else:
                 self.reply(401, b"invalid code")
@@ -127,6 +140,7 @@ def phone(port=0, token=TOKEN):
     srv.ready_body = None
     srv.blockers = ["no_privilege"]
     srv.bad_proof = False
+    srv.bad_seal = False
     srv.trace = []
     srv.trace_lock = threading.Lock()
     src = re.sub(r"«([^«»|]*)\|([^«»]*)»", r"\2", SOURCE.read_text())
@@ -281,6 +295,17 @@ class ConnectionTest(unittest.TestCase):
                 self.assertFalse((self.bin / "vscreen").exists())
             if saved:
                 self.assertIn("VSCREEN_TOKEN=old", self.cfg.read_text())
+
+    def test_the_code_is_never_sent_and_a_changed_answer_is_refused(self):
+        p = self.install(CODE, str(self.bin))
+        self.assertEqual(0, p.returncode, p.stdout + p.stderr)
+        self.assertIn("sealed", self.srv.trace)
+        self.assertIn(TOKEN, self.cfg.read_text())
+        self.cfg.unlink()
+        self.srv.bad_seal = True
+        p = self.install(CODE, str(self.bin))
+        self.assertNotEqual(0, p.returncode)
+        self.assertFalse(self.cfg.exists())
 
     def test_code_goes_only_to_the_given_address(self):
         """Another app that says it is Agent-VScreen on a nearby port must not get the code, whether or not the phone answers."""

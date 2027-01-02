@@ -83,7 +83,7 @@ Abra **Conectar › Conectar um novo agente**, escolha onde o agente é executad
 | Modo | Formas de conexão | Notas |
 |---|---|---|
 | **Local** (padrão) | CLI `vscreen` / MCP / HTTP / [Operit ToolPkg](integrations/operit/) | Escuta apenas em `127.0.0.1:18765`. Não aceita conexões de fora do celular. |
-| **Acesso remoto privado** | Tailscale integrado (recomendado, compatível com Headscale) / app Tailscale / SSH | Acesso limitado à tailnet privada. Por padrão, as chamadas remotas que não usam o Tailscale integrado exigem solicitações assinadas. |
+| **Acesso remoto privado** | Tailscale integrado (recomendado, compatível com Headscale) / app Tailscale / EasyTier / rede local / SSH | Acesso limitado à tailnet privada. Por padrão, as chamadas remotas que não usam o Tailscale integrado exigem solicitações assinadas. |
 | **MCP público na nuvem** (desativado por padrão) | Tailscale Funnel / Cloudflare Tunnel / ngrok + OAuth 2.1 | O cartão de pareamento no celular mostra o código de pareamento e o endereço de origem e exige confirmação por biometria ou PIN. O recurso `system` nunca fica exposto. O acesso é desativado automaticamente após 24 horas sem solicitações autenticadas. |
 
 Consulte [API.md](API.md) para ver a descrição completa do protocolo, os limites de segurança, a lista de recursos e as limitações conhecidas.

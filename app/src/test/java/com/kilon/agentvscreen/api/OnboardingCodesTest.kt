@@ -209,6 +209,53 @@ class OnboardingCodesTest {
         assertEquals("CODE_INVALID_OR_EXPIRED", JSONObject(String(revokedResp.body)).getString("code"))
     }
 
+    private fun lanReq(method: String, target: String, body: String = "", headers: Map<String, String> = emptyMap(), net: com.kilon.agentvscreen.core.Net = com.kilon.agentvscreen.core.Net.LAN, peer: String = "192.168.1.20", host: String = "192.168.1.7") =
+        localReq(method, target, body, mapOf("host" to "$host:${ApiConfig.port}") + headers).also { it.peer = java.net.InetAddress.getByName(peer); it.net = net; it.local = "192.168.1.7" }
+    private fun codeOf(r: ApiServer.Resp) = JSONObject(String(r.body)).optString("code")
+
+    /** What the CLI does with the answer (`unseal` in vscreen.sh), which tools/cli tests against the same sums. */
+    private fun unseal(code: String, nonce: String, sealed: String): String {
+        val k = Tokens.sha256("$code\nseal"); val pad = (0..3).joinToString("") { Tokens.sha256("$k\n$nonce\n$it") }
+        return sealed.chunked(2).mapIndexed { i, h -> (h.toInt(16) xor pad.substring(i * 2, i * 2 + 2).toInt(16)).toChar() }.joinToString("")
+    }
+
+    @Test
+    fun theLocalNetworkNeverCarriesACodeOrAToken() {
+        val lan = com.kilon.agentvscreen.core.Net.LAN; val et = com.kilon.agentvscreen.core.Net.EASYTIER
+        val pending = Tokens.createPending("Laptop", Tokens.CAREFUL); val code = OnboardingCodes.issue(pending.id)
+        ApiConfig.openNet(lan, false)
+        assertEquals("off by default", "NOT_ALLOWED", codeOf(apiServer.route(lanReq("GET", "/v2/ping"))))
+        try {
+            ApiConfig.openNet(lan, true)
+            assertEquals(200, apiServer.route(lanReq("GET", "/v2/ping")).status)
+            assertEquals("another network stays closed", "NOT_ALLOWED", codeOf(apiServer.route(lanReq("GET", "/v2/ping", net = et))))
+            assertEquals("not from outside", "NOT_ALLOWED", codeOf(apiServer.route(lanReq("GET", "/v2/ping", peer = "8.8.8.8"))))
+            assertEquals("no name but the address", "BAD_HOST", codeOf(apiServer.route(lanReq("GET", "/v2/ping", host = "phone.ts.net"))))
+
+            val plain = apiServer.route(lanReq("POST", "/v2/pair/exchange", """{"code":"$code"}"""))
+            assertEquals("SEALED_ONLY", codeOf(plain)); assertTrue("the code can still be used", OnboardingCodes.hasActive(pending.id))
+            val nonce = "0123456789abcdef0123"
+            val sealed = JSONObject(String(apiServer.route(lanReq("POST", "/v2/pair/exchange", """{"id":"${Tokens.sha256(code)}","nonce":"$nonce"}""")).body))
+            assertFalse(sealed.has("token"))
+            val token = unseal(code, nonce, sealed.getString("sealed"))
+            assertEquals(pending.id, Tokens.byBearer(token)?.id); assertFalse("not in the answer in any form", sealed.toString().contains(token.substringAfterLast('_')))
+            val k = Tokens.sha256("$code\nseal"); assertEquals(Tokens.sha256("$k\n$nonce\n$token\n$k"), sealed.getString("proof"))
+            assertEquals("once", "CODE_INVALID_OR_EXPIRED", codeOf(apiServer.route(lanReq("POST", "/v2/pair/exchange", """{"id":"${Tokens.sha256(code)}","nonce":"$nonce"}"""))))
+
+            // A token sent as it is: refused whatever the switch says, while EasyTier, which encrypts, follows the switch.
+            ApiConfig.openNet(et, true); ApiConfig.remoteSigned = false
+            val bearer = mapOf("authorization" to "Bearer $token")
+            assertEquals("SIGNATURE_REQUIRED", codeOf(apiServer.route(lanReq("GET", "/v2/ready", headers = bearer))))
+            assertEquals(200, apiServer.route(lanReq("GET", "/v2/ready", headers = bearer, net = et)).status)
+            ApiConfig.remoteSigned = true
+            assertEquals("SIGNATURE_REQUIRED", codeOf(apiServer.route(lanReq("GET", "/v2/ready", headers = bearer, net = et))))
+            val t = Tokens.byBearer(token)!!; val time = (System.currentTimeMillis() / 1000).toString()
+            val signed = mapOf("x-vscreen-key" to t.id, "x-vscreen-time" to time, "x-vscreen-nonce" to "nonce0123456", "x-vscreen-sign" to
+                Tokens.sha256("${t.key}\n$time\nnonce0123456\nGET\n/v2/ready\n${Tokens.sha256("")}\n${t.key}"))
+            assertEquals("signed comes in", 200, apiServer.route(lanReq("GET", "/v2/ready", headers = signed)).status)
+        } finally { ApiConfig.openNet(lan, false); ApiConfig.openNet(et, false); ApiConfig.remoteSigned = true }
+    }
+
     @Test
     fun publicOnlyTokenCannotBeActivatedWithSecret() {
         val pubTok = Tokens.createPublic("Cloud Client", "operate")

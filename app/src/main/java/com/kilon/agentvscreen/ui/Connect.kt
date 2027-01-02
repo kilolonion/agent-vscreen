@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -57,7 +58,9 @@ import com.kilon.agentvscreen.core.ManualScreen
 import com.kilon.agentvscreen.host.HostService
 import com.kilon.agentvscreen.host.ServiceControl
 import com.kilon.agentvscreen.host.Tailnet
+import com.kilon.agentvscreen.core.Net
 import com.kilon.agentvscreen.host.Tailnet.Phase as TsPhase
+import com.kilon.agentvscreen.host.label
 import com.kilon.agentvscreen.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -77,29 +80,25 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * and the advanced options in a sheet. No toasts: feedback goes through the snackbar (host.say).
  */
 
-/** The address an agent on another device uses; kept through short gaps so what the user copies does not flip back. */
+/** A way an agent on another device can take: what it is called, the address it uses, and the network when this phone itself listens in it. */
+internal class RemoteWay(val name: String, val base: String, val net: Net?)
+
+/** The ways that have an address now. One that is open stays through a short gap, so what the user copies does not change back. */
 @Composable
-private fun rememberRemoteBase(mode: Tailnet.Mode): String? {
+private fun rememberRemoteWays(mode: Tailnet.Mode, nets: Set<Net>): List<RemoteWay> {
     val ts by Tailnet.status.collectAsState()
-    var sysEndpoint by remember { mutableStateOf<Pair<String?, Int>>(null to 0) }
-    LaunchedEffect(Unit) {
+    var seen by remember { mutableStateOf<List<RemoteWay>>(emptyList()) }
+    LaunchedEffect(nets) {
         while (true) {
-            val srv = HostService.server
-            sysEndpoint = srv?.tailAddress to (srv?.tailBoundPort ?: 0)
+            val now = withContext(Dispatchers.IO) { HostService.server?.listening().orEmpty() }.map { RemoteWay(it.net.label, it.url, it.net) }
+            seen = now + seen.filter { old -> old.net in nets && now.none { it.net == old.net } }
             delay(1_000)
         }
     }
-    val live = when (mode) {
-        Tailnet.Mode.BUILTIN -> ts.ip?.takeIf { ts.loggedIn }?.let { "http://$it:${ApiConfig.port}" }
-        Tailnet.Mode.SYSTEM -> sysEndpoint.first?.let { ip ->
-            val p = sysEndpoint.second.takeIf { it > 0 } ?: ApiConfig.port
-            "http://$ip:$p"
-        }
-        else -> null
-    }
+    val builtin = ts.ip?.takeIf { ts.loggedIn && mode == Tailnet.Mode.BUILTIN }?.let { "http://$it:${ApiConfig.port}" }
     var last by remember(mode) { mutableStateOf<String?>(null) }
-    if (live != null && live != last) last = live
-    return live ?: last
+    if (builtin != null && builtin != last) last = builtin
+    return listOfNotNull((builtin ?: last)?.let { RemoteWay("Tailscale", it, null) }) + seen.filter { it.net in nets }
 }
 
 @Composable
@@ -164,17 +163,13 @@ fun ConnectPage(tab: Boolean = false, bottom: androidx.compose.ui.unit.Dp = 0.dp
                 onClick = { editPort = true },
             )
             ArrowPreference(
-                title = tr(S.connect_other_devices_tailscale),
+                title = tr(S.connect_other_devices),
                 startAction = { SettingsIconBadge(Icons.Outlined.Hub) },
-                summary = when (ApiConfig.tailnetMode) {
-                    Tailnet.Mode.OFF -> tr(S.connect_off)
-                    Tailnet.Mode.SYSTEM -> tr(S.connect_external_tailscale_app)
-                    Tailnet.Mode.BUILTIN -> when (Tailnet.phase(ctx)) {
-                        TsPhase.CONNECTED -> tr(S.connect_connected_3)
-                        TsPhase.SERVICE_OFF -> if (svcState == ServiceControl.State.BLOCKED) tr(S.overview_service_off) else tr(S.connect_on_demand)
-                        else -> Tailnet.line(ctx)
-                    }
-                },
+                summary = (listOfNotNull(if (ApiConfig.tailnetMode != Tailnet.Mode.BUILTIN) null else when (Tailnet.phase(ctx)) {
+                    TsPhase.CONNECTED -> "Tailscale"
+                    TsPhase.SERVICE_OFF -> if (svcState == ServiceControl.State.BLOCKED) tr(S.overview_service_off) else "Tailscale · " + tr(S.connect_on_demand)
+                    else -> Tailnet.line(ctx)
+                }) + ApiConfig.nets.map { it.label }).joinToString(" · ").ifEmpty { tr(S.connect_off) },
                 onClick = { nav.go(Route.Remote) },
             )
             val pubChannel by com.kilon.agentvscreen.host.PublicAccess.channelFlow.collectAsState()
@@ -322,14 +317,20 @@ fun NewAgentPage() {
     val ts by Tailnet.status.collectAsState()
     val pubEnabled by com.kilon.agentvscreen.host.PublicAccess.enabledFlow.collectAsState()
     var mode by remember { mutableStateOf(ApiConfig.tailnetMode) }
-    LaunchedEffect(Unit) { while (true) { mode = ApiConfig.tailnetMode; delay(1_000) } }
-    val remoteBase = rememberRemoteBase(mode)
-    val remoteReady = where == 1 && remoteBase != null
+    var nets by remember { mutableStateOf(ApiConfig.nets) }
+    LaunchedEffect(Unit) { while (true) { mode = ApiConfig.tailnetMode; nets = ApiConfig.nets; delay(1_000) } }
+    val ways = rememberRemoteWays(mode, nets)
+    var wayBase by rememberSaveable { mutableStateOf<String?>(null) }
+    val way = ways.firstOrNull { it.base == wayBase } ?: ways.firstOrNull()
+    val remoteReady = where == 1 && way != null
+    // Nothing that sends a token as it is goes over a network that does not encrypt: no MCP, and a code only where the CLI locks it.
+    val open = where == 1 && way?.net?.encrypted == false
+    if (open && how == 1) how = 0
     val pubChannel by com.kilon.agentvscreen.host.PublicAccess.channelFlow.collectAsState()
     val cfCfg by com.kilon.agentvscreen.host.Cloudflared.config.collectAsState()
     val ngCfg by com.kilon.agentvscreen.host.Ngrok.config.collectAsState()
     val cloudUrl = remember(ts.dnsName, pubChannel, cfCfg, ngCfg) { com.kilon.agentvscreen.host.PublicAccess.mcpUrl() }
-    val base = if (where == 1 && remoteBase != null) remoteBase else ApiConfig.baseUrl
+    val base = if (where == 1 && way != null) way.base else ApiConfig.baseUrl
     val canCopyLocal = where == 0 || remoteReady
     val canAdvanceWhere = where == 0 || remoteReady || where == 2
     val canAdvanceHow = if (where == 2) (pubEnabled && !cloudUrl.isNullOrBlank()) else canCopyLocal
@@ -455,15 +456,15 @@ fun NewAgentPage() {
                 onClick = { where = 0 },
             )
             SelectRow(
-                title = tr(S.connect_other_device_tailscale),
+                title = tr(S.connect_other_devices),
                 icon = Icons.Outlined.Devices,
                 summary = tr(S.connect_computer_or_another_phone_over),
                 selected = where == 1,
                 onClick = { where = 1 },
             )
-            if (where == 1) ArrowPreference(title = tr(S.connect_tailscale_connection),
+            if (where == 1 && way == null) ArrowPreference(title = tr(S.connect_remote_access),
                 startAction = { SettingsIconBadge(Icons.Outlined.Hub) },
-                endActions = { Value(if (remoteReady) tr(S.connect_ready) else tr(S.connect_off), if (remoteReady) Palette.takeover else Palette.stopped) },
+                endActions = { Value(tr(S.connect_off), Palette.stopped) },
                 onClick = { nav.go(Route.Remote) })
             SelectRow(
                 title = tr(S.connect_cloud_public_mcp),
@@ -472,6 +473,12 @@ fun NewAgentPage() {
                 selected = where == 2,
                 onClick = { where = 2 },
             )
+        }
+        if (step == 1 && where == 1 && way != null) Group(tr(S.connect_network)) {
+            ways.forEach { w ->
+                SelectRow(title = w.name, icon = netIcon(w.net), summary = w.base.removePrefix("http://"), selected = w === way, onClick = { wayBase = w.base })
+            }
+            ArrowPreference(title = tr(S.connect_remote_access), startAction = { SettingsIconBadge(Icons.Outlined.Tune) }, onClick = { nav.go(Route.Remote) })
         }
 
         if (step == 2) {
@@ -489,12 +496,12 @@ fun NewAgentPage() {
                         Triple("MCP", tr(S.connect_mcp_agents_config_and_ability), Icons.Outlined.Extension),
                         Triple("HTTP", tr(S.connect_custom_http_clients_address_token), Icons.Outlined.Http),
                     ).forEachIndexed { i, (t, sub, icon) ->
-                        SelectRow(title = t, icon = icon, summary = sub, selected = how == i, onClick = { how = i })
+                        if (i != 1 || !open) SelectRow(title = t, icon = icon, summary = sub, selected = how == i, onClick = { how = i })
                     }
                 }
                 Group(tr(S.connect_token)) {
                     val choices = listOf(tr(S.connect_permanent), tr(S.connect_30_days), tr(S.connect_7_days), tr(S.connect_1_day)) +
-                        (if (how != 1) listOf(tr(S.connect_setup_code_one_time)) else emptyList())
+                        (if (how != 1 && !(open && how == 2)) listOf(tr(S.connect_setup_code_one_time)) else emptyList())
                     if (lifetime >= choices.size) lifetime = 0
                     OverlayDropdownPreference(
                         items = choices,
@@ -553,7 +560,7 @@ fun NewAgentPage() {
             fun copyMessage() = host.copy(tr(S.connect_setup_message), message, sensitive = !cloud)
             Group {
                 val method = listOf(tr(S.connect_shell), "MCP", "HTTP")[how]
-                val location = if (where == 0) tr(S.connect_on_this_phone) else "Tailscale"
+                val location = if (where == 0) tr(S.connect_on_this_phone) else way?.name.orEmpty()
                 BasicComponent(title = if (cloud) tr(S.connect_cloud_public_mcp) else tr(S.connect_send_to, want),
                     startAction = { SettingsIconBadge(Icons.Outlined.Link) },
                     summary = if (cloud) pubChannel.title else "$location · $method · ${levelLabel(level)}")
@@ -985,7 +992,9 @@ private fun AgentCard(id: String, l: AgentLedger.Snapshot, showName: Boolean = t
     }
 }
 
-/** 远程连接: off / built-in Tailscale / the Tailscale app on this phone, and what state it is in. */
+private fun netIcon(net: Net?) = when (net) { Net.LAN -> Icons.Outlined.Wifi; Net.EASYTIER -> Icons.Outlined.Lan; else -> Icons.Outlined.Hub }
+
+/** 远程连接: how other devices reach this phone: Tailscale (built in, or the system's), EasyTier, the local network. */
 @Composable
 fun RemotePage() {
     val ctx = LocalContext.current
@@ -993,26 +1002,35 @@ fun RemotePage() {
     val ts by Tailnet.status.collectAsState()
     var mode by remember { mutableStateOf(ApiConfig.tailnetMode) }
     var advanced by remember { mutableStateOf(false) }
-    val remoteBase = rememberRemoteBase(mode)
+    var nets by remember { mutableStateOf(ApiConfig.nets) }
+    val ways = rememberRemoteWays(mode, nets)
+    val remoteBase = ways.firstOrNull { it.net == Net.TAILSCALE }?.base
     fun switchTo(next: Tailnet.Mode) {
         if (mode == next) return
         mode = next
         ApiConfig.tailnetMode = next
+        nets = ApiConfig.nets
         HostService.server?.start(ApiConfig.port)
         Tailnet.sync(ctx.applicationContext)
+    }
+    fun openNet(net: Net, on: Boolean) {
+        ApiConfig.openNet(net, on)
+        nets = ApiConfig.nets
+        com.kilon.agentvscreen.host.Audit.security("net_${net.key}", on.toString())
+        HostService.server?.start(ApiConfig.port)
     }
     fun open(url: String) { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
 
     MiuixPage(tr(S.connect_remote_access)) {
         HoldServiceWhileShown("remote")
-        Group(tr(S.connect_mode)) {
+        Group("Tailscale") {
             Tailnet.Mode.entries.forEach { option ->
                 val (title, hint, icon) = when (option) {
-                    Tailnet.Mode.OFF -> Triple(S.connect_off_2, S.connect_only_agents_on_this_phone, Icons.Outlined.LinkOff)
+                    Tailnet.Mode.OFF -> Triple(S.connect_off_2, null, Icons.Outlined.LinkOff)
                     Tailnet.Mode.BUILTIN -> Triple(S.connect_built_in_tailscale, S.connect_no_tailscale_app_needed, Icons.Outlined.Hub)
                     Tailnet.Mode.SYSTEM -> Triple(S.connect_external_tailscale_app, S.connect_uses_the_tailscale_app_already, Icons.Outlined.OpenInNew)
                 }
-                SelectRow(title = tr(title), summary = tr(hint), icon = icon,
+                SelectRow(title = tr(title), summary = hint?.let { tr(it) }, icon = icon,
                     selected = mode == option, onClick = { switchTo(option) })
             }
         }
@@ -1036,7 +1054,20 @@ fun RemotePage() {
                 ArrowPreference(title = tr(S.connect_advanced), startAction = { SettingsIconBadge(Icons.Outlined.Tune) }, onClick = { advanced = true })
             }
         }
-        if (mode != Tailnet.Mode.OFF) Group(tr(S.connect_safety), padded = true) { RemoteSafety() }
+        Group(tr(S.connect_other_networks)) {
+            listOf(Net.EASYTIER to S.connect_easytier_help, Net.LAN to S.connect_local_network_help).forEach { (net, help) ->
+                val found = if (net in nets) ways.filter { it.net == net } else emptyList()
+                val none = tr(if (net == Net.LAN) S.connect_no_local_network_yet else S.connect_no_easytier_address_yet)
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    SwitchRow(net.label, sub = none.takeIf { net in nets && found.isEmpty() }, checked = net in nets, help = tr(help), icon = netIcon(net)) { openNet(net, it) }
+                }
+                found.forEach { w ->
+                    BasicComponent(title = w.base, startAction = { Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { Dot(Palette.takeover, 8.dp) } },
+                        endActions = { IconButton(onClick = { host.copy(tr(S.connect_address), w.base) }) { Icon(MiuixIcons.Copy, tr(S.connect_copy)) } })
+                }
+            }
+        }
+        if (mode != Tailnet.Mode.OFF || nets.isNotEmpty()) Group(tr(S.connect_safety), padded = true) { RemoteSafety() }
     }
 
     OverlayBottomSheet(show = advanced, title = tr(S.connect_advanced), onDismissRequest = { advanced = false }) {
