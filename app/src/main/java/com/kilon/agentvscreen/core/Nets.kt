@@ -18,11 +18,11 @@ import kotlin.concurrent.withLock
 internal enum class Net(val key: String, val bit: Int, val title: String) {
     /** The system's: its app, or a kernel tailscaled. */
     TAILSCALE("tailscale", 1, "Tailscale"),
-    /** Wi-Fi, cable or this phone's own hotspot. The only one that does not encrypt: see [encrypted]. */
+    /** Wi-Fi, cable or this phone's own hotspot. The only one that does not encrypt: see [scheme]. */
     LAN("lan", 2, "LAN");
 
-    /** Whether the network itself keeps others from reading along. On one that does not, no token is ever sent or taken. */
-    val encrypted: Boolean get() = this != LAN
+    /** How this phone is spoken to there. Tailscale encrypts by itself; where anyone could read along, it is TLS or nothing. */
+    val scheme: String get() = if (this == LAN) "https" else "http"
 
     companion object {
         fun of(key: String?): Net? = entries.firstOrNull { it.key == key }

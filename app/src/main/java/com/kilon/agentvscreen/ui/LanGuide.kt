@@ -27,7 +27,7 @@ internal fun LanGuidePage() = MiuixPage(title = tr(S.public_guide_setup_guide), 
     Group(tr(S.public_guide_steps)) {
         Step(1, tr(S.guide_lan_same), tr(S.guide_lan_same_body))
         Step(2, tr(S.connect_allow_connections), tr(S.guide_allow_body))
-        Step(3, tr(S.guide_lan_check), tr(S.guide_lan_check_body) + ways.joinToString("") { "\n" + it.name.substringAfter(" · ") + "  " + it.base.removePrefix("http://").substringBefore(':') },
+        Step(3, tr(S.guide_lan_check), tr(S.guide_lan_check_body) + ways.joinToString("") { "\n" + it.name.substringAfter(" · ") + "  " + it.base.substringAfter("://").substringBefore(':') },
             code = ways.firstOrNull()?.let { it.base + "/v2/ping" }, codeLabel = tr(S.connect_address))
         Step(4, tr(S.guide_connect_agent), tr(S.guide_connect_agent_body, Net.LAN.label),
             buttons = listOf(Btn(tr(S.connect_connect_a_new_agent)) { nav.go(Route.NewAgent) }, Btn("Git for Windows") { open(GIT_URL) }))

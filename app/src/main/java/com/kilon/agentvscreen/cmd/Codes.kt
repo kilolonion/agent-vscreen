@@ -122,7 +122,6 @@ internal object Codes {
         Code("BODY_TOO_LARGE", Next.FIX, "The request body is too large (at most 1 MB)."),
         Code("HEADERS_TOO_LARGE", Next.FIX, "The request headers are too large."),
         Code("REQUEST_TIMEOUT", Next.WAIT, "The request did not arrive in time."),
-        Code("SEALED_ONLY", Next.FIX, "On the local network the setup code is not sent as it is. Use the install command of the setup message; the code was not used up."),
         Code("SIGNATURE_REQUIRED", Next.USER, "Requests from other devices over the external Tailscale app or the local network must be signed (the vscreen CLI signs; through the built-in Tailscale none is needed). For clients that cannot sign, such as MCP, turn off \"signed requests only\" under Other devices in the app; over the local network signing is always required."),
         Code("TASK_STARTED", Next.NONE, "The task started; fetch its result with task <id>."),
         Code("TIME_SKEW", Next.USER, "The caller's clock is too far from the phone's, so the signature is not accepted. Fix the caller's clock."),

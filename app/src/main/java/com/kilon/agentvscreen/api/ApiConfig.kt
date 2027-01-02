@@ -20,6 +20,7 @@ object ApiConfig {
 
     fun init(ctx: Context) {
         prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        PhoneCert.init(ctx)
         if (prefs.getString("token", null).isNullOrEmpty()) prefs.edit().putString("token", newToken()).apply()
         Turns.quietMs = quietMinutes * 60_000L
     }
@@ -177,15 +178,18 @@ object ApiConfig {
     /** 1.1.7: [base] is another address (Tailscale) when the agent runs on another device; the script then keeps it. */
     fun installLine(base: String = baseUrl, token: String = this.token): String {
         val at = setupUrl(base)
-        return "curl -fsS $at/cli | VSCREEN_URL=$at sh -s -- install $token"
+        return "${fetch(at)}/cli | ${settings(at)} sh -s -- install $token"
     }
 
     /** One-line CLI install using a 10-minute single-use onboarding code (keeps permanent tokens out of chats/argv). */
     fun installLineForCode(base: String = baseUrl, code: String): String {
         val at = setupUrl(base)
         // Always named: the script would otherwise take an address saved by an earlier install and send the code there.
-        return "curl -fsS $at/cli | VSCREEN_URL=$at VSCREEN_CODE=$code sh -s -- install"
+        return "${fetch(at)}/cli | ${settings(at)} VSCREEN_CODE=$code sh -s -- install"
     }
+    /** An address of ours with https is this phone under its own key: -k because no authority vouches for it, the pin because nobody else may pass for it. */
+    private fun fetch(at: String) = if (at.startsWith("https:")) "curl -fsSk --pinnedpubkey '${PhoneCert.pin}' $at" else "curl -fsS $at"
+    private fun settings(at: String) = "VSCREEN_URL=$at" + if (at.startsWith("https:")) " VSCREEN_PIN='${PhoneCert.pin}'" else ""
 
     /** MCP client config (streamable HTTP). */
     fun mcpJson(base: String = baseUrl, token: String = this.token): String = """{

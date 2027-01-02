@@ -90,7 +90,7 @@ internal object LanFinder {
                     if (!Nets.peerOk(Net.LAN, from) || !allowed(from)) continue
                     val (host, iface) = joined.entries.firstOrNull { (_, i) -> sameSubnet(i, from) }?.toPair() ?: continue
                     val say = answer(name, System.currentTimeMillis() / 1000, Tokens.list.value.filter { !it.publicOnly && !it.revoked && !it.expired && it.key.isNotEmpty() }.map { it.key },
-                        "http://$host:${HostService.server?.boundPort?.takeIf { it > 0 } ?: ApiConfig.port}") ?: continue
+                        "${Net.LAN.scheme}://$host:${HostService.server?.boundPort?.takeIf { it > 0 } ?: ApiConfig.port}") ?: continue
                     runCatching { reply(ctx, host, iface, p, say) }.onSuccess { answered++ }.onFailure { AppLogger.info(TAG, "could not answer: ${it.message}") }
                 }
             } finally {

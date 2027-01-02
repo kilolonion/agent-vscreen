@@ -123,6 +123,27 @@ class GateNetsTest {
         }
     }
 
+    /** Only the app holds the key for the local network: the Gate wakes it for an encrypted call and never answers in its place. */
+    @Test
+    fun theLocalNetworkWakesForTlsOnlyAndIsToldNothing() {
+        val now = AtomicLong(10_000L); val wakes = AtomicInteger(0)
+        val here = InetAddress.getByName("127.0.0.2"); val want = freePort("127.0.0.2")
+        val gate = Gate(service = null, clock = { now.get() }, shell = { _, _ -> wakes.incrementAndGet(); 0 }, startWatchThread = false,
+            findNets = { listOf(Nets.At(Net.LAN, here, 25)) }, netWatchMs = 50L, peerOk = { _, _ -> true })
+        try {
+            gate.setNets(setOf(Net.LAN), "unit-test-secret")
+            val bound = gate.start(want, freePort(), "com.kilon.agentvscreen", "com.kilon.agentvscreen", 35)
+            now.addAndGet(Gate.BEAT_STALE_MS + 500L)
+            fun say(first: ByteArray) = Socket().use { s ->
+                s.connect(InetSocketAddress(here, bound), 2_000); s.soTimeout = 15_000
+                s.getOutputStream().write(first)
+                runCatching { s.getInputStream().readBytes().size }.getOrDefault(0)
+            }
+            assertEquals(0, say("GET /v2/ping HTTP/1.1\r\n\r\n".toByteArray())); assertEquals(0, wakes.get())
+            assertEquals(0, say(byteArrayOf(0x16, 3, 1))); assertTrue(wakes.get() > 0)
+        } finally { gate.stop() }
+    }
+
     @Test
     fun gateTailnetRebindsWhenSameIpIfIndexChangesAndStopsWhenDisabled() {
         val now = AtomicLong(1_000L)

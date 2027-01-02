@@ -11,9 +11,12 @@ refuse the agent until the hand-back, a takeover outlives the agent's turn, and 
 cancelled (no tap reaches the app).
 With the phone off (#158): the screen sleeps between turns, and opening an app wakes it without lighting the phone.
 """
+import base64
 import hashlib
 import json
+import os
 import re
+import ssl
 import subprocess
 import sys
 import threading
@@ -589,13 +592,58 @@ def muting():
     shell("setprop", "debug.vscreen.drop_ops", "0")
 
 
+def over_tls(ip, port, data):
+    """One request to the phone's own address, sent by the shell on the phone: the reply, and the pin of the key it showed."""
+    p = subprocess.Popen(["adb", "shell", "-T", "nc", ip, port], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    limit = threading.Timer(30, p.kill)
+    limit.start()
+    came, goes = ssl.MemoryBIO(), ssl.MemoryBIO()
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    s = ctx.wrap_bio(came, goes)
+
+    def step(what):
+        while True:
+            try:
+                done, got = True, what()
+            except ssl.SSLWantReadError:
+                done, got = False, None
+            if goes.pending:
+                p.stdin.write(goes.read())
+                p.stdin.flush()
+            if done:
+                return got
+            more = os.read(p.stdout.fileno(), 65536)
+            came.write(more) if more else came.write_eof()
+
+    reply, pin = b"", ""
+    try:
+        step(s.do_handshake)
+        x509 = subprocess.run(["openssl", "x509", "-inform", "DER", "-noout", "-pubkey"], input=s.getpeercert(True), capture_output=True, check=True).stdout
+        public = subprocess.run(["openssl", "pkey", "-pubin", "-outform", "DER"], input=x509, capture_output=True, check=True).stdout
+        pin = "sha256//" + base64.b64encode(hashlib.sha256(public).digest()).decode()
+        step(lambda: s.write(data))
+        while True:
+            part = step(lambda: s.read(65536))
+            if not part:
+                break
+            reply += part
+    except (ssl.SSLError, OSError) as e:
+        print("tls: %s" % e, flush=True)
+    finally:
+        limit.cancel()
+        p.kill()
+        p.wait()
+    return reply.decode("utf-8", "replace"), pin
+
+
 def lan():
-    """Another device in the phone's network: the address is served, proves itself, takes signed calls only, and the
+    """Another device in the phone's network: the address is served in TLS only, proves itself, takes signed calls only, and the
     question asked to the whole network is heard. The shell on the phone plays the other device."""
     control("lan:on")
     addr = None
     for _ in range(30):
-        nets = re.findall(r'http:(?:\\*/){2}((?:10|172|192)\.[0-9.]+):(\d+)', json.dumps(api("status")))
+        nets = re.findall(r'https:(?:\\*/){2}((?:10|172|192)\.[0-9.]+):(\d+)', json.dumps(api("status")))
         if nets:
             addr = nets[0]
             break
@@ -609,11 +657,16 @@ def lan():
     def h(*parts):
         return hashlib.sha256("\n".join(parts).encode()).hexdigest()
 
+    pins = set()
+
     def get(path, **headers):
         lines = ["GET %s HTTP/1.1" % path, "Host: %s:%s" % (ip, port), "Connection: close"] + ["%s: %s" % (n.replace("_", "-"), v) for n, v in headers.items()]
-        req = "".join(x + "\\r\\n" for x in lines) + "\\r\\n"
-        return shell("printf '%s' | nc -w 5 %s %s" % (req, ip, port), timeout=30)
+        reply, pin = over_tls(ip, port, ("\r\n".join(lines) + "\r\n\r\n").encode())
+        pins.add(pin)
+        return reply
 
+    plain = shell("printf 'GET /v2/ping HTTP/1.1\\r\\nHost: %s:%s\\r\\n\\r\\n' | nc -w 5 %s %s || true" % (ip, port, ip, port), timeout=30)
+    check("nothing is said without encryption", "HTTP/" not in plain and "agent-vscreen" not in plain, plain[-200:])
     n = "0123456789abcdef"
     check("the address proves itself", h(k, n, "here", ip, k) in get("/v2/ping?q=%s&n=%s" % (h(k, n, "ask", k), n)))
     check("a stranger learns nothing", "version" not in get("/v2/ping"))
@@ -622,7 +675,8 @@ def lan():
     nonce = "abcdef0123456789"
     sign = h(k, ts, nonce, "GET", "/v2/ways", hashlib.sha256(b"").hexdigest(), k)
     ways = get("/v2/ways", X_VScreen_Key=kid, X_VScreen_Time=ts, X_VScreen_Nonce=nonce, X_VScreen_Sign=sign)
-    check("the phone names its addresses", "http://%s:%s lan" % (ip, port) in ways, ways[-300:])
+    check("the phone names its addresses", "https://%s:%s lan" % (ip, port) in ways, ways[-300:])
+    check("the key it shows is the one it names", len(pins) == 1 and min(pins) != "" and min(pins) in ways, str(pins))
 
     def answered():
         m = re.search(r'answered\\*"\s*:\s*(\d+)', json.dumps(api("status")))

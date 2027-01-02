@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.kilon.agentvscreen.api.ApiConfig
 import com.kilon.agentvscreen.api.ApiServer
+import com.kilon.agentvscreen.api.PhoneCert
 import com.kilon.agentvscreen.api.Tokens
 import com.kilon.agentvscreen.core.Net
 import com.kilon.agentvscreen.core.Nets
@@ -56,15 +57,15 @@ internal object Ways {
     /** The built-in node's address; it is no [Net]. */
     private fun builtin(): String? = Tailnet.status.value.takeIf { it.loggedIn && ApiConfig.tailnetMode == Tailnet.Mode.BUILTIN }?.ip
 
-    /** What the CLI is given: a line with the hash it compares, then one address and its network per line: the current ones, then the local ones it had lately. */
+    /** What the CLI is given: a line with the hash it compares and the key this phone shows in a local network, then one address and its network per line: the current ones, then the local ones it had lately. */
     fun text(ctx: Context, server: ApiServer?): String {
         val now = listening(ctx, server)
-        val before = if (Net.LAN in ApiConfig.nets) ApiConfig.lanRecent.map { "http://$it:${now.firstOrNull { l -> l.first.net == Net.LAN }?.first?.port ?: ApiConfig.port}" to Net.LAN.key } else emptyList()
+        val before = if (Net.LAN in ApiConfig.nets) ApiConfig.lanRecent.map { "${Net.LAN.scheme}://$it:${now.firstOrNull { l -> l.first.net == Net.LAN }?.first?.port ?: ApiConfig.port}" to Net.LAN.key } else emptyList()
         return text(now.map { (l, _) -> l.url to l.net.key } + listOfNotNull(builtin()?.let { "http://$it:${ApiConfig.port}" to Net.TAILSCALE.key }) + before)
     }
 
-    fun text(ways: List<Pair<String, String>>): String = ways.distinctBy { it.first }.joinToString("") { (url, net) -> "$url $net\n" }.let { "ways ${Tokens.sha256(it).take(16)}\n$it" }
-    fun hash(text: String): String = text.substringBefore('\n').substringAfter(' ')
+    fun text(ways: List<Pair<String, String>>, pin: String = PhoneCert.pin): String = ways.distinctBy { it.first }.joinToString("") { (url, net) -> "$url $net\n" }.let { "ways ${Tokens.sha256(pin + it).take(16)} $pin\n$it" }
+    fun hash(text: String): String = text.substringBefore('\n').split(' ')[1]
 
     /** The address of this phone that [r] was sent to, as far as the phone knows it; null for this phone itself and public access. */
     fun calledAt(r: ApiServer.Req): String? = when {

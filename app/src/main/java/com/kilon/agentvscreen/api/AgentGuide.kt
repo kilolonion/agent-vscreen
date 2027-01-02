@@ -43,12 +43,17 @@ object AgentGuide {
             else -> null
         }
         val lines = listOfNotNull(where,
+            if (where == null || !shell) null else "My phone encrypts this connection with its own key, which no authority vouches for: that is what -k is for, and --pinnedpubkey makes sure that only my phone is accepted. Keep both.",
             if (others.isEmpty()) null else "If nothing answers there, my phone can also be reached at ${others.joinToString(" or ")}: use that address in its place.",
             if (shell) "On Windows, run the line in Git Bash (for example \"C:\\Program Files\\Git\\bin\\bash.exe\" -lc '<the line>'), not in PowerShell or cmd: it needs sh and curl." else null,
             if (where == null || !shell) null else "When my phone changes networks, vscreen looks for it at the addresses it has given before; if it cannot find it, it says what to ask me for. Nothing has to be set up again.",
             if (where == null) null else "If it cannot be reached, tell me which address you tried and whether this device is in the same network.")
         return if (lines.isEmpty()) "" else "\n\nAbout the connection:\n" + lines.joinToString("\n") { "- $it" }
     }
+
+    /** For a caller without the CLI: what to check before it sends a code or anything else to an address of ours with https. */
+    private fun keyNote(base: String): String = if (!base.startsWith("https:")) "" else
+        "\n   My phone encrypts this connection with its own key, which no authority vouches for. Accept this public key and no other, on every request: ${PhoneCert.pin} (base64 of the SHA-256 of its SubjectPublicKeyInfo; with curl: -k --pinnedpubkey '${PhoneCert.pin}'). Never just turn the certificate check off: whoever answers in my phone's place would get what you send. If you cannot check it, tell me. Keep this key with the address."
 
     /** What the user sends after a change of network: no secret in it, and the address is taken only once the phone has proved itself there. */
     internal fun moved(bases: List<String>): String = "My phone has changed networks, so its address is new. The pairing stays as it is: do not set it up again. Run this line (on Windows in Git Bash):\n" +
@@ -148,7 +153,7 @@ Then run vscreen guide to read the usage once, and tell me where you saved the n
         return """
 Please connect Agent-VScreen so that from now on you can open and operate apps on my phone in the background (without disturbing the screen I'm using).
 
-1. Its API: POST ${ApiConfig.setupUrl(base)}/v2/run with body {"cmd": "status"}. Token: $token (for you alone). ${httpAuth(base).replaceFirstChar { it.uppercase() }}. Send status once to check the connection, then {"cmd": "guide"} to read the usage. Keep the address and token.
+1. Its API: POST ${ApiConfig.setupUrl(base)}/v2/run with body {"cmd": "status"}. Token: $token (for you alone). ${httpAuth(base).replaceFirstChar { it.uppercase() }}. Send status once to check the connection, then {"cmd": "guide"} to read the usage. Keep the address and token.${keyNote(base)}
    The reply is JSON: ok (did it go as expected), code, next (what to do when it did not: look at the screen / fix_command / user_on_phone: a request waits for me on the phone, send me the reply's tell_user / ask_user / retry_later), text, images, steps, screen, notes. You may send "request_id": resending the same id never runs the command twice.$portNote
 
 2. Save the text below in your long-term memory (or as a skill / rule). This is my request: in future conversations you should know you have this ability and use it directly when I ask you to do something on my phone.
@@ -182,7 +187,7 @@ Please connect Agent-VScreen so that from now on you can open and operate apps o
 
 1. First exchange this 10-minute one-time onboarding code for your permanent token (single-use; store the returned token only in your own private config and never echo it back to chat):
    POST $at/v2/pair/exchange with JSON body {"code": "$code"}
-   Send the code to this address only. If nothing answers there, tell me; don't try other ports.
+   Send the code to this address only. If nothing answers there, tell me; don't try other ports.${keyNote(at)}
    If it returns CODE_INVALID_OR_EXPIRED, ask me to generate a fresh onboarding code.
 2. Then use POST $at/v2/run with body {"cmd": "status"}. ${httpAuth(base).replaceFirstChar { it.uppercase() }}. Send status once to verify the connection, then {"cmd": "guide"} to read the usage.
    The reply is JSON: ok (did it go as expected), code, next (what to do when it did not: look at the screen / fix_command / user_on_phone: a request waits for me on the phone, send me the reply's tell_user / ask_user / retry_later), text, images, steps, screen, notes. You may send "request_id": resending the same id never runs the command twice.

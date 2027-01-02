@@ -10,6 +10,7 @@
 # Config: ~/.config/agent-vscreen/env (written by `install`, same names), overridden by environment variables:
 #   VSCREEN_URL      required with a code; otherwise defaults to http://127.0.0.1:@@PORT@@
 #   VSCREEN_TOKEN    the access token shown in the app
+#   VSCREEN_PIN      the phone's own key (sha256//…), the only one accepted at an https address of the local network
 #   VSCREEN_SESSION  who owns the screen (default "default"; one session at a time)
 #   VSCREEN_SHOT_DIR root for per-session folders (default $TMPDIR/vscreen-shots or /tmp/vscreen-shots)
 #   VSCREEN_SHOTS    "none" = do not download pictures (the text keeps their URLs)
@@ -33,13 +34,14 @@ CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agent-vscreen"
 # It is read line by line, not sourced, so it can never override what the caller set. Old *_SAVED names still work.
 # Starting a program costs 5 to 10 ms on a phone, and every command runs this script: what the shell can do by itself is
 # done by itself (2.1.1: 65 programs a command, 0.3 s, down to about 15).
-C_URL=; C_TOKEN=; C_PROXY=
+C_URL=; C_TOKEN=; C_PROXY=; C_PIN=
 if [ -f "$CONF_DIR/env" ]; then
   while IFS= read -r _l || [ -n "$_l" ]; do
     case "$_l" in
       VSCREEN_URL=*|VSCREEN_URL_SAVED=*) [ -n "$C_URL" ] || C_URL=${_l#*=} ;;
       VSCREEN_TOKEN=*|VSCREEN_TOKEN_SAVED=*) [ -n "$C_TOKEN" ] || C_TOKEN=${_l#*=} ;;
       VSCREEN_PROXY=*|VSCREEN_PROXY_SAVED=*) [ -n "$C_PROXY" ] || C_PROXY=${_l#*=} ;;
+      VSCREEN_PIN=*) [ -n "$C_PIN" ] || C_PIN=${_l#*=} ;;
     esac
   done < "$CONF_DIR/env"
 fi
@@ -53,12 +55,18 @@ SHOT_ROOT="${VSCREEN_SHOT_DIR:-${TMPDIR:-/tmp}/vscreen-shots}"
 # reaches anything (http_proxy / no_proxy), or through VSCREEN_PROXY; before, every proxy was ignored and callers that
 # can only get out through one (a cloud container, a company network) could not connect.
 PROXY="${VSCREEN_PROXY:-$C_PROXY}"
+PIN="${VSCREEN_PIN:-$C_PIN}"
 case "$URL" in
-  http://127.0.0.1:*|http://localhost:*|http://\[::1\]:*) c() { curl --noproxy '*' "$@"; } ;;
+  http://127.0.0.1:*|http://localhost:*|http://\[::1\]:*) via() { curl --noproxy '*' "$@"; } ;;
   # 1.3 beta8: VSCREEN_PROXY wins over no_proxy (a container's no_proxy often lists 100.64.0.0/10, which made curl
   # skip the proxy and fail at once).
-  *) if [ -n "$PROXY" ]; then c() { curl --noproxy '' --proxy "$PROXY" "$@"; }; else c() { curl "$@"; }; fi ;;
+  *) if [ -n "$PROXY" ]; then via() { curl --noproxy '' --proxy "$PROXY" "$@"; }; else via() { curl "$@"; }; fi ;;
 esac
+# In a local network the phone encrypts with a key of its own. No authority vouches for it (-k); the pin, which came with
+# the setup message or in a signed reply, lets in that key and no other. Without a pin curl refuses such an address.
+c() {
+  case "$PIN:$*" in sha256//*https://[0-9]*) via -k --pinnedpubkey "$PIN" "$@" ;; *) via "$@" ;; esac
+}
 
 # ── signing ──────────────────────────────────────────────────────────────────────────────────────────────────────
 # K = sha256hex(token secret). A request carries the token's id, the time, a random nonce and
@@ -333,13 +341,14 @@ remote_why() {
   case $_rv in
     up) echo "The phone is online in Tailscale, but Agent-VScreen did not answer: the app may be frozen or restarting, or the privileged service may need a moment. Ask the user to open Agent-VScreen." ;;
     down) echo "The phone's Tailscale node is offline. Usually a setting or state rather than a fault: the service is Off, or it is On demand without remote wake enabled under Settings > General > Running & close behavior (or the privileged service is not ready, the phone is offline, or Tailscale needs signing in again). Ask the user to check the top of Agent-VScreen's home page and Running & close behavior." ;;
+    closed) echo "Usually a setting or state rather than a fault: the service is Off, or the app is asleep and could not be woken. Ask the user to check Agent-VScreen's home page and Running & close behavior." ;;
     lan) echo "The phone did not answer at its local address. This device and the phone are probably in different networks: both have to be on the same Wi-Fi, or this device on the phone's hotspot; no VPN and no Tailscale is needed. It is also possible that the service is Off." ;;
     *) echo "The phone did not answer. Usually a setting or state rather than a fault: the service is Off, or it is On demand without the matching remote wake toggle enabled under Settings > General > Running & close behavior (or the privileged service is not ready, the phone is offline, Tailscale signed out, or the OS froze the app). Ask the user to check Agent-VScreen's home page and Running & close behavior." ;;
   esac
 }
 
 # ── a phone that changes its network ───────────────────────────────────────────────────────────────────────────────
-# The phone says where else it can be reached in a signed reply; the list is kept in $CONF_DIR/ways: "<token id> <hash> [lan]",
+# The phone says where else it can be reached in a signed reply; the list is kept in $CONF_DIR/ways: "<token id> <hash> <pin>",
 # then "<address> <network>" per line, the current ones first. Only these and the gateway are tried, never a range. When none of them
 # is the phone, the network is asked once, in one signed question only the phone answers (shout).
 # No command goes to another device before it has proved itself: /v2/ping?q=<sha256hex(K \n nonce \n ask \n K)>&n=<nonce>
@@ -351,17 +360,18 @@ remote_why() {
 WAYS_FILE="$CONF_DIR/ways"
 PQ=
 is_local() { case "$1" in http://127.0.0.1:*|http://localhost:*) return 0 ;; esac; return 1; }
+# An address the phone may be looked for at: digits and a port. In a local network it speaks nothing but https.
 plain_url() {
-  _pu=${1#http://}; [ "$_pu" != "$1" ] || return 1
+  case "$1" in http://10.*|http://192.168.*|http://172.1[6-9].*|http://172.2[0-9].*|http://172.3[01].*) return 1 ;; http://*|https://*) _pu=${1#*://} ;; *) return 1 ;; esac
   case "$_pu" in *[!0-9.:]*|*:*:*|*:) return 1 ;; [0-9]*.[0-9]*.[0-9]*.[0-9]*:[0-9]*) return 0 ;; esac
   return 1
 }
 load_ways() {
-  WAYS_HASH=; WAY_LIST=; LAN_OK=
+  WAYS_HASH=; WAY_LIST=
   [ -f "$WAYS_FILE" ] || return 0
   _lw=
   while read -r _u _k _x; do
-    if [ -z "$_lw" ]; then [ "$_u" = "$KID" ] || return 0; WAYS_HASH=$_k; LAN_OK=$_x; _lw=1; continue; fi
+    if [ -z "$_lw" ]; then [ "$_u" = "$KID" ] || return 0; WAYS_HASH=$_k; _lw=1; [ -n "$VSCREEN_PIN" ] || [ -z "$_x" ] || PIN=$_x; continue; fi
     plain_url "$_u" || continue
     WAY_LIST="$WAY_LIST$_u $_k
 "
@@ -393,7 +403,8 @@ proves() {
 save_url() {
   [ -z "$VSCREEN_URL" ] && [ -n "$C_URL" ] && [ "$TOKEN" = "$C_TOKEN" ] || return 1
   stage_env=$(mktemp "$CONF_DIR/.env.XXXXXX") || return 1
-  { printf 'VSCREEN_URL=%s\nVSCREEN_TOKEN=%s\n' "$1" "$TOKEN" && { [ -z "$C_PROXY" ] || printf 'VSCREEN_PROXY=%s\n' "$C_PROXY"; }; } > "$stage_env" &&
+  { printf 'VSCREEN_URL=%s\nVSCREEN_TOKEN=%s\n' "$1" "$TOKEN" && { [ -z "$C_PROXY" ] || printf 'VSCREEN_PROXY=%s\n' "$C_PROXY"; } &&
+    { [ -z "$PIN" ] || printf 'VSCREEN_PIN=%s\n' "$PIN"; }; } > "$stage_env" &&
     mv -f "$stage_env" "$CONF_DIR/env" && stage_env= && C_URL=$1
 }
 add_way() {
@@ -406,19 +417,17 @@ $1 "*) return 0 ;; esac
 "; _wc=$((_wc + 1))
 }
 # Fetch the list, signed, in place of the old one. It is for the phone to say where it may be looked for: a network the
-# user has closed there is not in it. "lan" in the first line: this client was set up, or moved by the user, over the local
-# network. One that came over Tailscale, which encrypts, never changes to the local network by itself.
+# user has closed there is not in it. The key the phone shows in a local network comes with it, so a client that was set up
+# over Tailscale can tell the phone there too.
 sync_ways() {
   [ -z "$NOSIGN" ] && [ -d "$CONF_DIR" ] && ! is_local "$URL" || return 0
   req GET /v2/ways "$tmp/empty" "$tmp/w.h" "$tmp/w.b" --connect-timeout 5 -m 8 2>/dev/null && [ "$(http_status "$tmp/w.h")" = 200 ] || return 0
-  _wl=; _wc=0; _wh=
+  _wl=; _wc=0; _wh=; _wp=
   while read -r _u _k _x; do
-    case "$_u" in ways) case "$_k" in *[!0-9a-f]*) ;; *) _wh=$_k ;; esac ;; *) add_way "$_u" "$_k" ;; esac
+    case "$_u" in ways) case "$_k" in *[!0-9a-f]*) ;; *) _wh=$_k ;; esac; case "$_x" in *[!A-Za-z0-9+/=]*) ;; sha256//?*) _wp=$_x ;; esac ;; *) add_way "$_u" "$_k" ;; esac
   done < "$tmp/w.b"
-  case "$_wl" in *"$URL lan
-"*) LAN_OK=lan ;; esac
   _wf=$(mktemp "$CONF_DIR/.ways.XXXXXX") || return 0
-  { printf '%s %s %s\n%s' "$KID" "$_wh" "$LAN_OK" "$_wl" > "$_wf" && mv -f "$_wf" "$WAYS_FILE"; } 2>/dev/null || rm -f "$_wf"
+  { printf '%s %s %s\n%s' "$KID" "$_wh" "$_wp" "$_wl" > "$_wf" && mv -f "$_wf" "$WAYS_FILE"; } 2>/dev/null || rm -f "$_wf"
 }
 # ask_all TIMEOUT [NETWORK]: ask every address of $ASK (one per line) at once; replies in $tmp/way.<line>. Ends with the
 # first that proves itself (of that network, when one is named), not with the last that stays silent.
@@ -508,9 +517,8 @@ settle() {
     if req GET /v2/cli "$tmp/empty" "$tmp/verify.h" "$tmp/verify.b" -m 15 2>/dev/null && [ "$(http_status "$tmp/verify.h")" = 200 ]; then port_proven=1; return 0; fi ;;
   esac
   ASK=; FOUND=; _lan=
-  [ "$_was" != lan ] || LAN_OK=lan
   while read -r _u _k; do
-    [ -n "$_u" ] && { [ "$_k" != lan ] || [ -n "$LAN_OK" ]; } && ASK="$ASK$_u $_k
+    [ -n "$_u" ] && { [ "$_k" != lan ] || [ -n "$PIN" ]; } && ASK="$ASK$_u $_k
 "
   done <<EOF
 $WAY_LIST
@@ -518,7 +526,7 @@ EOF
   # Only for a phone that lets the local network in.
   case "$ASK" in *' lan
 '*) _lan=1; for _gw in $(gateways | while read -r _g _i; do printf '%s\n' "$_g"; done); do
-      way_net "http://$_gw:${URL##*:}" || ASK="${ASK}http://$_gw:${URL##*:} lan
+      way_net "https://$_gw:${URL##*:}" || ASK="${ASK}https://$_gw:${URL##*:} lan
 "
     done ;;
   esac
@@ -540,6 +548,11 @@ EOF
       echo "vscreen: $_sc «$URL 拒绝了连接，命令没有发出。|$URL refused the connection; the command was not sent.» $_new" >&2 ;;
     ?*) echo "vscreen: NOT_READY «$URL 上应答的不是 Agent-VScreen，命令没有发出。|what answers at $URL is not Agent-VScreen; the command was not sent.» $_new" >&2 ;;
     *)
+      case "$URL:$_src" in
+        https:*:60|https:*:90) echo "vscreen: BAD_KEY «$URL 上应答的设备没有这台手机的密钥，命令没有发出。|what answers at $URL does not have the key of the user's phone; the command was not sent.» $_new" >&2; return 3 ;;
+        https:*:2|https:*:4) echo "vscreen: «这台设备的 curl 不能核对手机的密钥（--pinnedpubkey），命令没有发出。请更新 curl。|curl on this device cannot check the phone's key (--pinnedpubkey); the command was not sent. Update curl.»" >&2; return 3 ;;
+        https:*:35|https:*:52|https:*:56) _rv=closed; echo "vscreen: NOT_READY «$URL 接受了连接，但没有应答，命令没有发出。|$URL took the connection but did not answer; the command was not sent.» $(remote_why) $_new" >&2; return 3 ;;
+      esac
       if [ -n "$PROXY" ]; then case $_src in 5|7|97)
         echo "vscreen: «连不上本机的代理 ${PROXY##*@}（curl $_src），请求没有发出去：检查代理是否在运行（例如 userspace tailscaled 的 SOCKS5 端口）。|cannot reach the local proxy ${PROXY##*@} (curl $_src); the request never left this machine: check the proxy is running (e.g. the SOCKS5 port of a userspace tailscaled).»" >&2; return 3 ;; esac; fi
       remote_probe; echo "vscreen: NOT_READY «连不上手机（$URL，curl $_src），命令没有发出。|could not reach the phone ($URL, curl $_src); the command was not sent.» $(remote_why) $_new" >&2 ;;
@@ -553,8 +566,8 @@ if [ "$1" = "move" ] && [ "$#" -ge 2 ]; then
   [ -z "$NOSIGN" ] || { connect_text cli_connect_signing_needed >&2; exit 2; }
   shift; load_ways; ASK=
   for a in "$@"; do
-    a=${a%/}; case "$a" in http://*) ;; *) a="http://$a" ;; esac
-    case "${a#http://}" in *:*) ;; *) a="$a:$CLI_PORT" ;; esac
+    a=${a%/}; case "$a" in http://*|https://*) ;; 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) a="https://$a" ;; *) a="http://$a" ;; esac
+    case "${a#*://}" in *:*) ;; *) a="$a:$CLI_PORT" ;; esac
     plain_url "$a" || { echo "vscreen: «不是手机地址：$a|not a phone address: $a»" >&2; exit 2; }
     ASK="$ASK$a -
 "
@@ -583,17 +596,6 @@ install_failed() {
   exit 3
 }
 
-# unseal KEY NONCE HEX PROOF: the token locked by OnboardingCodes.Redeemed.seal; nothing when the proof does not fit.
-unseal() {
-  _uh=$3; _uo=; _ui=0; _up=
-  while [ -n "$_uh" ]; do
-    [ -n "$_up" ] || { _up=$(printf '%s\n%s\n%s' "$1" "$2" "$_ui" | sha); _ui=$((_ui+1)); }
-    _ua=${_uh%"${_uh#??}"}; _ub=${_up%"${_up#??}"}; _uh=${_uh#??}; _up=${_up#??}
-    _uo="$_uo$(printf "\\$(printf '%03o' $(( 0x$_ua ^ 0x$_ub )))")"
-  done
-  [ -n "$_uo" ] && [ "$(printf '%s\n%s\n%s\n%s' "$1" "$2" "$_uo" "$1" | sha)" = "$4" ] && printf '%s' "$_uo"
-}
-
 if [ "$1" = "install" ]; then
   code=""; tok=""; dest=""
   if [ -n "$VSCREEN_CODE" ]; then
@@ -605,8 +607,8 @@ if [ "$1" = "install" ]; then
     esac
   fi
   [ -n "$code$tok" ] || { echo "«用法: VSCREEN_URL=<地址> VSCREEN_CODE=<接入码> sh -s -- install [--strict] [安装目录] 或 vscreen install [--strict] <令牌> [安装目录]|usage: VSCREEN_URL=<address> VSCREEN_CODE=<code> sh -s -- install [--strict] [dir] or vscreen install [--strict] <token> [dir]»" >&2; exit 2; }
-  # In a local network everybody could read the code, and the phone would refuse it anyway.
-  _lanurl=; case "${BASE_URL#http://}" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) _lanurl=1 ;; esac
+  # There the phone takes signed requests only: found out before the code is used up.
+  _lanurl=; case "$BASE_URL" in https://[0-9]*) _lanurl=1 ;; esac
   if [ -n "$NOSIGN" ] && [ -n "$strict$_lanurl" ]; then
     install_failed cli_connect_signing_needed
   fi
@@ -628,25 +630,13 @@ if [ "$1" = "install" ]; then
     esac
     # Only to the address in the setup message: anything on this phone can claim to be Agent-VScreen on another port.
     _ex="$tmp"
-    # Neither the code nor the token crosses the network where this machine can hash: the code is named by its hash,
-    # and the token comes back locked with the code.
-    if [ -z "$NOSIGN" ]; then
-      _xn="$(date +%s)$$$(head -c 16 /dev/urandom 2>/dev/null | hex)"; _xn=$(printf '%.48s' "$_xn")
-      printf '{"id":"%s","nonce":"%s"}' "$(printf '%s' "$code" | sha)" "$_xn" > "$_ex/req"
-    else
-      printf '{"code":"%s"}' "$code" > "$_ex/req"
-    fi
+    printf '{"code":"%s"}' "$code" > "$_ex/req"
     c -sS -m 15 -X POST -H "Content-Type: application/json; charset=utf-8" -H "Accept: application/json" \
       -D "$_ex/h" -o "$_ex/b" --data-binary "@$_ex/req" "$URL/v2/pair/exchange"
     _rc=$?
     _st=$( [ $_rc -eq 0 ] && http_status "$_ex/h" || echo 0 )
     if [ "$_st" = "200" ]; then
-      if [ -z "$NOSIGN" ]; then
-        tok=$(unseal "$(printf '%s\nseal' "$code" | sha)" "$_xn" "$(sed -n 's/.*"sealed":"\([0-9a-f]*\)".*/\1/p' "$_ex/b" | head -n1)" \
-          "$(sed -n 's/.*"proof":"\([0-9a-f]*\)".*/\1/p' "$_ex/b" | head -n1)")
-      else
-        tok=$(sed -n 's/.*"token":"\([^"]*\)".*/\1/p' "$_ex/b" | head -n1)
-      fi
+      tok=$(sed -n 's/.*"token":"\([^"]*\)".*/\1/p' "$_ex/b" | head -n1)
     fi
     if [ -z "$tok" ]; then
       _err=$(sed -n 's/.*"code":"\([^"]*\)".*/\1/p' "$_ex/b" | head -n1)
@@ -687,7 +677,8 @@ if [ "$1" = "install" ]; then
     esac
   fi
   (printf 'VSCREEN_URL=%s\nVSCREEN_TOKEN=%s\n' "$SAVE_URL" "$tok" &&
-    { [ -z "$PROXY" ] || printf 'VSCREEN_PROXY=%s\n' "$PROXY"; }) > "$stage_env" &&
+    { [ -z "$PROXY" ] || printf 'VSCREEN_PROXY=%s\n' "$PROXY"; } &&
+    { [ -z "$PIN" ] || printf 'VSCREEN_PIN=%s\n' "$PIN"; }) > "$stage_env" &&
     chmod 600 "$stage_env" || install_failed cli_connect_cannot_write_config
   mv -f "$stage_bin" "$dest/vscreen" || install_failed cli_connect_cannot_write_executable
   stage_bin=

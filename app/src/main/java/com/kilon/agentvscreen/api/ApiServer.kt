@@ -102,7 +102,7 @@ class ApiServer(private val ctx: Context) {
     @Volatile private var startingNets: Set<Net> = emptySet()
 
     /** Where other devices reach this phone in the networks the user opened. Asks the Gate: not on the main thread. */
-    internal class Listening(val net: Net, val host: String, val port: Int, val iface: String = "") { val url: String get() = "http://$host:$port" }
+    internal class Listening(val net: Net, val host: String, val port: Int, val iface: String = "") { val url: String get() = "${net.scheme}://$host:$port" }
     internal fun listening(): List<Listening> = ownNets.refresh().map { Listening(it.at.net, it.at.host, it.port, it.at.iface) } +
         if (gateHas.isEmpty()) emptyList() else VScreenRemoteDisplay.gateStatusIfConnected()?.let(::listeningOf).orEmpty()
 
@@ -647,7 +647,7 @@ class ApiServer(private val ctx: Context) {
         }
     }
 
-    private fun readAsciiLine(inp: BufferedInputStream, sock: Socket, deadlineMs: Long, maxBytes: Int): String? {
+    private fun readAsciiLine(inp: java.io.InputStream, sock: Socket, deadlineMs: Long, maxBytes: Int): String? {
         val buf = java.io.ByteArrayOutputStream(64)
         var readBytes = 0
         while (readBytes < maxBytes) {
@@ -666,24 +666,25 @@ class ApiServer(private val ctx: Context) {
     }
 
     private fun serve(s: Socket, acceptGatePreface: Boolean = false, at: Nets.At? = null) {
-        s.use { sock ->
-            runCatching {
+        s.use { raw ->
+            // What the request is read from: [raw], or the encrypted side of it.
+            var sock: Socket = raw
+            try { runCatching {
                 // 1.2: the request must arrive promptly and be of sane size: a client that opens a connection and
                 // sends nothing (or drips bytes) holds a worker for at most HEAD_MS, not forever.
-                sock.soTimeout = 5_000
-                val inp = BufferedInputStream(sock.getInputStream())
-                val out = sock.getOutputStream()
+                raw.soTimeout = 5_000
                 var gatePeer: InetAddress? = null
                 var net = at?.net
                 var local = at?.host
                 val req = try {
-                    synchronized(reading) { reading[sock] = Clock.monoMs() }
+                    synchronized(reading) { reading[raw] = Clock.monoMs() }
+                    // Nothing past the Gate's line may be taken from the socket before TLS reads it: no buffer until then.
+                    val head = java.io.PushbackInputStream(raw.getInputStream(), 1)
                     val deadlineMs = HttpCore.monoClockMs() + HttpCore.HEAD_MS
-                    if (acceptGatePreface && sock.inetAddress?.isLoopbackAddress == true) {
-                        inp.mark(1)
-                        val first = inp.read()
+                    if (acceptGatePreface && raw.inetAddress?.isLoopbackAddress == true) {
+                        val first = head.read()
                         if (first == com.kilon.agentvscreen.core.Gate.NET_PREFACE_BYTE) {
-                            val line = readAsciiLine(inp, sock, deadlineMs, 256) ?: return
+                            val line = readAsciiLine(head, raw, deadlineMs, 256) ?: return
                             val parts = line.split(' ')
                             val sec = gateSecret
                             if (parts.size != 4 || sec.isEmpty() || !constTimeEq(parts[0], sec)) return
@@ -692,14 +693,15 @@ class ApiServer(private val ctx: Context) {
                             gatePeer = parsedPeer
                             local = parts[2].takeIf { it.isNotEmpty() }
                         } else if (first >= 0) {
-                            inp.reset()
+                            head.unread(first)
                         }
                     }
-                    HttpCore.readRequest(inp, sock)
-                } catch (e: HttpError) { write(out, Resp.err(e.status, e.code, e.message ?: e.code)); return }
-                    catch (e: java.net.SocketTimeoutException) { quiet("http-408") { write(out, Resp.err(408, "REQUEST_TIMEOUT", "the request did not arrive in time")) }; return }
-                    finally { synchronized(reading) { reading.remove(sock) } } ?: return
-                req.peer = gatePeer ?: sock.inetAddress
+                    if (net?.scheme == "https") sock = runCatching { PhoneCert.accept(raw) }.getOrElse { return }
+                    HttpCore.readRequest(BufferedInputStream(if (sock === raw) head else sock.getInputStream()), sock)
+                } catch (e: HttpError) { write(sock.getOutputStream(), Resp.err(e.status, e.code, e.message ?: e.code)); return }
+                    catch (e: java.net.SocketTimeoutException) { quiet("http-408") { write(sock.getOutputStream(), Resp.err(408, "REQUEST_TIMEOUT", "the request did not arrive in time")) }; return }
+                    finally { synchronized(reading) { reading.remove(raw) } } ?: return
+                req.peer = gatePeer ?: raw.inetAddress
                 req.net = net
                 req.local = local
                 req.sock = sock
@@ -712,7 +714,7 @@ class ApiServer(private val ctx: Context) {
                     try {
                         // 2.0.4-beta5: replies that cross the network (tailnet, a forwarded remote peer) may go compressed.
                         val wire = HttpCore.gzipFor(remote = req.remote, acceptEncoding = req.headers["accept-encoding"], r = resp)
-                        val sent = write(out, wire)
+                        val sent = write(sock.getOutputStream(), wire)
                         WireStats.record(WireStats.viaOf(public = req.viaPublic, remote = req.remote),
                             resp.body.size.toLong().takeIf { resp.stream == null } ?: sent, sent,
                             gzipped = wire !== resp, streamed = resp.stream != null)
@@ -723,6 +725,7 @@ class ApiServer(private val ctx: Context) {
                     }
                 }
             }.onFailure { if (it !is SocketException && it !is java.io.IOException) AppLogger.warning(TAG, "serve: ${it.message}") }
+            } finally { if (sock !== raw) quiet("http-tls-close") { sock.close() } }
         }
     }
 
@@ -882,15 +885,10 @@ class ApiServer(private val ctx: Context) {
         val json = runCatching { JSONObject(r.bodyText) }.getOrNull()
             ?: return Resp.err(400, "BAD_JSON", tr(S.api_server_request_body_must_be_valid))
         val rawCode = json.optString("code", "").trim()
-        val nonce = json.optString("nonce").takeIf { it.length in 16..64 && it.all { c -> c.isLetterOrDigit() } }
-        val sealed = json.optString("id").trim().takeIf { it.isNotEmpty() && nonce != null }
-        if (rawCode.isEmpty() && sealed == null) {
+        if (rawCode.isEmpty()) {
             return Resp.err(400, "BAD_REQUEST", tr(S.api_server_missing_code_field))
         }
-        // Refused before the code is looked at, so it can still be used the right way.
-        if (sealed == null && r.net?.encrypted == false) return Resp.err(403, "SEALED_ONLY", tr(S.api_server_on_the_local_network_the_code))
-        val redeemed = sealed?.let { OnboardingCodes.consumeHashed(it) }
-        val tokenId = (if (sealed != null) redeemed?.tokenId else OnboardingCodes.consume(rawCode))
+        val tokenId = OnboardingCodes.consume(rawCode)
             ?: return failed(
                 r,
                 "CODE_INVALID_OR_EXPIRED",
@@ -908,9 +906,10 @@ class ApiServer(private val ctx: Context) {
         return Resp.json(
             JSONObject()
                 .put("ok", true)
-                .apply { if (redeemed != null) put("sealed", redeemed.seal(rawToken, nonce!!)).put("proof", redeemed.proof(rawToken, nonce)) else put("token", rawToken) }
-                // Readable on the way in a local network, and of no use to the CLI.
-                .apply { if (r.net?.encrypted != false) put("token_id", tok.id).put("name", tok.name).put("level", tok.level) },
+                .put("token", rawToken)
+                .put("token_id", tok.id)
+                .put("name", tok.name)
+                .put("level", tok.level),
         )
     }
 
@@ -963,8 +962,8 @@ class ApiServer(private val ctx: Context) {
         // 1.3: through the built-in node the peer is a known tailnet device (WhoIs) on an encrypted tunnel: a token is
         // enough (MCP clients cannot sign). Signing stays required for the other remote way in, when the user wants it.
         val knownPeer = r.viaBuiltinTailnet && r.headers["x-vscreen-peer"].let { !it.isNullOrBlank() && it != "?" }
-        // Anyone on the same Wi-Fi could read a token sent over it: no setting allows that.
-        if (r.net?.encrypted == false) return failed(r, "SIGNATURE_REQUIRED", tr(S.api_server_requests_over_the_local_network))
+        // A client that did not check this phone's key would hand its token to whoever answers in its place: no setting allows that.
+        if (r.net == Net.LAN) return failed(r, "SIGNATURE_REQUIRED", tr(S.api_server_requests_over_the_local_network))
         if (r.remote && ApiConfig.remoteSigned && !knownPeer) return failed(r, "SIGNATURE_REQUIRED", tr(S.api_server_requests_from_other_devices_must))
         return Auth(t, false, null)
     }
@@ -1190,7 +1189,7 @@ class ApiServer(private val ctx: Context) {
     /** Picture URLs use the address the caller used (this phone: 127.0.0.1; a tailnet peer: our tailnet address). */
     fun shotUrl(name: String, r: Req? = null, v2: Boolean = true): String {
         val h = r?.headers?.get("host")?.takeIf { r.remote && it.isNotBlank() }
-        return (if (h != null) "http://$h" else ApiConfig.baseUrl) + (if (v2) "/v2/shot/" else "/v1/shot/") + name
+        return (if (h != null) "${r.net?.scheme ?: "http"}://$h" else ApiConfig.baseUrl) + (if (v2) "/v2/shot/" else "/v1/shot/") + name
     }
 
     /**

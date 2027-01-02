@@ -299,9 +299,9 @@ fun NewAgentPage() {
     var wayBase by rememberSaveable { mutableStateOf<String?>(null) }
     val way = chosenWay(ways, wayBase)
     val remoteReady = where == 1 && way != null
-    // Nothing that sends a token as it is goes over a network that does not encrypt: no MCP, and a code only where the CLI locks it.
-    val open = where == 1 && way?.net?.encrypted == false
-    if (open && how == 1) how = 0
+    // MCP clients neither sign nor check this phone's own key.
+    val noMcp = where == 1 && way?.net == com.kilon.agentvscreen.core.Net.LAN
+    if (noMcp && how == 1) how = 0
     val pubChannel by com.kilon.agentvscreen.host.PublicAccess.channelFlow.collectAsState()
     val cfCfg by com.kilon.agentvscreen.host.Cloudflared.config.collectAsState()
     val ngCfg by com.kilon.agentvscreen.host.Ngrok.config.collectAsState()
@@ -449,7 +449,7 @@ fun NewAgentPage() {
         if (step == 1 && where == 1) Group(tr(S.connect_network)) {
             Network.entries.forEach { n ->
                 val found = ways.filter { it.net in n.nets }
-                found.forEach { w -> SelectRow(title = w.name, icon = n.icon, summary = w.base.removePrefix("http://"), summaryAlways = true, selected = w === way, onClick = { wayBase = w.base }) }
+                found.forEach { w -> SelectRow(title = w.name, icon = n.icon, summary = w.base.substringAfter("://"), summaryAlways = true, selected = w === way, onClick = { wayBase = w.base }) }
                 // One that cannot be chosen yet stands beside the others and leads to its own page.
                 if (found.isEmpty()) SelectRow(title = n.label, icon = n.icon, selected = false, goes = networkState(n, mode, nets, found).first, onClick = { nav.go(Route.Networks(n.key)) })
             }
@@ -470,12 +470,12 @@ fun NewAgentPage() {
                         Triple("MCP", tr(S.connect_mcp_agents_config_and_ability), Icons.Outlined.Extension),
                         Triple("HTTP", tr(S.connect_custom_http_clients_address_token), Icons.Outlined.Http),
                     ).forEachIndexed { i, (t, sub, icon) ->
-                        if (i != 1 || !open) SelectRow(title = t, icon = icon, summary = sub, selected = how == i, onClick = { how = i })
+                        if (i != 1 || !noMcp) SelectRow(title = t, icon = icon, summary = sub, selected = how == i, onClick = { how = i })
                     }
                 }
                 Group(tr(S.connect_token)) {
                     val choices = listOf(tr(S.connect_permanent), tr(S.connect_30_days), tr(S.connect_7_days), tr(S.connect_1_day)) +
-                        (if (how != 1 && !(open && how == 2)) listOf(tr(S.connect_setup_code_one_time)) else emptyList())
+                        (if (how != 1) listOf(tr(S.connect_setup_code_one_time)) else emptyList())
                     if (lifetime >= choices.size) lifetime = 0
                     OverlayDropdownPreference(
                         items = choices,

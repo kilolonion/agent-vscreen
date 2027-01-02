@@ -424,7 +424,6 @@ scope: `look`
 | `BODY_TOO_LARGE` | `fix_command` | The request body is too large (at most 1 MB). |
 | `HEADERS_TOO_LARGE` | `fix_command` | The request headers are too large. |
 | `REQUEST_TIMEOUT` | `retry_later` | The request did not arrive in time. |
-| `SEALED_ONLY` | `fix_command` | On the local network the setup code is not sent as it is. Use the install command of the setup message; the code was not used up. |
 | `SIGNATURE_REQUIRED` | `ask_user` | Requests from other devices over the external Tailscale app or the local network must be signed (the vscreen CLI signs; through the built-in Tailscale none is needed). For clients that cannot sign, such as MCP, turn off "signed requests only" under Other devices in the app; over the local network signing is always required. |
 | `TASK_STARTED` | `none` | The task started; fetch its result with task <id>. |
 | `TIME_SKEW` | `ask_user` | The caller's clock is too far from the phone's, so the signature is not accepted. Fix the caller's clock. |

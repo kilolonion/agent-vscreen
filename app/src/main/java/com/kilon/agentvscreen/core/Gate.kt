@@ -709,19 +709,21 @@ internal class Gate(
                 // SIGKILL teardown, frozen timeout, or unexpected byte). Zero client bytes were sent upstream,
                 // so transition directly to wake and retry once.
                 if (tryWakeAndForward(client, requireNewBeat = true, at = at)) return
-                sendNotReady(client)
+                sendNotReady(client, at)
                 return
             }
-            // Things that only knock are common in a local network; the app is woken for a request.
-            val first = if (at == null) -1 else firstByte(client).also { if (it < 0) return }
+            // Things that only knock are common in a local network; the app is woken for a request, and there for an encrypted one.
+            val first = if (at == null) -1 else firstByte(client).also { if (it < 0 || secured(at) && it != TLS_HELLO) return }
             if (tryWakeAndForward(client, requireNewBeat = false, at = at, first = first)) return
-            sendNotReady(client)
+            sendNotReady(client, at)
         } finally {
             openSockets.remove(client)
             runCatching { client.close() }
             activeConns.decrementAndGet()
         }
     }
+
+    private fun secured(at: Nets.At?) = at?.net?.scheme == "https"
 
     /** What [client] sends first; -1 when nothing comes. */
     private fun firstByte(client: Socket): Int = try {
@@ -998,8 +1000,10 @@ internal class Gate(
         runCatching { c2s.join(2_000L) }
     }
 
-    private fun sendNotReady(client: Socket) {
+    /** Only the app holds the key of an encrypted network ([at]): the caller there sees the connection close. */
+    private fun sendNotReady(client: Socket, at: Nets.At? = null) {
         wakeLock.withLock { notReady++ }
+        if (secured(at)) return
         // Read the client's request headers (up to \r\n\r\n, max 16KB, max 1s) before writing 503.
         runCatching {
             client.soTimeout = NOT_READY_READ_TIMEOUT_MS
@@ -1031,6 +1035,8 @@ internal class Gate(
         const val ACCEPT_ACK_BYTE = 0x06
         const val PUBLIC_READY_WAIT_MS = 5_000L
         const val NET_PREFACE_BYTE = 0x01
+        /** What a TLS connection begins with. */
+        private const val TLS_HELLO = 0x16
         const val ACCEPT_ACK_MS = 300
         const val NET_WATCH_MS = 10_000L
         private const val FIRST_BYTE_MS = 3_000

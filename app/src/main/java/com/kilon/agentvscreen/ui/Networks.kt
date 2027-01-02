@@ -131,7 +131,7 @@ fun RemotePage() {
                 val found = ways.filter { it.net in n.nets }
                 val (state, color) = networkState(n, mode, nets, found)
                 ArrowPreference(title = n.label, startAction = { SettingsIconBadge(n.icon) },
-                    summary = found.joinToString("\n") { it.base.removePrefix("http://") }.ifEmpty { null },
+                    summary = found.joinToString("\n") { it.base.substringAfter("://") }.ifEmpty { null },
                     endActions = { Value(state, color) }, onClick = { nav.go(Route.Networks(n.key)) })
             }
         }

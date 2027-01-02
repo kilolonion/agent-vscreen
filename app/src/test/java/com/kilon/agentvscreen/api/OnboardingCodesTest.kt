@@ -213,14 +213,8 @@ class OnboardingCodesTest {
         localReq(method, target, body, mapOf("host" to "$host:${ApiConfig.port}") + headers).also { it.peer = java.net.InetAddress.getByName(peer); it.net = net; it.local = "192.168.1.7" }
     private fun codeOf(r: ApiServer.Resp) = JSONObject(String(r.body)).optString("code")
 
-    /** What the CLI does with the answer (`unseal` in vscreen.sh), which tools/cli tests against the same sums. */
-    private fun unseal(code: String, nonce: String, sealed: String): String {
-        val k = Tokens.sha256("$code\nseal"); val pad = (0..3).joinToString("") { Tokens.sha256("$k\n$nonce\n$it") }
-        return sealed.chunked(2).mapIndexed { i, h -> (h.toInt(16) xor pad.substring(i * 2, i * 2 + 2).toInt(16)).toChar() }.joinToString("")
-    }
-
     @Test
-    fun theLocalNetworkNeverCarriesACodeOrAToken() {
+    fun theLocalNetworkTakesACodeAndThenSignedRequestsOnly() {
         val lan = com.kilon.agentvscreen.core.Net.LAN; val ts = com.kilon.agentvscreen.core.Net.TAILSCALE
         val pending = Tokens.createPending("Laptop", Tokens.CAREFUL); val code = OnboardingCodes.issue(pending.id)
         ApiConfig.openNet(lan, false)
@@ -232,17 +226,11 @@ class OnboardingCodesTest {
             assertEquals("not from outside", "NOT_ALLOWED", codeOf(apiServer.route(lanReq("GET", "/v2/ping", peer = "8.8.8.8"))))
             assertEquals("no name but the address", "BAD_HOST", codeOf(apiServer.route(lanReq("GET", "/v2/ping", host = "phone.ts.net"))))
 
-            val plain = apiServer.route(lanReq("POST", "/v2/pair/exchange", """{"code":"$code"}"""))
-            assertEquals("SEALED_ONLY", codeOf(plain)); assertTrue("the code can still be used", OnboardingCodes.hasActive(pending.id))
-            val nonce = "0123456789abcdef0123"
-            val sealed = JSONObject(String(apiServer.route(lanReq("POST", "/v2/pair/exchange", """{"id":"${Tokens.sha256(code)}","nonce":"$nonce"}""")).body))
-            assertFalse(sealed.has("token"))
-            val token = unseal(code, nonce, sealed.getString("sealed"))
-            assertEquals(pending.id, Tokens.byBearer(token)?.id); assertFalse("not in the answer in any form", sealed.toString().contains(token.substringAfterLast('_')))
-            val k = Tokens.sha256("$code\nseal"); assertEquals(Tokens.sha256("$k\n$nonce\n$token\n$k"), sealed.getString("proof"))
-            assertEquals("once", "CODE_INVALID_OR_EXPIRED", codeOf(apiServer.route(lanReq("POST", "/v2/pair/exchange", """{"id":"${Tokens.sha256(code)}","nonce":"$nonce"}"""))))
+            val token = JSONObject(String(apiServer.route(lanReq("POST", "/v2/pair/exchange", """{"code":"$code"}""")).body)).getString("token")
+            assertEquals(pending.id, Tokens.byBearer(token)?.id)
+            assertEquals("once", "CODE_INVALID_OR_EXPIRED", codeOf(apiServer.route(lanReq("POST", "/v2/pair/exchange", """{"code":"$code"}"""))))
 
-            // A token sent as it is: refused whatever the switch says, while Tailscale, which encrypts, follows the switch.
+            // A token sent as it is: refused whatever the switch says, while Tailscale follows the switch.
             ApiConfig.tailnetMode = com.kilon.agentvscreen.host.Tailnet.Mode.SYSTEM; ApiConfig.remoteSigned = false
             val bearer = mapOf("authorization" to "Bearer $token")
             assertEquals("SIGNATURE_REQUIRED", codeOf(apiServer.route(lanReq("GET", "/v2/ready", headers = bearer))))

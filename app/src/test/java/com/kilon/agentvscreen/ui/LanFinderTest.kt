@@ -21,7 +21,7 @@ class LanFinderTest {
     }
 
     @Test fun thePhoneAnswersItsOwnComputersAndNobodyElse() {
-        val url = "http://192.168.1.7:18765"; val now = 1_800_000_000L
+        val url = "https://192.168.1.7:18765"; val now = 1_800_000_000L
         val a = LanFinder.answer(name("mine", now - 20), now, listOf("other", "mine"), url)!!
         assertArrayEquals("one TFTP data block", byteArrayOf(0, 3, 0, 1), a.copyOf(4)); assertTrue("and the last", a.size < 516)
         assertEquals("${Tokens.sha256("mine\n$nonce\nfound\n$url\nmine")} $url\n", String(a, 4, a.size - 4))
