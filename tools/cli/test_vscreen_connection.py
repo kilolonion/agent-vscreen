@@ -536,6 +536,73 @@ class ConnectionTest(unittest.TestCase):
         self.assertEqual(3, self.cli("guide").returncode)
         self.assertEqual(["challenge"], router.trace)
 
+    def in_network(self, url, key=None, false_proof=False):
+        """A phone that hears the question asked to the whole network, as LanFinder.kt does."""
+        key = key or sha(TOKEN.encode())
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("239.255.76.86", 18766))
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton("239.255.76.86") + socket.inet_aton("127.0.0.1"))
+        s.settimeout(0.2)
+        heard, stop = [], threading.Event()
+
+        def serve():
+            while not stop.is_set():
+                try:
+                    d, peer = s.recvfrom(600)
+                except OSError:
+                    continue
+                name = d[2:].split(b"\0")[0].decode()
+                heard.append(name)
+                tag, ts, nonce, sign = name.split(".")
+                if sign != check_hash(key, ts, nonce, "find", key):
+                    continue
+                proof = "0" * 64 if false_proof else check_hash(key, nonce, "found", url, key)
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as out:
+                    out.bind(("127.0.0.1", 0))
+                    out.sendto(b"\0\3\0\1" + f"{proof} {url}\n".encode(), peer)
+
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        self.addCleanup(s.close)
+        self.addCleanup(t.join, 2)
+        self.addCleanup(stop.set)
+        return heard
+
+    def test_a_network_nobody_knew_is_asked_once_and_the_phone_answers(self):
+        a, _ = self.joined()
+        self.close(a)
+        b = self.elsewhere("127.0.0.9")
+        b.ways = ways_text(b.url)
+        self.gateway("127.0.0.10")  # the router, which is not the phone
+        heard = self.in_network(b.url)
+        p = self.cli("guide")
+        self.assertEqual(0, p.returncode, p.stderr)
+        self.assertIn(f"the phone was found at {b.url}", p.stderr)
+        self.assertEqual(b.url, self.saved())
+        self.assertNotIn(TOKEN, "".join(heard))
+
+    def test_an_answer_without_proof_leads_nowhere(self):
+        a, _ = self.joined()
+        self.close(a)
+        trap = self.elsewhere("127.0.0.9", token="someone-else")
+        self.gateway("127.0.0.10")
+        self.in_network(trap.url, false_proof=True)
+        self.assertEqual(3, self.cli("guide").returncode)
+        self.assertEqual([], trap.trace)
+
+    def test_one_silent_address_does_not_hold_up_the_others(self):
+        a, b_url = self.joined()
+        self.close(a)
+        b = self.elsewhere("127.0.0.3")
+        with unanswered_phone() as silent:
+            f = self.cfg.parent / "ways"
+            f.write_text(f.read_text() + f"{silent} lan\n")
+            t0 = time.monotonic()
+            self.assertEqual(0, self.cli("guide").returncode)
+            self.assertLess(time.monotonic() - t0, 2.5)
+        self.assertIn("/v2/run", b.trace)
+
     def test_a_stranger_at_the_old_address_gets_no_command(self):
         a, b_url = self.joined()
         self.close(a)

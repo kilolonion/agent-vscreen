@@ -340,7 +340,8 @@ remote_why() {
 
 # ── a phone that changes its network ───────────────────────────────────────────────────────────────────────────────
 # The phone says where else it can be reached in a signed reply; the list is kept in $CONF_DIR/ways: "<token id> <hash>",
-# then "<address> <network>" per line, the current ones first. Only these and the gateway are ever tried, never a range.
+# then "<address> <network>" per line, the current ones first. Only these and the gateway are tried, never a range. When none of them
+# is the phone, the network is asked once, in one signed question only the phone answers (shout).
 # No command goes to another device before it has proved itself: /v2/ping?me=<id>&n=<nonce> answers
 #   you  = sha256hex(K \n nonce \n ping \n K)               it holds this token
 #   here = sha256hex(K \n nonce \n here \n <address> \n K)  and it was asked at this address, so nobody passed it on.
@@ -372,7 +373,7 @@ $WAY_LIST
 EOF
   return 1
 }
-ask_ping() { c -s --connect-timeout "$3" -m 12 -o "$2" "$1/v2/ping?me=$KID&n=$PN" 2>/dev/null </dev/null; }
+ask_ping() { c -s --connect-timeout "$3" -m 12 -o "$2" "$1/v2/ping?me=$KID&n=$PN" >/dev/null 2>&1 </dev/null; }
 # proves URL REPLYFILE [strict]
 proves() {
   [ -s "$2" ] || return 1
@@ -414,31 +415,62 @@ EOF
   _wf=$(mktemp "$CONF_DIR/.ways.XXXXXX") || return 0
   { printf '%s %s\n%s' "$KID" "$_wh" "$_wl" > "$_wf" && mv -f "$_wf" "$WAYS_FILE"; } 2>/dev/null || rm -f "$_wf"
 }
-# ask_all TIMEOUT: ask every address of $ASK (one per line) at once; replies in $tmp/way.<line>.
+# ask_all TIMEOUT [NETWORK]: ask every address of $ASK (one per line) at once; replies in $tmp/way.<line>. Ends with the
+# first that proves itself (of that network, when one is named), not with the last that stays silent.
 ask_all() {
-  _ai=0
+  _ai=0; _pids=
   while read -r _u _k; do
     _ai=$((_ai + 1)); rm -f "$tmp/way.$_ai"
     [ -n "$_u" ] && [ "$_u" != "$URL" ] || continue
-    ask_ping "$_u" "$tmp/way.$_ai" "$1" &
+    ask_ping "$_u" "$tmp/way.$_ai" "$1" & _pids="$_pids $!"
   done <<EOF
 $ASK
 EOF
+  while [ -n "$_pids" ]; do
+    _left=; for _p in $_pids; do ! kill -0 "$_p" 2>/dev/null || _left="$_left $_p"; done; _pids=$_left
+    pick "$2" && break
+    [ -z "$_pids" ] || sleep 0.1 2>/dev/null || sleep 1
+  done
+  # shellcheck disable=SC2086
+  [ -z "$_pids" ] || kill $_pids 2>/dev/null
   wait
 }
-# This machine's default gateways, one per line. On the phone's own hotspot the gateway is the phone, at an address that
+# Ask the local networks this machine is in where the phone is: a signed question to a multicast group. curl can send one
+# as a TFTP request, and takes the answer from whoever gives it. Addresses the phone has vouched for go to $ASK.
+shout() {
+  ASK=
+  case "$(curl -V 2>/dev/null)" in *tftp*) ;; *) return 1 ;; esac
+  _ts=$(date +%s); take 12; _sn=$R
+  _sq="tftp://239.255.76.86:18766/avs1.$_ts.$_sn.$(printf '%s\n%s\n%s\nfind\n%s' "$K" "$_ts" "$_sn" "$K" | sha)"
+  _si=0
+  for _via in $(gateways | while read -r _g _i; do printf '%s\n' "$_i"; done | sort -u); do
+    _si=$((_si + 1)); rm -f "$tmp/heard.$_si"
+    curl -s --noproxy '*' --tftp-no-options --interface "$_via" -m 3 -o "$tmp/heard.$_si" "$_sq" >/dev/null 2>&1 </dev/null &
+  done
+  wait
+  while [ $_si -gt 0 ]; do
+    if [ -s "$tmp/heard.$_si" ] && read -r _sp _su _x < "$tmp/heard.$_si" && plain_url "$_su" &&
+       [ "$_sp" = "$(printf '%s\n%s\nfound\n%s\n%s' "$K" "$_sn" "$_su" "$K" | sha)" ]; then
+      ASK="$ASK$_su lan
+"
+    fi
+    _si=$((_si - 1))
+  done
+  [ -n "$ASK" ]
+}
+# This machine's default gateways, one per line, with the interface or address they are reached by. On the phone's own hotspot the gateway is the phone, at an address that
 # is new each time the hotspot starts.
 gateways() {
   if command -v route.exe >/dev/null 2>&1; then
-    route.exe print -4 0.0.0.0 2>/dev/null </dev/null | tr -d '\r' | while read -r _d _m _g _x; do [ "$_d $_m" != "0.0.0.0 0.0.0.0" ] || printf '%s\n' "$_g"; done
+    route.exe print -4 0.0.0.0 2>/dev/null </dev/null | tr -d '\r' | while read -r _d _m _g _i _x; do [ "$_d $_m" != "0.0.0.0 0.0.0.0" ] || printf '%s %s\n' "$_g" "$_i"; done
   elif [ -r /proc/net/route ]; then
     while read -r _i _d _g _x; do
       [ "$_d" = 00000000 ] && [ "$_g" != 00000000 ] || continue
       _g3=${_g%??}; _g2=${_g%????}
-      printf '%d.%d.%d.%d\n' "0x${_g#??????}" "0x${_g3#????}" "0x${_g2#??}" "0x${_g%??????}"
+      printf '%d.%d.%d.%d %s\n' "0x${_g#??????}" "0x${_g3#????}" "0x${_g2#??}" "0x${_g%??????}" "$_i"
     done < /proc/net/route
   else
-    route -n get default 2>/dev/null | sed -n 's/^ *gateway: *\([0-9.]*\)$/\1/p'
+    route -n get default 2>/dev/null | { _g=; while read -r _k _v; do case "$_k" in gateway:) _g=$_v ;; interface:) [ -z "$_g" ] || printf '%s %s\n' "$_g" "$_v" ;; esac; done; }
   fi
 }
 # The first address of $ASK that proved itself, in $FOUND and $NET; only of network $1 when given.
@@ -447,7 +479,7 @@ pick() {
   while read -r _u _k; do
     _ai=$((_ai + 1))
     [ -z "$1" ] || [ "$1" = "$_k" ] || continue
-    if proves "$_u" "$tmp/way.$_ai" strict; then FOUND=$_u; NET=$_k; pid_in "$(cat "$tmp/way.$_ai")"; app_pid=$P; return 0; fi
+    if [ -s "$tmp/way.$_ai" ] && proves "$_u" "$tmp/way.$_ai" strict; then FOUND=$_u; NET=$_k; pid_in "$(cat "$tmp/way.$_ai")"; app_pid=$P; return 0; fi
   done <<EOF
 $ASK
 EOF
@@ -458,24 +490,27 @@ settle() {
   [ -z "$NOSIGN" ] && [ -n "$TOKEN" ] && ! is_local "$URL" || return 0
   load_ways; _known=; way_net "$URL" && _known=1; _was=$NET
   take 8; PN=$R
-  ask_ping "$URL" "$tmp/way.0" 5; _src=$?
+  # An address in a local network answers at once or not at all.
+  _ct=5; [ "$_was" != lan ] || _ct=3
+  ask_ping "$URL" "$tmp/way.0" $_ct; _src=$?
   if proves "$URL" "$tmp/way.0" $_known; then port_proven=1; pid_in "$(cat "$tmp/way.0")"; app_pid=$P; return 0; fi
   _said=; [ ! -s "$tmp/way.0" ] || _said=$(cat "$tmp/way.0")
   # An app from before the proof shows itself by the signed script.
   case "$_known:$_said" in :*'"app":"agent-vscreen"'*)
     if req GET /v2/cli "$tmp/empty" "$tmp/verify.h" "$tmp/verify.b" -m 15 2>/dev/null && [ "$(http_status "$tmp/verify.h")" = 200 ]; then port_proven=1; return 0; fi ;;
   esac
-  ASK=$WAY_LIST
+  ASK=$WAY_LIST; FOUND=
   # Only for a phone that lets the local network in.
+  _lan=
   case "$WAY_LIST" in *' lan
-'*) for _gw in $(gateways); do
+'*) _lan=1; for _gw in $(gateways | while read -r _g _i; do printf '%s\n' "$_g"; done); do
       way_net "http://$_gw:${URL##*:}" || ASK="${ASK}http://$_gw:${URL##*:} lan
 "
     done ;;
   esac
   if [ -n "$ASK" ]; then
-    ask_all 4
-    if { [ -n "$_was" ] && pick "$_was"; } || pick; then
+    ask_all 3 "$_was"; pick "$_was" || pick || { [ -n "$_lan" ] && shout && ask_all 3 && pick; }
+    if [ -n "$FOUND" ]; then
       _old=$URL; URL=$FOUND; BASE_URL=$FOUND; port_proven=1
       if save_url "$URL"; then _sv=; else _sv=" «（未保存：地址由 VSCREEN_URL 指定）|(not saved: VSCREEN_URL sets the address)»"; fi
       echo "vscreen: «$_old 连不上，手机已改用 $URL（$NET），身份已验证。|$_old did not answer; the phone was found at $URL ($NET) and verified.»$_sv" >&2

@@ -46,6 +46,10 @@ class CiHook : BroadcastReceiver() {
                             com.kilon.agentvscreen.core.VScreenStore.PhoneScreenMode.entries.firstOrNull { it.key == what.removePrefix("screen:") }?.let(store::setPhoneScreenMode)
                         }
                         what.startsWith("flags:") -> com.kilon.agentvscreen.core.VScreenRemoteDisplay.askedFlags = what.removePrefix("flags:").toInt()
+                        what == "lan:on" || what == "lan:off" -> {
+                            com.kilon.agentvscreen.api.ApiConfig.openNet(com.kilon.agentvscreen.core.Net.LAN, what == "lan:on")
+                            com.kilon.agentvscreen.host.HostService.server?.start(com.kilon.agentvscreen.api.ApiConfig.port)
+                        }
                         what.startsWith("quiet:") -> what.removePrefix("quiet:").toLongOrNull()?.let { com.kilon.agentvscreen.api.Turns.quietMs = it }
                     }
                     val st = bo.state.value

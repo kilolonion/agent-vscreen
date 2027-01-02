@@ -11,6 +11,7 @@ refuse the agent until the hand-back, a takeover outlives the agent's turn, and 
 cancelled (no tap reaches the app).
 With the phone off (#158): the screen sleeps between turns, and opening an app wakes it without lighting the phone.
 """
+import hashlib
 import json
 import re
 import subprocess
@@ -588,6 +589,52 @@ def muting():
     shell("setprop", "debug.vscreen.drop_ops", "0")
 
 
+def lan():
+    """Another device in the phone's network: the address is served, proves itself, takes signed calls only, and the
+    question asked to the whole network is heard. The shell on the phone plays the other device."""
+    control("lan:on")
+    addr = None
+    for _ in range(30):
+        nets = re.findall(r'http:(?:\\*/){2}((?:10|172|192)\.[0-9.]+):(\d+)', json.dumps(api("status")))
+        if nets:
+            addr = nets[0]
+            break
+        time.sleep(1)
+    if not check("local network served", addr is not None, shell("ip", "-o", "-4", "addr")[-600:]):
+        return
+    ip, port = addr
+    kid, secret = TOKEN[4:].split("_", 1) if TOKEN.startswith("avs_") else ("main", TOKEN)
+    k = hashlib.sha256(secret.encode()).hexdigest()
+
+    def h(*parts):
+        return hashlib.sha256("\n".join(parts).encode()).hexdigest()
+
+    def get(path, **headers):
+        lines = ["GET %s HTTP/1.1" % path, "Host: %s:%s" % (ip, port), "Connection: close"] + ["%s: %s" % (n.replace("_", "-"), v) for n, v in headers.items()]
+        req = "".join(x + "\\r\\n" for x in lines) + "\\r\\n"
+        return shell("printf '%s' | nc -w 5 %s %s" % (req, ip, port), timeout=30)
+
+    n = "0123456789abcdef"
+    check("the address proves itself", h(k, n, "here", ip, k) in get("/v2/ping?me=%s&n=%s" % (kid, n)))
+    check("no bare token in a local network", "SIGNATURE_REQUIRED" in get("/v2/ready", Authorization="Bearer " + TOKEN))
+    ts = shell("date", "+%s")
+    nonce = "abcdef0123456789"
+    sign = h(k, ts, nonce, "GET", "/v2/ways", hashlib.sha256(b"").hexdigest(), k)
+    ways = get("/v2/ways", X_VScreen_Key=kid, X_VScreen_Time=ts, X_VScreen_Nonce=nonce, X_VScreen_Sign=sign)
+    check("the phone names its addresses", "http://%s:%s lan" % (ip, port) in ways, ways[-300:])
+
+    def answered():
+        m = re.search(r'answered\\*"\s*:\s*(\d+)', json.dumps(api("status")))
+        return int(m.group(1)) if m else -1
+
+    was = answered()
+    name = "avs1.%s.%s.%s" % (ts, nonce, h(k, ts, nonce, "find", k))
+    for _ in range(5):
+        shell("printf '\\000\\001%s\\000octet\\000' | nc -u -w 1 239.255.76.86 18766 || true" % name, timeout=30)
+    check("a question to the whole network is answered", answered() > was >= 0, "%s -> %s" % (was, answered()))
+    control("lan:off")
+
+
 def main():
     global TOKEN
     setup()
@@ -642,6 +689,7 @@ def main():
         el = next((e for e in els if e.get("text") == keep_target), {})
         session_and_control(keep_target, el.get("x"), el.get("y"))
 
+    lan()
     r = api("release")
     check("release", r.get("ok") is True, str(r.get("code")))
     r = api("launch com.android.settings", timeout=180)

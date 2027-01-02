@@ -5,6 +5,8 @@
     <!-- Local API server on 127.0.0.1 only. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- To hear a paired computer look for this phone in a local network (LanFinder). -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Talking to a realtime model (live/): asked for when the user first taps the microphone. -->

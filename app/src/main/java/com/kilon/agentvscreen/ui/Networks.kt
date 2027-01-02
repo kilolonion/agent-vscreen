@@ -153,6 +153,7 @@ private fun LanPage() {
     val found = rememberRemoteWays(Tailnet.Mode.OFF, nets).filter { it.net == Net.LAN }
     MiuixPage(Network.LAN.label) {
         HoldServiceWhileShown("remote")
+        LaunchedEffect(Unit) { com.kilon.agentvscreen.host.LanFinder.expect() }
         Group {
             SwitchPreference(checked = on, title = tr(S.connect_allow_connections), startAction = { SettingsIconBadge(Network.LAN.icon) }, onCheckedChange = {
                 ApiConfig.openNet(Net.LAN, it)

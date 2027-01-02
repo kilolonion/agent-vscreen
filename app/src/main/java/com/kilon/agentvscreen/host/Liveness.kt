@@ -135,6 +135,7 @@ object Liveness {
                 Thread.sleep(1_000)
                 ctx.beat()
                 if (tick++ % 30 == 0) quiet("Liveness:ways") { Ways.note() }
+                quiet("Liveness:finder") { app?.let(LanFinder::tick) }
                 val now = SystemClock.uptimeMillis()
                 val gap = now - last - 1_000
                 last = now

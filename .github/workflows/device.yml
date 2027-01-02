@@ -114,7 +114,10 @@ jobs:
       fail-fast: false
       matrix:
         # Android 14/15 strict gate; Android 16 (API 36) observation leg for targetSdk 36 readiness.
+        # Android 11 (API 30) observation leg: the oldest version supported, with its own rules for local networks.
         include:
+          - api: 30
+            observe: true
           - api: 34
             observe: false
           - api: 35

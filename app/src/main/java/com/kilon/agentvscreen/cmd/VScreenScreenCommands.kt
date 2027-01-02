@@ -122,7 +122,9 @@ internal fun VScreenOffloadHandler.status(sid: String?, args: OffloadArgs): Nati
             else -> JSONObject().put("mode", "off")
         })
         .also { o -> if (com.kilon.agentvscreen.api.ApiConfig.nets.isNotEmpty() && Call.current()?.source != Call.Source.PUBLIC)
-            o.put("networks", JSONObject().also { m -> com.kilon.agentvscreen.api.ApiConfig.nets.forEach { n -> m.put(n.key, org.json.JSONArray(nets.filter { it.net == n }.map { it.url })) } }) }
+            o.put("networks", JSONObject().also { m -> com.kilon.agentvscreen.api.ApiConfig.nets.forEach { n -> m.put(n.key, org.json.JSONArray(nets.filter { it.net == n }.map { it.url })) } })
+            // Whether a computer that looks for this phone in the local network is heard.
+            o.put("finder", com.kilon.agentvscreen.host.LanFinder.run { JSONObject().put("listening", org.json.JSONArray(listening)).put("asked", asked).put("answered", answered) }) }
         .also { o -> d?.let { o.put("accessibility_sees_display", BackgroundOperation.nodeRoots(it.displayId).isNotEmpty()) } }
         .put("user_takeover", s.takeoverSessionId != null)
         .put("screen", "${s.screenWidth}x${s.screenHeight}@${s.screenDpi}dpi")
