@@ -489,7 +489,8 @@ def sdk():
 
 
 def phone_off_old():
-    """Before Android 13 no display has a power group of its own: it draws on while the phone is off, and nothing has to be woken."""
+    """Before Android 13 no display has a power group of its own: it draws on while the phone is off, but takes no touches
+    (seen on 11), and the system does not say so. That is told; lighting the phone helps where the user allows it."""
     name = "phone off"
     before = phone_asleep(name)
     s = open_settings(name)
@@ -500,9 +501,17 @@ def phone_off_old():
     r = api("act", timeout=60)
     el = next((e for e in (r.get("screen") or {}).get("elements") or [] if str(e.get("text")).startswith("Connected devices")), {})
     was = page(r)
-    r = api('act "tap %s,%s; wait 2s"' % (el.get("x"), el.get("y")))
+    touch = 'act "tap %s,%s; wait 2s"' % (el.get("x"), el.get("y"))
+    r = api(touch)
     brief("touched", screen_off_state())
-    check(name + ": a touch at a point arrives", r.get("ok") is True and page(r) and page(r) != was, "%s -> %s, %s" % (was[:6], page(r)[:6], why(r)))
+    check(name + ": a touch that was lost is not called done", r.get("code") == "INPUT_BLOCKED_SCREEN_OFF" or r.get("ok") is True and page(api("act")) != was, why(r))
+    control("screen:wake_when_needed")
+    r = api(touch)
+    s = screen_off_state()
+    brief("touched, phone lit", s)
+    now = page(api("act"))
+    check(name + ": with the phone lit it arrives", r.get("ok") is True and now and now != was and lit(s) > lit(before), "%s -> %s, lit %s -> %s, %s" % (was[:6], now[:6], lit(before), lit(s), why(r)))
+    control("screen:allow_sleep")
     api("release")
     shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
