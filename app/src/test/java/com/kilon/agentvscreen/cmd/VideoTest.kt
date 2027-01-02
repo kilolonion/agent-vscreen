@@ -115,4 +115,16 @@ class VideoTest {
         }
         assertTrue("both answers came up ($same)", same in 30..270)
     }
+
+    /** Loading is no time of the video; before, ten seconds of it put every later picture ten seconds off. */
+    @Test fun theClockIsThePlayers() {
+        val c = PlayClock(60_000L, 2f, 0L)
+        assertEquals(2_000L, c.here(1_000L))
+        assertTrue(c.told(1_000L, 61_900L, playing = true, speed = 2f)); assertEquals("a small difference is no news", 4_000L, c.here(2_000L))
+        assertTrue(c.told(2_000L, 64_000L, playing = false, speed = 2f)); assertEquals(4_000L, c.here(12_000L))
+        assertTrue(c.told(12_000L, 64_000L, playing = true, speed = 2f)); assertEquals(6_000L, c.here(13_000L))
+        assertTrue("it refused the speed", c.told(13_000L, 65_000L, playing = true, speed = 1f))
+        assertTrue("never back", c.here(13_000L) >= 6_000L); assertEquals(7_000L, c.here(15_000L))
+        assertFalse("it has started over", c.told(16_000L, 0L, playing = true, speed = 1f))
+    }
 }

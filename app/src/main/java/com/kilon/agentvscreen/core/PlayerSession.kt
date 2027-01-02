@@ -56,6 +56,8 @@ internal class PlayerSession(private val context: () -> Context) {
 
     /** The session of [pkg] for [user]: the one that plays, else the one that knows how long its piece is. */
     private fun of(pkg: String, user: Int): MediaController? = controllers(pkg, user).filter { it.packageName == pkg }
+        // One that plays on a TV or a speaker is not the picture on our screen.
+        .filter { it.playbackInfo?.playbackType != MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE }
         .maxByOrNull { c -> (if (c.playbackState?.state == PlaybackState.STATE_PLAYING) 2 else 0) + (if (lengthOf(c) > 0L) 1 else 0) }
 
     private fun lengthOf(c: MediaController): Long = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L

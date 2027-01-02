@@ -99,7 +99,7 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
 
     /** [picture]: where a tap does what the player does with one, when no button for it is out. */
     fun play(picture: Rect?) {
-        stopped = false
+        stopped = false; started = true
         if (bySession) { VScreenRemoteDisplay.tellPlayer(app, PlayerSession.PLAY); return }
         repeat(2) {
             val stands = still()
@@ -127,7 +127,21 @@ private class Deck(val d: VScreenDisplay, val app: String, private val call: Cal
 
     /** What the player has written over the picture itself: the words of its buttons. */
     fun controls(): List<String> = runCatching { A11yTree.snapshot(d.displayId) }.getOrNull()?.nodes.orEmpty().filter { it.visible && it.clickable }.mapNotNull { it.words?.trim()?.takeIf { w -> w.length in 1..12 } }.distinct()
-    fun speed(x: Float): Boolean = now()?.setsSpeed == true && VScreenRemoteDisplay.tellPlayer(app, PlayerSession.SPEED, (x * 1000).toLong()).getOrDefault(false)
+    fun speed(x: Float): Boolean {
+        val n = now()?.takeIf { it.setsSpeed } ?: return false
+        if (!VScreenRemoteDisplay.tellPlayer(app, PlayerSession.SPEED, (x * 1000).toLong()).getOrDefault(false)) return false
+        if (was == null) was = n.speed.takeIf { it > 0f } ?: 1f
+        return true
+    }
+    /** The speed the user had, while it is another one. */
+    private var was: Float? = null
+    fun speedBack() { was?.let { speed(it); was = null } }
+    /** A command that failed half way leaves no player running on, nor at our speed. Only by its session: the screen may be somebody else's by now. */
+    fun abandon() {
+        if (!bySession) return
+        com.kilon.agentvscreen.host.quiet("video-abandon") { speedBack(); if (started) VScreenRemoteDisplay.tellPlayer(app, PlayerSession.PAUSE) }
+    }
+    private var started = false
 
     private fun lost() = ActionError("NO_PLAYER", tr(S.vscreen_video_no_player))
 
@@ -237,7 +251,8 @@ internal fun VScreenOffloadHandler.videoCmd(sid: String?, args: OffloadArgs): Na
                 op == null -> run.overview(count ?: 12)
                 else -> run.watch(stretch?.first, stretch?.second ?: length!!, every, count, speed)
             }
-        } finally { deck.letGo(); run.close(); VScreenPerception.setOcrPaused(d.displayId, false) }
+        } catch (t: Throwable) { deck.abandon(); throw t }
+        finally { deck.letGo(); run.close(); VScreenPerception.setOcrPaused(d.displayId, false) }
     }
 }
 
@@ -255,8 +270,8 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
         name + at + " · " + tr(if (n.playing || n.loading) S.vscreen_video_playing else S.vscreen_video_paused)
     } ?: tr(S.vscreen_video_no_controls)
 
-    /** The picture shown now, once it is the one of [at]: the player has got there and something is drawn. */
-    private fun arrive(at: Long, before: Bitmap?) {
+    /** Wait for the picture of [at]: the player has got there and something is drawn. Where it is instead, when it has not. */
+    private fun arrive(at: Long, before: Bitmap?): Long {
         val t0 = SystemClock.elapsedRealtime()
         d.boost(8_000L)
         deck.nap(250)
@@ -268,10 +283,11 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
                 val small = VScreenPerception.small(f)
                 val changed = before == null || Change.ratio(before, small) >= Change.CHANGED
                 small.recycle()
-                if (changed || SystemClock.elapsedRealtime() - t0 > 2_000L) { deck.nap(200); return }
+                if (changed || SystemClock.elapsedRealtime() - t0 > 2_000L) { deck.nap(200); return at }
             }
             deck.nap(100)
         }
+        return deck.now()?.atMs?.takeIf { deck.bySession && Math.abs(it - at) >= 5_000L } ?: at
     }
 
     private fun frame(): Bitmap {
@@ -318,12 +334,16 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
         val points = Film.points(start.lengthMs, n)
         val looks = ArrayList<Bitmap>(); val waiting = ArrayList<Pair<Long, Bitmap>>(); val shots = ArrayList<Shot>()
         var area: Rect? = null
-        fun take(at: Long, f: Bitmap, a: Rect) { shots += Shot(at, cut(f, a, detail.cellSide), words(f, a)) }
+        fun take(at: Long, f: Bitmap, a: Rect) {
+            // Each one waiting to be read is a whole picture.
+            if (shots.count { it.words?.isDone == false } >= WAITING) shots.first { it.words?.isDone == false }.words.now()
+            shots += Shot(at, cut(f, a, detail.cellSide), words(f, a))
+        }
         deck.play(known())
         try {
-            for ((i, at) in points.withIndex()) {
-                deck.seek(at, area ?: known())
-                arrive(at, looks.lastOrNull())
+            for ((i, point) in points.withIndex()) {
+                deck.seek(point, area ?: known())
+                val at = arrive(point, looks.lastOrNull())
                 val f = frame()
                 looks += VScreenPerception.small(f)
                 // The first few looks tell where the video is; until then they are kept whole.
@@ -346,15 +366,17 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
         runCatching { deck.seek(start.atMs, area) }
         val paused = deck.pause(area)
         val told = Subtitles.of(shots.map { it.at to it.words.now() })
+        val blank = shots.all { VScreenActivity.uniform(it.bmp) }
         val sb = StringBuilder(tr(S.vscreen_video_overview, state(), VideoTimes.said(start.lengthMs), shots.size, VideoTimes.said(start.lengthMs / n))).append('\n')
         val data = JSONArray()
         sheet(shots, sb) { k, shot, ref ->
             val said = shot.words.now().filter { w -> !Subtitles.noise(w) && told.always.none { Subtitles.same(it, w) } }
-            val part = VideoTimes.said(start.lengthMs * k / n) + "–" + VideoTimes.said(start.lengthMs * (k + 1) / n)
+            val part = VideoTimes.said(start.lengthMs * k / n) + "–" + VideoTimes.said(start.lengthMs * (k + 1) / n) + if (shot.at == points[k]) "" else " " + tr(S.vscreen_video_not_there, VideoTimes.said(shot.at))
             sb.append("  ${k + 1}  $part").append(said.joinToString(" / ").take(160).let { if (it.isEmpty()) "" else "  $it" }).append('\n')
             data.put(JSONObject().put("n", k + 1).put("at_ms", shot.at).put("words", JSONArray(said)).put("image", ref ?: JSONObject.NULL))
         }
         always(told, sb)
+        if (blank) sb.append(tr(S.vscreen_video_blank)).append('\n')
         sb.append(tr(S.vscreen_video_next_overview)).append(if (paused) "" else "\n" + tr(S.vscreen_video_still_playing))
         AppLogger.info("Video", "overview $n of ${start.lengthMs / 1000}s by ${if (deck.bySession) "session" else "bar"} in ${SystemClock.elapsedRealtime() - t0} ms, area $area")
         return NativeOffloadResult(0, sb.toString() + "\n", null, JSONObject().put("length_ms", start.lengthMs).put("frames", data))
@@ -391,27 +413,37 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
 
         // How fast: what the caller says, else twice as fast where it is long and nothing was asked about its frames.
         val want = if (first == null) 1f else asked ?: if (every == null && span >= 30_000L) 2f else 1f
-        var rate = 1f; var byHand = false; var restore = false
-        if (want != 1f) {
-            if (deck.speed(want)) { rate = want; restore = true }
+        var rate = 1f; var byHand = false
+        if (want != (first?.speed?.takeIf { it > 0f } ?: 1f)) {
+            if (deck.speed(want)) rate = want
             else if (want > 1f) { deck.hold(a.left + a.width() * 4 / 5, a.centerY()); rate = 2f; byHand = true }
         }
         // A finger speeds it up only once it counts as a long press, and seldom quite by two.
         val limit = minOf(Film.LONGEST_MS, if (byHand) (span / rate * 1.08f).toLong() + 700L else (span / rate).toLong())
+        // A session tells the time all along, but goes on counting at the old pace under a finger.
+        val asks = first != null && deck.bySession && !byHand
+        val patience = if (asks) minOf(Film.LONGEST_MS, limit * 3 / 2 + 10_000L) else limit
         val most = count ?: if (every != null) Film.MOST else 24
-        val gap = every ?: (span / most).coerceAtLeast(200L)
+        // No closer than what the reply can hold: the pictures in between would only fill the memory.
+        val gap = (every ?: 200L).coerceAtLeast(span / most)
         val strip = Film.strip(a)
         val shots = ArrayList<Shot>(); val reads = ArrayList<Pair<Long, Future<List<String>>>>()
         val began = SystemClock.elapsedRealtime()
-        fun here() = ((SystemClock.elapsedRealtime() - began) * rate).toLong()
-        var seen = -1L; var due = 0L; var readAt = -1_000L; var heldAt = 0L; var askedAt = 0L; var kept: Bitmap? = null; var stillSince = began; var dropped = 0
-        d.boost(limit + 3_000L)
+        val clock = PlayClock(begin, rate, began)
+        fun here() = clock.here(SystemClock.elapsedRealtime())
+        var seen = -1L; var due = 0L; var readAt = -1_000L; var heldAt = 0L; var askedAt = 0L; var toldAt = 0L; var kept: Bitmap? = null; var stillSince = began; var dropped = 0
+        d.boost(patience + 3_000L)
         try {
             while (true) {
                 checkInterrupts(d, call)
                 val at = here()
                 val real = SystemClock.elapsedRealtime() - began
-                if (real >= limit) break
+                if (real >= patience || asks && at >= span) break
+                if (asks && real - toldAt >= 1_000L) {
+                    toldAt = real
+                    val n = deck.now()
+                    if (n != null && !clock.told(SystemClock.elapsedRealtime(), n.atMs, n.playing, n.speed)) break
+                }
                 if (real - askedAt >= 2_000L) {
                     askedAt = real
                     val top = VScreenShell.topPackage(d.displayId)
@@ -424,7 +456,7 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
                     val cell = cut(now.first, a, detail.cellSide)
                     val tiny = VScreenPerception.small(cell, 64)
                     // Asked for a rate: every tick. Else a new scene at once, and one in a while of a long one.
-                    val scene = every == null && shots.size < most * 3 && at - (due - gap) >= gap / 3 && kept?.let { Change.ratio(it, tiny) >= Change.PAGE_OVER_MOTION } ?: true
+                    val scene = every == null && shots.size < (most * 3).coerceAtMost(120) && at - (due - gap) >= gap / 3 && kept?.let { Change.ratio(it, tiny) >= Change.PAGE_OVER_MOTION } ?: true
                     if (at >= due || scene) {
                         shots += Shot(at, cell, null)
                         due = if (every != null) maxOf(due + gap, at - gap / 2) else at + gap
@@ -432,7 +464,7 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
                     } else { cell.recycle(); tiny.recycle() }
                     if (real - readAt >= READ_EVERY_MS) {
                         readAt = real
-                        if (reads.count { !it.second.isDone } < 8) words(now.first, strip)?.let { reads += at to it } else dropped++
+                        if (reads.count { !it.second.isDone } < WAITING) words(now.first, strip)?.let { reads += at to it } else dropped++
                     }
                 }
                 if (byHand && real - heldAt >= 5_000L) { heldAt = real; deck.stillHeld() }
@@ -458,12 +490,13 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
                 rate *= k.toFloat()
             }
         }
-        if (restore) deck.speed(1f)
+        deck.speedBack()
         val covered = if (byHand && !guessed) (watched / 2f * rate).toLong() else watched
         val paused = first != null && deck.pause(area)
         val told = Subtitles.of(reads.map { it.first to it.second.now() })
         val chosen = Film.thin(shots, most).also { c -> shots.forEach { if (it !in c) it.bmp.recycle() } }
 
+        val blank = chosen.all { VScreenActivity.uniform(it.bmp) }
         val sb = StringBuilder()
         if (first != null) sb.append(tr(S.vscreen_video_watched, VideoTimes.said(begin), VideoTimes.said(begin + covered), "%.1f".format(java.util.Locale.ROOT, rate).removeSuffix(".0"), chosen.size))
         else sb.append(tr(S.vscreen_video_filmed, VideoTimes.fine(covered), chosen.size))
@@ -488,6 +521,7 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
             }
         } else sb.append(tr(S.vscreen_video_no_words)).append('\n')
         always(told, sb)
+        if (blank) sb.append(tr(S.vscreen_video_blank)).append('\n')
         if (begin + covered < last - 2_000L) sb.append(tr(S.vscreen_video_stopped_early, VideoTimes.said(begin + covered), VideoTimes.said(last))).append('\n')
         if (first != null) sb.append(if (paused) state() else tr(S.vscreen_video_still_playing))
         AppLogger.info("Video", "watched $span ms at $rate${if (byHand) " held" else ""} in ${SystemClock.elapsedRealtime() - t0} ms: ${shots.size} frames, ${reads.size} readings, $dropped left out, area $a")
@@ -508,6 +542,8 @@ private class Watching(val h: VScreenOffloadHandler, val sid: String, val d: VSc
 
     private companion object {
         const val READ_EVERY_MS = 400L
+        /** Pictures waiting to be read at one time. */
+        const val WAITING = 6
         const val MAX_WORDS = 6_000
     }
 }

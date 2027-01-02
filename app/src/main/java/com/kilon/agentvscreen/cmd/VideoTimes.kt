@@ -50,6 +50,32 @@ internal object VideoTimes {
 }
 
 /**
+ * The video's own time while it is watched, from [begin] on: it runs at [rate] between two looks at the player, and the
+ * player's word counts. Time it spends loading or paused is no time of the video. [now] is real time.
+ */
+internal class PlayClock(private val begin: Long, private var rate: Float, now: Long) {
+    private var at = 0L
+    private var since = now
+    private var runs = true
+    private var top = 0L
+
+    /** Never back: what was seen later is later. */
+    fun here(now: Long): Long = (at + if (runs) ((now - since) * rate).toLong() else 0L).coerceAtLeast(top).also { top = it }
+
+    /** The player says it is at [position]. False when it has gone back a good way: it has started over, or somebody moved it. */
+    fun told(now: Long, position: Long, playing: Boolean, speed: Float): Boolean {
+        val mine = here(now); val its = position - begin
+        if (its < mine - BACK_MS) return false
+        // Its word may be up to a second old; a smaller difference is no news.
+        at = if (Math.abs(its - mine) > SLACK_MS) its else mine
+        since = now; runs = playing
+        if (speed > 0f) rate = speed
+        return true
+    }
+    private companion object { const val SLACK_MS = 600L; const val BACK_MS = 5_000L }
+}
+
+/**
  * The words under a playing picture, read over and over, as what was said when. A line stays for several looks and is
  * read a little differently each time; it is one line, in the reading seen most.
  */

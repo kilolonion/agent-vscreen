@@ -3145,6 +3145,7 @@ vscreen_typing_hint_paste_not_taken	agent	粘贴没进去：这个框不接受�
 vscreen_typing_key_injection	agent	按键注入	key injection
 vscreen_typing_nothing_typed_no_input_box	agent	没有输入：画面上没有获得焦点的输入框（这段字要走剪贴板，没有框接收时不动用户的剪贴板）。先点输入框，等【现在】里标“有焦点”再 type	Nothing typed: no input box has focus (this text would go through the clipboard, and the user's clipboard is not touched when nothing would take it). Tap the input box first and type once [Now] marks it "focused"
 vscreen_video_always	agent	画面上一直有：{0}	always on the picture: {0}
+vscreen_video_blank	agent	画面一直是同一种颜色：视频可能受版权保护，无法取得画面；字幕和页面文字仍可参考	the picture stays one colour: the video is probably protected and cannot be captured; only the words of the page can be used
 vscreen_video_cannot_pause	agent	这个播放器没有给出暂停方式，请用 act 点画面	this player offers no way to pause it: tap the picture with act
 vscreen_video_filmed	agent	连拍 {0} 秒，给出 {1} 张	filmed for {0}, {1} pictures
 vscreen_video_next_overview	agent	想细看哪段：video 1:20-1:40；看快速动作加 --speed 1 --every 0.2s；只看一刻：video seek 1:20	to see a part: video 1:20-1:40; for fast action add --speed 1 --every 0.2s; one moment: video seek 1:20
@@ -3152,6 +3153,7 @@ vscreen_video_no_controls	agent	没有读到播放进度	no playing position to 
 vscreen_video_no_length	agent	播放器没有说明总时长（直播？），可用 video 20s 从当前位置看	the player does not say how long this is (a live stream?): video 20s watches from here
 vscreen_video_no_player	agent	没有找到能读取进度并跳转的播放器。先打开视频本身，点一下画面让进度条显示出来；或自行跳到位置，再用 video 20s 从当前位置看	found no player that says where it is and can be told where to go. Open the video itself and tap its picture so that the progress bar shows, or go there by hand and use video 20s to watch from here
 vscreen_video_no_words	agent	画面下方没有读到字幕	no subtitles read under the picture
+vscreen_video_not_there	agent	（播放器未到达该位置，画面来自 {0}）	(the player did not get there; the picture is from {0})
 vscreen_video_overview	agent	{0}⏎全长 {1}，分成 {2} 段，每段约 {3}，各取一张	{0}⏎{1} long, in {2} parts of about {3}, one picture each
 vscreen_video_past_the_end	agent	起点超过了视频长度（{0}）	that is past the end of the video ({0})
 vscreen_video_paused	agent	已暂停	paused
